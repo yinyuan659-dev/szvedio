@@ -194,6 +194,7 @@ fun AppNavHost(
                 CalculatorOverlay(
                     mode = "login",
                     onPasswordSubmit = { pw -> calcExternalPassword.value = pw },
+                    onRegisterClick = { navController.navigate(Screen.Register.route) },
                     loginError = calcLoginError.value,
                     onErrorShown = { calcLoginError.value = false },
                 )

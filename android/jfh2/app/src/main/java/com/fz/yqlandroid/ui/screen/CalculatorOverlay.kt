@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
  *             "streaming" = 推流页上的计算器（左上角 ≡ 进「我的」页面）。
  * @param onPasswordSubmit 密码输入模式下按等号时调用，参数是输入的密码字符串。
  * @param onMenuClick 推流页模式下点左上角 ≡ 时调用。
+ * @param onRegisterClick 登录页密码模式下点「注册」时调用。
  * @param loginError 登录失败时外部设为 true，计算器显示 Error 后自动重置。
  */
 @Composable
@@ -44,6 +45,7 @@ fun CalculatorOverlay(
     mode: String,
     onPasswordSubmit: (String) -> Unit = {},
     onMenuClick: () -> Unit = {},
+    onRegisterClick: () -> Unit = {},
     loginError: Boolean = false,
     onErrorShown: () -> Unit = {},
 ) {
@@ -199,13 +201,12 @@ fun CalculatorOverlay(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // 顶部栏：左上角菜单（推流页模式）
+            // 顶部栏：左上角菜单（推流页）/ 右上角注册（登录页密码模式）
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
                     .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.CenterStart
             ) {
                 if (mode == "streaming") {
                     Icon(
@@ -214,10 +215,26 @@ fun CalculatorOverlay(
                         tint = Color.White,
                         modifier = Modifier
                             .size(28.dp)
+                            .align(Alignment.CenterStart)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) { onMenuClick() }
+                    )
+                }
+                // 登录页密码模式下右上角显示「注册」
+                if (mode == "login" && passwordMode) {
+                    Text(
+                        text = "注册",
+                        color = Color(0xFFFF9500),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onRegisterClick() }
                     )
                 }
             }
