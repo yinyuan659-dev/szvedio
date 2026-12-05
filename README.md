@@ -1,6 +1,8 @@
 # szvedio
 
-金凤凰相关工程、工具、文档的合并副本（2026-12-05 从原来各自的仓库和目录整理）。iOS 不在这里。
+金凤凰相关工程、工具、文档的合并仓库（2026-12-05 从原来各自的仓库和目录整理，含 iOS）。
+
+**2026-12-05 起只维护本仓库**：下表「来源仓库」那一列（yinyuan1990 名下的各个仓库）不再维护，只是记录当时从哪个提交导出的。
 
 ## 目录
 
@@ -12,6 +14,7 @@
 | `android/srtapp` | 健康养生 安卓 | https://github.com/yinyuan1990/srtapp.git | main | `14d5edf` | 2026-11-20 15:15 |
 | `android/android-otg` | OTG 安卓 | https://github.com/yinyuan1990/android-otg.git | main | `2574fe4` | 2026-11-07 16:49 |
 | `android/test-android` | 测试 安卓 | https://github.com/yinyuan1990/test-android.git | main | `57c9a8d` | 2026-10-08 23:40 |
+| `ios/srs_yql` | iOS（要在 Mac 上用 Xcode 编译） | https://github.com/yinyuan1990/srs_yql.git | srs-yql-fz | `8952ce7` | 2026-11-12 17:19 |
 | `pc/Aifs` | PC 主版 | https://github.com/yinyuan1990/aifs-pc.git | master | `71a9231` | 2026-12-03 23:37 |
 | `pc/aifs-pc-otg` | PC-OTG | https://github.com/yinyuan1990/aifs-pc-otg.git | master | `bd8ef19` | 2026-12-02 19:22 |
 | `server/ai-device-control-demo` | 后端 | https://github.com/yinyuan1990/houduan-jfh.git | master | `f0c708c` | 2026-12-05 17:10 |
@@ -44,6 +47,7 @@
 ## 说明
 
 - 各工程是导出时那个提交的文件快照，不带提交历史，也不带当时没提交的改动。例外：`pc/Aifs` 的 `pack.bat`、`pack2.bat` 在原仓库里是被忽略的，这里额外带上了。
+- `ios/srs_yql` 只带了当时在用的 `srs-yql-fz` 分支的那个提交，原仓库的其它分支（`main`、`srs`、`webrtc-cj`、`2026-6-1`）没带。`env\setup-env.ps1` 没有给它建老路径（`E:\sb\ios`）的链接，iOS 要在 Mac 上编译。
 - `android/jfh2`（金凤凰2）只在本仓库里，改它就直接在这里提交。打包工具发版时「版本号提交 git」这一步提交的也是本仓库（用本仓库自己的身份）。签名在 `tools\安卓签名\jfh2`。
 - 服务器登录密码不在仓库里：`deploy_pass.txt`、`servers-secret.md` 没带，文档里出现的地方替换成了「【已打码】」。
 - 文档和脚本里写的路径还是原电脑上的（`E:\sb\...`、`E:\javafx\...`、`E:\yql\...`、`E:\game\tools\...`），靠上面第 2 步的链接和解压位置对上。
