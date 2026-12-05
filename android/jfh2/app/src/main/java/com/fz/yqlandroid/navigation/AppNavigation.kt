@@ -18,6 +18,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.fz.yqlandroid.ui.screen.CalculatorOverlay
 import com.fz.yqlandroid.ui.screen.LoginScreen
 import com.fz.yqlandroid.ui.screen.SplashScreen
 import com.fz.yqlandroid.ui.screen.StreamingScreen
@@ -117,6 +118,10 @@ fun AppNavHost(
     navController: NavHostController = rememberNavController(),
     appViewModel: AppViewModel = viewModel()
 ) {
+    // 计算器覆盖层共享状态：登录页和推流页上面都要盖计算器
+    val calcLoginError = remember { mutableStateOf(false) }
+    val calcExternalPassword = remember { mutableStateOf<String?>(null) }
+
     // 推流页画在 NavHost 底下：从推流页进个人中心 / 改密码 / 关于 / 留言 / 绑定列表时推流页不销毁
     //   （销毁 = 停推流 + 断 WebSocket，PC 那边就掉线了），只是被盖住；去扫码（要用相机）、退出登录才销毁
     val route = navController.currentBackStackEntryAsState().value?.destination?.route
@@ -139,6 +144,13 @@ fun AppNavHost(
                 navController.navigate(Screen.Profile.route)
             }
         )
+        // 推流页上的计算器覆盖：只在推流页路由时显示（进「我的」等子页面时不盖）
+        if (route == Screen.Streaming.route) {
+            CalculatorOverlay(
+                mode = "streaming",
+                onMenuClick = { navController.navigate(Screen.Profile.route) },
+            )
+        }
     }
     NavHost(
         navController = navController,
@@ -155,27 +167,37 @@ fun AppNavHost(
             )
         }
         
-        // 登录页
+        // 登录页（底下是真正的 LoginScreen，上面盖计算器）
         composable(Screen.Login.route) {
-            LoginScreen(
-                appViewModel = appViewModel,
-                onNavigateToRegister = {
-                    navController.navigate(Screen.Register.route)
-                },
-                onLoginSuccess = { boundCount ->
-                    if (boundCount <= 0) {
-                        // 没有绑定控制端，跳转到扫码页
-                        navController.navigate(Screen.QRScanner.route) {
-                            popUpTo(Screen.Login.route) { inclusive = true }
+            Box(modifier = Modifier.fillMaxSize()) {
+                LoginScreen(
+                    appViewModel = appViewModel,
+                    onNavigateToRegister = {
+                        navController.navigate(Screen.Register.route)
+                    },
+                    onLoginSuccess = { boundCount ->
+                        calcLoginError.value = false
+                        if (boundCount <= 0) {
+                            navController.navigate(Screen.QRScanner.route) {
+                                popUpTo(Screen.Login.route) { inclusive = true }
+                            }
+                        } else {
+                            navController.navigate(Screen.Streaming.route) {
+                                popUpTo(Screen.Login.route) { inclusive = true }
+                            }
                         }
-                    } else {
-                        // 已绑定，跳转到推流页
-                        navController.navigate(Screen.Streaming.route) {
-                            popUpTo(Screen.Login.route) { inclusive = true }
-                        }
-                    }
-                }
-            )
+                    },
+                    externalPassword = calcExternalPassword,
+                    externalLoginError = calcLoginError,
+                )
+                // 计算器覆盖层：登录模式
+                CalculatorOverlay(
+                    mode = "login",
+                    onPasswordSubmit = { pw -> calcExternalPassword.value = pw },
+                    loginError = calcLoginError.value,
+                    onErrorShown = { calcLoginError.value = false },
+                )
+            }
         }
         
         // 注册页

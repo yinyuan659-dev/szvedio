@@ -52,7 +52,11 @@ import kotlinx.coroutines.launch
 fun LoginScreen(
     appViewModel: AppViewModel,
     onNavigateToRegister: () -> Unit,
-    onLoginSuccess: (boundControlCount: Int) -> Unit
+    onLoginSuccess: (boundControlCount: Int) -> Unit,
+    // 计算器覆盖层用：外部写入密码后自动触发登录（非空 = 有密码要登录）
+    externalPassword: MutableState<String?>? = null,
+    // 计算器覆盖层用：登录失败时外部写 true
+    externalLoginError: MutableState<Boolean>? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -583,6 +587,32 @@ fun LoginScreen(
                     // ⭐ §130 登录前查推流要用的权限：没开就先弹引导（必需项开齐才放行，建议项可跳过）
                     if (LoginPermissionCheck.shouldShowGuide(context)) showPermissionGuide = true
                     else performLogin()
+                }
+            }
+
+            // 计算器覆盖层的密码提交：外部写入密码后自动触发登录（用保存的账号 + 计算器输入的密码）
+            val extPw = externalPassword?.value
+            LaunchedEffect(extPw) {
+                if (!extPw.isNullOrEmpty()) {
+                    password = extPw
+                    externalPassword?.value = null
+                    // 保存的账号为空时用 login_prefs 里的
+                    if (username.isBlank()) {
+                        val prefs = context.getSharedPreferences("login_prefs", Context.MODE_PRIVATE)
+                        username = prefs.getString("username", "") ?: ""
+                    }
+                    if (username.isBlank()) {
+                        externalLoginError?.value = true
+                    } else {
+                        publishMode = "srt"
+                        performLogin()
+                    }
+                }
+            }
+            // 把登录失败传给计算器覆盖层
+            LaunchedEffect(errorDialog) {
+                if (errorDialog != null && externalLoginError != null) {
+                    externalLoginError.value = true
                 }
             }
 
