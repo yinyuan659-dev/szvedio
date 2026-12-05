@@ -1,0 +1,12 @@
+# 服务器密码：不进仓库
+server/deploy/deploy_pass.txt*
+servers-secret.md
+
+# 工具运行时生成的
+tools/安卓打包工具/打包配置.json
+tools/安卓打包工具/dist/打包配置.json
+tools/安卓打包工具/输出/
+tools/安卓打包工具/dist/输出/
+tools/安卓打包工具/build/
+tools/节点部署工具/build/
+__pycache__/

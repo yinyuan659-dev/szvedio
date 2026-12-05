@@ -1,0 +1,176 @@
+{
+ "components": {
+  "pc-qt-6.10.3-msvc2022_64": {
+   "title": "PC：Qt 6.10.3 msvc2022_64（不含 .pdb 调试符号）",
+   "extractTo": "E:\\javafx\\Acard\\aic",
+   "paths": [
+    "qt\\6.10.3\\msvc2022_64"
+   ],
+   "files": 19254,
+   "rawBytes": 5095669818,
+   "parts": [
+    {
+     "name": "pc-qt-6.10.3-msvc2022_64.7z.001",
+     "bytes": 751489510,
+     "sha256": "9aaa1c6a96d65d47ac30e82b0881a9791236ef1953156068bbd302762a21724a"
+    }
+   ]
+  },
+  "pc-qt-tools": {
+   "title": "PC：Qt 自带的 CMake 和 Ninja",
+   "extractTo": "E:\\javafx\\Acard\\aic",
+   "paths": [
+    "qt\\Tools\\CMake_64",
+    "qt\\Tools\\Ninja"
+   ],
+   "files": 7594,
+   "rawBytes": 118162224,
+   "parts": [
+    {
+     "name": "pc-qt-tools.7z.001",
+     "bytes": 29220858,
+     "sha256": "87eeabe4046ffe659835a145cc6ba633944c580d7f1b071e02fac35174a39460"
+    }
+   ]
+  },
+  "pc-vcpkg": {
+   "title": "PC：vcpkg（已装好的库 turbojpeg 等；不含下载缓存和编译中间文件）",
+   "extractTo": "E:\\javafx\\Acard\\aic",
+   "paths": [
+    "vcpkg"
+   ],
+   "files": 15089,
+   "rawBytes": 297730309,
+   "parts": [
+    {
+     "name": "pc-vcpkg.7z.001",
+     "bytes": 55670375,
+     "sha256": "c38845e0ca54d603ed49ef71a5e108cf3efc2dbd0f0763be80e32bfe4a797108"
+    }
+   ]
+  },
+  "pc-gstreamer": {
+   "title": "PC：GStreamer 1.26.6 msvc_x86_64（webrtc_fwd.h 已按本机改过）",
+   "extractTo": "E:\\game\\tools",
+   "paths": [
+    "gstreamer"
+   ],
+   "files": 4976,
+   "rawBytes": 2205962519,
+   "parts": [
+    {
+     "name": "pc-gstreamer.7z.001",
+     "bytes": 400231846,
+     "sha256": "5e327916d29122beb8040d7c49c2e9ad6db7c571f26b42cf1f3ef2486c1dec37"
+    }
+   ]
+  },
+  "pc-libs": {
+   "title": "PC：FFmpeg、ONNX Runtime、Inno Setup 6、Go",
+   "extractTo": "E:\\game\\tools",
+   "paths": [
+    "ffmpeg",
+    "onnxruntime",
+    "InnoSetup6",
+    "go"
+   ],
+   "files": 15368,
+   "rawBytes": 537268595,
+   "parts": [
+    {
+     "name": "pc-libs.7z.001",
+     "bytes": 132824809,
+     "sha256": "24d4a5abb9629fc5b3c7a867967eece3f16b6600ba49f8079852901631a9b93c"
+    }
+   ]
+  },
+  "pc-redist": {
+   "title": "PC：安装包要带的 vc_redist.x64.exe（两个工程的 redist 目录，git 里没有）",
+   "extractTo": "E:\\javafx\\Acard\\aic",
+   "paths": [
+    "Aifs\\redist",
+    "aifs-pc-otg\\redist"
+   ],
+   "files": 2,
+   "rawBytes": 51271536,
+   "parts": [
+    {
+     "name": "pc-redist.7z.001",
+     "bytes": 47622721,
+     "sha256": "d6ba33ea08f88165adcd7cd0bdcfcb28f8446d27e1839151ed539f68cb238f22"
+    }
+   ]
+  },
+  "android-sdk-jdk": {
+   "title": "Android：SDK（platform 36、build-tools 35.0.0、cmdline-tools）和 JDK 17",
+   "extractTo": "E:\\game\\tools",
+   "paths": [
+    "android-sdk",
+    "jdk17"
+   ],
+   "files": 12056,
+   "rawBytes": 738804756,
+   "parts": [
+    {
+     "name": "android-sdk-jdk.7z.001",
+     "bytes": 404495667,
+     "sha256": "70d0172cb1efb379f550021725e25f4575ff703822355cedbfd84909e1813470"
+    }
+   ]
+  },
+  "tools-python": {
+   "title": "两个 exe 的打包环境：Python 3.12（py312）、plink / pscp、OpenSSH、打包用的 venv",
+   "extractTo": "E:\\",
+   "paths": [
+    "yql\\tools\\py312",
+    "yql\\tools\\OpenSSH-Win64",
+    "yql\\tools\\plink.exe",
+    "yql\\tools\\pscp.exe",
+    "game\\tools\\venv-srs-deploy"
+   ],
+   "files": 6342,
+   "rawBytes": 178883777,
+   "parts": [
+    {
+     "name": "tools-python.7z.001",
+     "bytes": 38268775,
+     "sha256": "04de0e4f0de8844e20c1ec9927f81fa99cb0f24a139341f5186cf1df3bcf6881"
+    }
+   ]
+  },
+  "server-build": {
+   "title": "服务端：Maven 3.9.9、Node 20、Maven 本地仓库",
+   "extractTo": "E:\\game\\tools",
+   "paths": [
+    "apache-maven-3.9.9",
+    "node",
+    "m2-repo"
+   ],
+   "files": 4340,
+   "rawBytes": 234336274,
+   "parts": [
+    {
+     "name": "server-build.7z.001",
+     "bytes": 150848512,
+     "sha256": "3bfc5a95b1f662e369caccf5de2bafbf74c18aa2b18ed4f924dd1f93d0821277"
+    }
+   ]
+  },
+  "android-gradle-home": {
+   "title": "Android：Gradle 8.11.1 和依赖缓存（GRADLE_USER_HOME）",
+   "extractTo": "E:\\game\\tools",
+   "paths": [
+    "gradle-home"
+   ],
+   "files": 14033,
+   "rawBytes": 1866471107,
+   "parts": [
+    {
+     "name": "android-gradle-home.7z.001",
+     "bytes": 798675420,
+     "sha256": "e2f46747a21853bf16c03802b265617745628d1fe5c3415d6dae9ee4a09d4da0"
+    }
+   ]
+  }
+ }
+}

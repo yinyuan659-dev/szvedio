@@ -3,8 +3,10 @@
 安卓打包上传：选 App + 填版本号 → 改版本号 → gradle 签名打 release → 校验包名/版本/签名
 → 上传服务器覆盖下载文件（旧包留 xxx_prev.apk）→ 改后端 App 配置（强更块 + 登录最新版本）→ 提交版本号到 git。
 
-配置在 exe 同目录的「打包配置.json」（第一次运行自动生成，可改路径/签名/文件名）。
+配置在 exe（或本脚本）同目录的「打包配置.json」（第一次运行自动生成，可改路径/签名/文件名）。
+默认路径：工具在合并仓库里（<根>\\tools\\安卓打包工具）就按仓库相对位置找工程、签名、密码文件，否则用 E 盘原来的位置。
 服务器 root 密码不放这里，运行时读 passwordFile（部署脚本用的那份）。
+打 exe：pyinstaller --noconfirm --clean 安卓打包上传.spec（只用标准库 + tkinter）。
 
 命令行（调试用）：
   安卓打包上传.exe --selftest        只测服务器连接、上传删除一个小文件、读回配置（不改任何线上内容）
@@ -24,38 +26,72 @@ import threading
 import urllib.request
 
 BASE = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
-if not getattr(sys, "frozen", False):
-    BASE = r"E:\android"
 CONFIG_PATH = os.path.join(BASE, "打包配置.json")
 
+
+def _first_existing(*paths):
+    """返回第一个存在的路径；都不存在就返回第一个（报错时能看到期望的位置）"""
+    for p in paths:
+        if os.path.exists(p):
+            return p
+    return paths[0]
+
+
+def _find_repo_root():
+    """工具放在合并仓库里（<根>\\tools\\安卓打包工具[\\dist]）时返回 <根>，否则返回 None"""
+    d = BASE
+    for _ in range(4):
+        if os.path.isdir(os.path.join(d, "android")) and os.path.isdir(os.path.join(d, "tools", "安卓签名")):
+            return d
+        d = os.path.dirname(d)
+    return None
+
+
+# 默认路径：在合并仓库里就按仓库的相对位置找工程 / 签名 / 密码文件，否则用这台电脑上原来的位置（2026-12 起的 E 盘布局）
+ROOT = _find_repo_root()
+if ROOT:
+    _ANDROID = os.path.join(ROOT, "android")
+    _KEYS = os.path.join(ROOT, "tools", "安卓签名")
+    _PWFILE = os.path.join(ROOT, "server", "deploy", "deploy_pass.txt")
+    _GIT_USER, _GIT_EMAIL = "", ""   # 空 = 用仓库自己配置的 git 身份
+else:
+    _ANDROID = r"E:\sb\ios-android"
+    _KEYS = r"E:\jfh\tools\安卓签名"
+    _PWFILE = r"E:\javafx\Acard\aic\deploy\deploy_pass.txt"
+    _GIT_USER, _GIT_EMAIL = "yinyuan1990", "yinyuan1990@users.noreply.github.com"
+
 DEFAULT_CONFIG = {
-    "server": "47.99.177.3",
+    "server": "116.62.108.92",
     "user": "root",
-    "passwordFile": r"D:\javafx\Acard\aic\deploy\deploy_pass.txt",
-    "plink": r"C:\Program Files\PuTTY\plink.exe",
-    "pscp": r"C:\Program Files\PuTTY\pscp.exe",
+    # 主服务器 SSH 指纹（和 deploy\_common.ps1 的 $HostKey 一致）：plink / pscp 只认它，不依赖 PuTTY 的指纹缓存；服务器重装后要改；留空 = 不指定
+    "hostKey": "SHA256:H6UHbv0W5MPmEv5Lwa+DB/xEPIXrfESAoMudoOmN7k4",
+    "passwordFile": _PWFILE,
+    "plink": _first_existing(r"E:\yql\tools\plink.exe", r"E:\game\tools\putty\plink.exe", r"C:\Program Files\PuTTY\plink.exe"),
+    "pscp": _first_existing(r"E:\yql\tools\pscp.exe", r"E:\game\tools\putty\pscp.exe", r"C:\Program Files\PuTTY\pscp.exe"),
     "remoteSoftDir": "/opt/yql/www/soft",
     "downloadBase": "http://dl.jinfenghuang.vip/updatesoft/",
     "mysqlContainer": "ai-device-mysql",
-    "javaHome": r"C:\Program Files\Java\jdk-17",
-    "buildTools": r"C:\Users\admin\AppData\Local\Android\Sdk\build-tools\36.0.0",
+    "javaHome": r"E:\game\tools\jdk17",
+    "androidSdk": r"E:\game\tools\android-sdk",
+    "buildTools": r"E:\game\tools\android-sdk\build-tools\35.0.0",
+    "gradleUserHome": r"E:\game\tools\gradle-home",   # gradle 的下载缓存放这里，不落 C 盘；留空 = 用系统默认
     "outputDir": os.path.join(BASE, "输出"),
     "gitProxy": "http://127.0.0.1:10808",
-    "gitUser": "yinyuan1990",
-    "gitEmail": "yinyuan1990@users.noreply.github.com",
+    "gitUser": _GIT_USER,
+    "gitEmail": _GIT_EMAIL,
     "apps": [
-        {"name": "金凤凰", "repo": r"D:\sb\ios-android\yql-android", "package": "com.fz.yqlandroid",
+        {"name": "金凤凰", "repo": os.path.join(_ANDROID, "yql-android"), "package": "com.fz.yqlandroid",
          "updateKey": "android", "latestKey": "android", "apk": "jfh.apk",
-         "keystore": r"E:\android\jfh\jfh", "alias": "jfh", "storePassword": "123456", "keyPassword": "123456"},
-        {"name": "健康养生", "repo": r"D:\sb\ios-android\srtapp", "package": "com.fz.srtapp",
+         "keystore": os.path.join(_KEYS, "jfh", "jfh"), "alias": "jfh", "storePassword": "123456", "keyPassword": "123456"},
+        {"name": "健康养生", "repo": os.path.join(_ANDROID, "srtapp"), "package": "com.fz.srtapp",
          "updateKey": "srtapp", "latestKey": "srtapp", "apk": "jkys.apk",
-         "keystore": r"E:\android\jkys\srt", "alias": "srt", "storePassword": "123456", "keyPassword": "123456"},
-        {"name": "OTG", "repo": r"D:\sb\ios-android\android-otg", "package": "com.fz.yqlandroid.otg",
+         "keystore": os.path.join(_KEYS, "jkys", "srt"), "alias": "srt", "storePassword": "123456", "keyPassword": "123456"},
+        {"name": "OTG", "repo": os.path.join(_ANDROID, "android-otg"), "package": "com.fz.yqlandroid.otg",
          "updateKey": "otg", "latestKey": "otg", "apk": "otg.apk",
-         "keystore": r"E:\android\otg\otg", "alias": "otg", "storePassword": "123456", "keyPassword": "123456"},
-        {"name": "金凤凰cs（jfhcs）", "repo": r"D:\sb\ios-android\jfhcs", "package": "com.fz.yqlandroid.cs",
+         "keystore": os.path.join(_KEYS, "otg", "otg"), "alias": "otg", "storePassword": "123456", "keyPassword": "123456"},
+        {"name": "金凤凰cs（jfhcs）", "repo": os.path.join(_ANDROID, "jfhcs"), "package": "com.fz.yqlandroid.cs",
          "updateKey": "jfhcs", "latestKey": "jfhcs", "apk": "jfhcs.apk",
-         "keystore": r"E:\android\jfhcs\jfhcs", "alias": "jfhcs", "storePassword": "123456", "keyPassword": "123456"},
+         "keystore": os.path.join(_KEYS, "jfhcs", "jfhcs"), "alias": "jfhcs", "storePassword": "123456", "keyPassword": "123456"},
     ],
 }
 
@@ -130,9 +166,14 @@ class Server:
     def target(self):
         return "%s@%s" % (self.cfg["user"], self.cfg["server"])
 
+    @property
+    def hostkey_args(self):
+        hk = (self.cfg.get("hostKey") or "").strip()
+        return ["-hostkey", hk] if hk else []
+
     def run(self, bash, allow_fail=False):
         b64 = base64.b64encode(bash.replace("\r\n", "\n").encode("utf-8")).decode("ascii")
-        p = subprocess.run([self.cfg["plink"], "-batch", "-ssh", "-pwfile", self.pwfile, self.target,
+        p = subprocess.run([self.cfg["plink"], "-batch", "-ssh"] + self.hostkey_args + ["-pwfile", self.pwfile, self.target,
                             "echo %s | base64 -d | bash 2>&1" % b64],
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            creationflags=NO_WINDOW, timeout=600)
@@ -142,7 +183,8 @@ class Server:
         return p.returncode, out
 
     def upload(self, local, remote, progress):
-        p = subprocess.Popen([self.cfg["pscp"], "-batch", "-pwfile", self.pwfile, local, "%s:%s" % (self.target, remote)],
+        p = subprocess.Popen([self.cfg["pscp"], "-batch"] + self.hostkey_args + ["-pwfile", self.pwfile, local,
+                              "%s:%s" % (self.target, remote)],
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              creationflags=NO_WINDOW)
         buf = b""
@@ -226,6 +268,24 @@ def release(cfg, app, ver_name, ver_code, opts, log, progress):
     env = dict(os.environ)
     env["JAVA_HOME"] = cfg["javaHome"]
     env["PATH"] = os.path.join(cfg["javaHome"], "bin") + os.pathsep + env.get("PATH", "")
+    sdk = (cfg.get("androidSdk") or "").strip()
+    if sdk:
+        if not os.path.isdir(sdk):
+            raise Failed("找不到 Android SDK：" + sdk)
+        env["ANDROID_HOME"] = sdk
+        env["ANDROID_SDK_ROOT"] = sdk
+    if (cfg.get("gradleUserHome") or "").strip():
+        env["GRADLE_USER_HOME"] = cfg["gradleUserHome"].strip()
+    # 工程里的 local.properties 优先于 ANDROID_HOME：它指着一个不存在的 SDK 目录时 gradle 会直接失败，先说清楚
+    local_props = os.path.join(repo, "local.properties")
+    if os.path.exists(local_props):
+        with open(local_props, "r", encoding="utf-8", errors="replace") as f:
+            m = re.search(r"^\s*sdk\.dir\s*=\s*(.+?)\s*$", f.read(), re.M)
+        if m:
+            sdk_dir = m.group(1).replace("\\:", ":").replace("\\\\", "\\")
+            if not os.path.isdir(sdk_dir):
+                raise Failed("%s 里的 sdk.dir 指向不存在的目录：%s\n把这一行改成 sdk.dir=%s，或删掉这个文件（会改用配置里的 androidSdk）"
+                             % (local_props, sdk_dir, (sdk or r"E:\game\tools\android-sdk").replace("\\", "\\\\").replace(":", "\\:")))
 
     # ---- 1. 改版本号 ----
     with open(gradle_file, "r", encoding="utf-8", newline="") as f:
@@ -362,12 +422,15 @@ def release(cfg, app, ver_name, ver_code, opts, log, progress):
             log("   版本号没变化，不用提交")
         else:
             msg = "发版 %s %s（versionCode %d，安卓打包上传工具 → %s）" % (app["name"], ver_name, ver_code, app["apk"])
-            rc, out = run_capture(["git", "-C", repo, "-c", "user.name=" + cfg["gitUser"], "-c", "user.email=" + cfg["gitEmail"],
-                                   "commit", "-m", msg, "--", "app/build.gradle.kts"])
+            ident = []
+            if (cfg.get("gitUser") or "").strip() and (cfg.get("gitEmail") or "").strip():
+                ident = ["-c", "user.name=" + cfg["gitUser"].strip(), "-c", "user.email=" + cfg["gitEmail"].strip()]
+            rc, out = run_capture(["git", "-C", repo] + ident + ["commit", "-m", msg, "--", "app/build.gradle.kts"])
             if rc != 0:
                 log("   提交失败（不影响已发布）：" + decode(out).strip()[-300:], "warn")
             else:
-                rc, out = run_capture(["git", "-C", repo, "-c", "http.proxy=" + cfg["gitProxy"], "push"])
+                proxy = ["-c", "http.proxy=" + cfg["gitProxy"].strip()] if (cfg.get("gitProxy") or "").strip() else []
+                rc, out = run_capture(["git", "-C", repo] + proxy + ["push"])
                 log("   已提交并推送" if rc == 0 else "   已提交，推送失败（不影响已发布）：" + decode(out).strip()[-300:],
                     "dim" if rc == 0 else "warn")
     log("✔ 全部完成：%s %s 已上线（%s）" % (app["name"], ver_name, cfg["downloadBase"] + app["apk"]), "ok")

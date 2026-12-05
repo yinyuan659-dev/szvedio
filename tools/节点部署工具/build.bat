@@ -2,8 +2,9 @@
 REM Build the node one-click deploy GUI (SRS node / SRT-direct MediaMTX node) into a single exe.
 REM Requires: python 3.11 + pip install paramiko pyinstaller
 cd /d %~dp0
-copy /y ..\srs-node-install.sh srs-node-install.sh >nul
-copy /y ..\srt-node-install.sh srt-node-install.sh >nul
+REM The master copies live one level up on the original PC; elsewhere the copies in this folder are used as they are.
+if exist ..\srs-node-install.sh copy /y ..\srs-node-install.sh srs-node-install.sh >nul
+if exist ..\srt-node-install.sh copy /y ..\srt-node-install.sh srt-node-install.sh >nul
 pyinstaller --noconfirm --clean --onefile --windowed --name "SRS-SRT-Node-Deploy" --icon "srs-node-deploy.ico" --add-data "srs-node-deploy.ico;." --add-data "srs-node-install.sh;." --add-data "srt-node-install.sh;." --hidden-import paramiko srs_deploy_gui.py
 if errorlevel 1 ( echo BUILD FAILED & exit /b 1 )
 copy /y srs-node-install.sh dist\srs-node-install.sh >nul

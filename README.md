@@ -18,12 +18,32 @@
 | `server/agent-panel` | 子代理 | https://github.com/yinyuan1990/houduan-ejdl.git | master | `89a6cba` | 2026-12-03 23:09 |
 | `server/deploy` | 后端 / 面板部署脚本 | 原 `aic\deploy`（不是 git 仓库） | | | |
 | `tools/节点部署工具` | SRS / SRT 节点一键部署（源码 + `dist` 里的 exe 和 mediamtx 包） | 原 `aic\文档\srs-deploy-tool` | | | |
-| `tools/安卓打包工具` | 安卓打包上传工具源码 | 原 `E:\yql\安卓打包工具` | | | |
+| `tools/安卓打包工具` | 安卓打包上传工具（源码 + `dist\安卓打包上传.exe`） | 原 `E:\yql\安卓打包工具` | | | |
 | `tools/安卓签名` | 安卓签名文件 | 原 `E:\jfh\tools\安卓签名` | | | |
 | `docs` | 修改日志、安全记录、接力文档 | 原 `E:\yql` | | | |
+| `env` | 新电脑装运行环境用：`setup-env.ps1`、组件清单 `manifest.json`、`vs2022.vsconfig`、解压用的 7z | | | | |
+
+## 新电脑上怎么用
+
+前提：有 E 盘（工程和脚本里写的都是 `E:\` 开头的绝对路径）、已装 Git。
+
+1. 克隆本仓库（放哪都行，比如 `E:\szvedio`）。
+2. 在仓库目录里运行 `powershell -ExecutionPolicy Bypass -File env\setup-env.ps1 -SetEnv`。它会：
+   - 把原来的路径（`E:\sb\ios-android\...`、`E:\javafx\Acard\aic\...`、`E:\yql\安卓打包工具` 等）建成指向本仓库目录的链接，脚本和文档里的老路径照样能用；
+   - 从本仓库 Releases 的 `env-20261205` 下载运行环境压缩包，校验后解压到原来的位置（`E:\game\tools\...`、`E:\javafx\Acard\aic\qt`、`vcpkg`、`E:\yql\tools`）。组件和大小见 `env\manifest.json`。
+3. 手工装 VS 2022：`vs_community.exe --installPath E:\soft\vs\Community --config env\vs2022.vsconfig`（装到这个位置是因为 `pack.bat` 和编译脚本里写的是它）。
+4. 把服务器密码文件 `deploy_pass.txt` 放到 `server\deploy\`（不在仓库里，要另外带）。
+
+各自怎么打包：
+
+- PC：先编译再跑 `pack.bat`，步骤见 `docs\PC-Qt打包环境说明-给那边AI.md`。
+- 安卓：运行 `tools\安卓打包工具\dist\安卓打包上传.exe`，配置在 exe 旁边的 `打包配置.json`（第一次运行自动生成）。
+- 节点部署：运行 `tools\节点部署工具\dist\SRS-SRT-Node-Deploy.exe`；要重新打这个 exe，先 `set PATH=E:\game\tools\venv-srs-deploy\Scripts;%PATH%` 再跑 `build.bat`。
 
 ## 说明
 
-- 各工程是导出时那个提交的文件快照，不带提交历史，也不带当时没提交的改动。
+- 各工程是导出时那个提交的文件快照，不带提交历史，也不带当时没提交的改动。例外：`pc/Aifs` 的 `pack.bat`、`pack2.bat` 在原仓库里是被忽略的，这里额外带上了。
 - 服务器登录密码不在仓库里：`deploy_pass.txt`、`servers-secret.md` 没带，文档里出现的地方替换成了「【已打码】」。
-- 文档和脚本里写的路径还是原电脑上的（`E:\sb\...`、`E:\javafx\...`、`E:\yql\...`、`E:\game\tools\...`）。
+- 文档和脚本里写的路径还是原电脑上的（`E:\sb\...`、`E:\javafx\...`、`E:\yql\...`、`E:\game\tools\...`），靠上面第 2 步的链接和解压位置对上。
+- 没带的环境：VS 2022 和 Windows SDK（要安装）、Qt Creator、Git。
+- 安卓的 Gradle 8.11.1 和依赖缓存带了（`android-gradle-home`，是 2026-12-05 用打包工具打 jfhcs 47.0 时下载的）；其它工程缺的依赖第一次打包时会联网补。
