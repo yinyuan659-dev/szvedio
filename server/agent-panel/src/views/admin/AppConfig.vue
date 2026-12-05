@@ -108,6 +108,19 @@
           <el-input v-model="form.jfhcs.downloadUrl" placeholder="http://dl.jinfenghuang.vip/updatesoft/jfhcs.apk" />
         </el-form-item>
 
+        <!-- jfh2 = 金凤凰2（12-05 从 jfhcs 复制，包名 com.fz.yqlandroid.jfh2；版本/强更与金凤凰、jfhcs 独立） -->
+        <el-divider content-position="left">金凤凰2（jfh2 · Android-cs）</el-divider>
+        <el-form-item label="启用强制更新">
+          <el-switch v-model="form.jfh2.enabled" />
+        </el-form-item>
+        <el-form-item label="最低版本号">
+          <el-input v-model="form.jfh2.minVersion" placeholder="如 1.0" style="width: 220px" />
+          <span class="form-tip">金凤凰2 本地版本低于此值即强更（版本从 1.0 起，与金凤凰、jfhcs 完全独立）</span>
+        </el-form-item>
+        <el-form-item label="下载地址">
+          <el-input v-model="form.jfh2.downloadUrl" placeholder="http://dl.jinfenghuang.vip/updatesoft/jfh2.apk" />
+        </el-form-item>
+
         <el-form-item>
           <el-button type="primary" :loading="saving" @click="handleSaveUpdate">保存强更配置</el-button>
         </el-form-item>
@@ -150,6 +163,9 @@
         </el-form-item>
         <el-form-item label="jfhcs 最新版本">
           <el-input v-model="latestForm.jfhcs" placeholder="如 1.0（金凤凰 cs 版）" style="width: 220px" />
+        </el-form-item>
+        <el-form-item label="金凤凰2 最新版本">
+          <el-input v-model="latestForm.jfh2" placeholder="如 1.0（jfh2）" style="width: 220px" />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" :loading="latestSaving" @click="handleSaveLatestVersions">保存最新版本号</el-button>
@@ -316,7 +332,7 @@ const shutterSaving = ref(false)
 // ⭐ 需求#13：三端最新版本号（system_config: app.latest.versions，登录响应下发）
 const latestLoading = ref(false)
 const latestSaving = ref(false)
-const latestForm = reactive({ pc: '', pcotg: '', ios: '', android: '', otg: '', srtapp: '', jfhcs: '' })
+const latestForm = reactive({ pc: '', pcotg: '', ios: '', android: '', otg: '', srtapp: '', jfhcs: '', jfh2: '' })
 
 const loadLatestVersions = async () => {
   latestLoading.value = true
@@ -333,6 +349,7 @@ const loadLatestVersions = async () => {
     latestForm.otg = cfg.otg ?? ''
     latestForm.srtapp = cfg.srtapp ?? ''
     latestForm.jfhcs = cfg.jfhcs ?? ''
+    latestForm.jfh2 = cfg.jfh2 ?? ''
   } catch (e) {
     ElMessage.error('加载最新版本号失败: ' + (e.message || '未知错误'))
   } finally {
@@ -350,7 +367,8 @@ const handleSaveLatestVersions = async () => {
       android: latestForm.android.trim(),
       otg: latestForm.otg.trim(),
       srtapp: latestForm.srtapp.trim(),
-      jfhcs: latestForm.jfhcs.trim()
+      jfhcs: latestForm.jfhcs.trim(),
+      jfh2: latestForm.jfh2.trim()
     }
     await setSystemConfig({
       key: 'app.latest.versions',
@@ -373,7 +391,8 @@ const form = reactive({
   pcotg: { enabled: false, minVersion: '', downloadUrl: '' }, // ⭐ §56.22：PC OTG 专版「看家Otg版本」（与主版独立）
   otg: { enabled: false, minVersion: '', downloadUrl: '' },   // ⭐ 2026-08-04：OTG 专版（金凤凰OTG，版本独立）
   srtapp: { enabled: false, minVersion: '', downloadUrl: 'http://dl.jinfenghuang.vip/updatesoft/srt.apk' }, // srtapp 独立 App（版本/强更与金凤凰独立）
-  jfhcs: { enabled: false, minVersion: '', downloadUrl: 'http://dl.jinfenghuang.vip/updatesoft/jfhcs.apk' }  // 金凤凰 cs 版（版本/强更与金凤凰独立）
+  jfhcs: { enabled: false, minVersion: '', downloadUrl: 'http://dl.jinfenghuang.vip/updatesoft/jfhcs.apk' }, // 金凤凰 cs 版（版本/强更与金凤凰独立）
+  jfh2: { enabled: false, minVersion: '', downloadUrl: 'http://dl.jinfenghuang.vip/updatesoft/jfh2.apk' }    // 金凤凰2（12-05 从 jfhcs 复制，版本/强更独立）
 })
 
 // 超级帧率（快门cjfps）滑块：min/max/step/default 按平台分组
@@ -408,6 +427,9 @@ const loadUpdateConfig = async () => {
     form.jfhcs.enabled = cfg.jfhcs?.enabled ?? false
     form.jfhcs.minVersion = cfg.jfhcs?.minVersion ?? ''
     form.jfhcs.downloadUrl = cfg.jfhcs?.downloadUrl ?? 'http://dl.jinfenghuang.vip/updatesoft/jfhcs.apk'
+    form.jfh2.enabled = cfg.jfh2?.enabled ?? false
+    form.jfh2.minVersion = cfg.jfh2?.minVersion ?? ''
+    form.jfh2.downloadUrl = cfg.jfh2?.downloadUrl ?? 'http://dl.jinfenghuang.vip/updatesoft/jfh2.apk'
   } catch (e) {
     ElMessage.error('加载强更配置失败: ' + (e.message || '未知错误'))
   } finally {
@@ -417,7 +439,7 @@ const loadUpdateConfig = async () => {
 
 const handleSaveUpdate = async () => {
   // 开着强更却没配版本/地址 = 配置无效，直接拦下
-  for (const [name, p] of [['Android', form.android], ['iOS', form.ios], ['PC', form.pc], ['OTG专版', form.otg], ['srtapp', form.srtapp], ['jfhcs', form.jfhcs]]) {
+  for (const [name, p] of [['Android', form.android], ['iOS', form.ios], ['PC', form.pc], ['OTG专版', form.otg], ['srtapp', form.srtapp], ['jfhcs', form.jfhcs], ['金凤凰2', form.jfh2]]) {
     if (p.enabled && (!p.minVersion.trim() || !p.downloadUrl.trim())) {
       ElMessage.warning(`${name} 已启用强更，最低版本号和下载地址不能为空`)
       return
@@ -469,6 +491,11 @@ const handleSaveUpdate = async () => {
         enabled: form.jfhcs.enabled,
         minVersion: form.jfhcs.minVersion.trim(),
         downloadUrl: form.jfhcs.downloadUrl.trim()
+      },
+      jfh2: {
+        enabled: form.jfh2.enabled,
+        minVersion: form.jfh2.minVersion.trim(),
+        downloadUrl: form.jfh2.downloadUrl.trim()
       }
     }
     const res = await setAppUpdateConfig({ config: JSON.stringify(cfg) })

@@ -54,11 +54,13 @@ if ROOT:
     _KEYS = os.path.join(ROOT, "tools", "安卓签名")
     _PWFILE = os.path.join(ROOT, "server", "deploy", "deploy_pass.txt")
     _GIT_USER, _GIT_EMAIL = "", ""   # 空 = 用仓库自己配置的 git 身份
+    _JFH2 = os.path.join(_ANDROID, "jfh2")
 else:
     _ANDROID = r"E:\sb\ios-android"
     _KEYS = r"E:\jfh\tools\安卓签名"
     _PWFILE = r"E:\javafx\Acard\aic\deploy\deploy_pass.txt"
     _GIT_USER, _GIT_EMAIL = "yinyuan1990", "yinyuan1990@users.noreply.github.com"
+    _JFH2 = r"E:\szvedio\android\jfh2"   # 金凤凰2 只在合并仓库 szvedio 里，没有单独的仓库
 
 DEFAULT_CONFIG = {
     "server": "116.62.108.92",
@@ -92,6 +94,12 @@ DEFAULT_CONFIG = {
         {"name": "金凤凰cs（jfhcs）", "repo": os.path.join(_ANDROID, "jfhcs"), "package": "com.fz.yqlandroid.cs",
          "updateKey": "jfhcs", "latestKey": "jfhcs", "apk": "jfhcs.apk",
          "keystore": os.path.join(_KEYS, "jfhcs", "jfhcs"), "alias": "jfhcs", "storePassword": "123456", "keyPassword": "123456"},
+        # 金凤凰2（2026-12-05 从 jfhcs 复制，包名 .jfh2）。工程在合并仓库 szvedio 里：App 自己带 gitUser / gitEmail（空）
+        #   = 提交版本号时不带上面的身份，用 szvedio 仓库自己配置的
+        {"name": "金凤凰2（jfh2）", "repo": _JFH2, "package": "com.fz.yqlandroid.jfh2",
+         "updateKey": "jfh2", "latestKey": "jfh2", "apk": "jfh2.apk",
+         "keystore": os.path.join(_KEYS, "jfh2", "jfh2"), "alias": "jfh2", "storePassword": "123456", "keyPassword": "123456",
+         "gitUser": "", "gitEmail": ""},
     ],
 }
 
@@ -108,6 +116,13 @@ def load_config():
         cfg = json.load(f)
     for k, v in DEFAULT_CONFIG.items():
         cfg.setdefault(k, v)
+    # 工具新加的 App（按 updateKey 认）补进已有的配置文件；已有的条目一个字不动
+    have = {a.get("updateKey") for a in cfg["apps"]}
+    added = [json.loads(json.dumps(a)) for a in DEFAULT_CONFIG["apps"] if a["updateKey"] not in have]
+    if added:
+        cfg["apps"].extend(added)
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
     return cfg
 
 
@@ -422,9 +437,12 @@ def release(cfg, app, ver_name, ver_code, opts, log, progress):
             log("   版本号没变化，不用提交")
         else:
             msg = "发版 %s %s（versionCode %d，安卓打包上传工具 → %s）" % (app["name"], ver_name, ver_code, app["apk"])
+            # App 条目里自己写了 gitUser / gitEmail 就用它的（空 = 用那个仓库自己配置的身份），没写才用全局的
+            git_user = ((app["gitUser"] if "gitUser" in app else cfg.get("gitUser")) or "").strip()
+            git_email = ((app["gitEmail"] if "gitEmail" in app else cfg.get("gitEmail")) or "").strip()
             ident = []
-            if (cfg.get("gitUser") or "").strip() and (cfg.get("gitEmail") or "").strip():
-                ident = ["-c", "user.name=" + cfg["gitUser"].strip(), "-c", "user.email=" + cfg["gitEmail"].strip()]
+            if git_user and git_email:
+                ident = ["-c", "user.name=" + git_user, "-c", "user.email=" + git_email]
             rc, out = run_capture(["git", "-C", repo] + ident + ["commit", "-m", msg, "--", "app/build.gradle.kts"])
             if rc != 0:
                 log("   提交失败（不影响已发布）：" + decode(out).strip()[-300:], "warn")
@@ -478,7 +496,7 @@ def gui():
     logfile = {"f": None}
 
     root = tk.Tk()
-    root.title("安卓打包上传（金凤凰 / 健康养生 / OTG / 金凤凰cs）")
+    root.title("安卓打包上传（金凤凰 / 健康养生 / OTG / 金凤凰cs / 金凤凰2）")
     root.geometry("980x720")
     font = ("Microsoft YaHei UI", 10)
 

@@ -374,7 +374,8 @@ public class SystemConfigService {
      *  主版 Android 点击"外接OTG"弹框的下载地址取 otg.downloadUrl；OTG 专版强更读 otg 块（版本独立）。
      *  ⭐ §56.22（2026-08-07）新增 pcotg 块：PC OTG 专版"看家Otg版本"（独立安装包 PhoenixOTG）。
      *  PC 登录带 clientVariant=otg 时强更读 pcotg 块；主版 PC（无 variant）仍读 pc 块，互不影响。
-     *  srtapp 块 = 健康养生；jfhcs 块 = 金凤凰 cs 版（包名 com.fz.yqlandroid.cs，jfhcs.apk）。 */
+     *  srtapp 块 = 健康养生；jfhcs 块 = 金凤凰 cs 版（包名 com.fz.yqlandroid.cs，jfhcs.apk）；
+     *  jfh2 块 = 金凤凰2（12-05 从 jfhcs 复制，包名 com.fz.yqlandroid.jfh2，jfh2.apk，版本 / 强更独立）。 */
     public static final String APP_UPDATE_CONFIG_FALLBACK =
         "{" +
         "\"android\":{\"enabled\":false,\"minVersion\":\"1.0\",\"downloadUrl\":\"http://dl.jinfenghuang.vip/updatesoft/yql-android.apk\"}," +
@@ -382,7 +383,8 @@ public class SystemConfigService {
         "\"pc\":{\"enabled\":false,\"minVersion\":\"\",\"downloadUrl\":\"http://dl.jinfenghuang.vip/updatesoft/Phoenix_Setup_8.3.1.exe\"}," +
         "\"pcotg\":{\"enabled\":false,\"minVersion\":\"\",\"downloadUrl\":\"http://dl.jinfenghuang.vip/updatesoft/otg/PhoenixOTG_Setup_1.0.0.exe\"}," +
         "\"otg\":{\"enabled\":false,\"minVersion\":\"1.0\",\"downloadUrl\":\"http://dl.jinfenghuang.vip/updatesoft/yql-otg.apk\"}," +
-        "\"jfhcs\":{\"enabled\":false,\"minVersion\":\"1.0\",\"downloadUrl\":\"http://dl.jinfenghuang.vip/updatesoft/jfhcs.apk\"}" +
+        "\"jfhcs\":{\"enabled\":false,\"minVersion\":\"1.0\",\"downloadUrl\":\"http://dl.jinfenghuang.vip/updatesoft/jfhcs.apk\"}," +
+        "\"jfh2\":{\"enabled\":false,\"minVersion\":\"1.0\",\"downloadUrl\":\"http://dl.jinfenghuang.vip/updatesoft/jfh2.apk\"}" +
         "}";
 
     /** 获取 App 强制更新配置JSON（无配置时返回兜底） */

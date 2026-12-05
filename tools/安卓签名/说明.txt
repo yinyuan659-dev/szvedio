@@ -7,3 +7,4 @@ keystore 类型 PKCS12，密码 / 别名见打包工具配置（storePassword=ke
 金凤凰 jfh  =>  jfh\jfh   别名=jfh   SHA256=37bc2a61e56c5f5eb095fb856a72c70d186d1c2583aa554bad00aa196dcc6a87
 OTG otg  =>  otg\otg   别名=otg   SHA256=a2d96931ff61b0b9e7833fc2808c3c043062d493d6412226fb5fad762072c759
 金凤凰cs jfhcs  =>  jfhcs\jfhcs   别名=jfhcs   SHA256=7a91a77b81429476a20974e661d10a60fbd15c3603d2301ab687a8c0282bb28a
+金凤凰2 jfh2  =>  jfh2\jfh2   别名=jfh2   SHA256=04cd46d531583912f551769a745e06be3b7cc35f4a9d570437bba42f9cf99371   （2026-12-05 新生成，RSA 2048，有效期到 2051-11-29；包名 com.fz.yqlandroid.jfh2。这个文件丢了就没法给已装的手机升级）

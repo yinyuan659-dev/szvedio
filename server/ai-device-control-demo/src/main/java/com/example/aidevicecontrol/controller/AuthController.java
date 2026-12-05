@@ -2446,8 +2446,9 @@ public class AuthController {
      */
     private void appendLatestVersions(Map<String, Object> response) {
         // pcotg = PC OTG 专版（§56.22）；srtapp = 健康养生；jfhcs = 金凤凰 cs 版（包名 com.fz.yqlandroid.cs）；
-        // otg = 安卓 OTG 专版（包名 .otg，版本和金凤凰主版 android 独立）
-        String[] keys = { "pc", "pcotg", "ios", "android", "otg", "srtapp", "jfhcs" };
+        // otg = 安卓 OTG 专版（包名 .otg，版本和金凤凰主版 android 独立）；
+        // jfh2 = 金凤凰2（12-05 从 jfhcs 复制，包名 com.fz.yqlandroid.jfh2，版本独立）
+        String[] keys = { "pc", "pcotg", "ios", "android", "otg", "srtapp", "jfhcs", "jfh2" };
         Map<String, Object> versions = new HashMap<>();
         for (String k : keys) versions.put(k, "");
         try {

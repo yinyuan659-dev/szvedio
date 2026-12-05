@@ -8,14 +8,15 @@
 |---|---|---|---|---|---|
 | `android/yql-android` | 金凤凰 安卓 | https://github.com/yinyuan1990/yql-android.git | main | `a1d3a3e` | 2026-11-20 15:15 |
 | `android/jfhcs` | 金凤凰 cs 版 安卓 | https://github.com/yinyuan1990/jfhcs.git | main | `fee7365` | 2026-11-20 15:23 |
+| `android/jfh2` | 金凤凰2 安卓（2026-12-05 从 jfhcs `fee7365` 复制，包名 `com.fz.yqlandroid.jfh2`） | 只在本仓库，没有单独的仓库 | | | |
 | `android/srtapp` | 健康养生 安卓 | https://github.com/yinyuan1990/srtapp.git | main | `14d5edf` | 2026-11-20 15:15 |
 | `android/android-otg` | OTG 安卓 | https://github.com/yinyuan1990/android-otg.git | main | `2574fe4` | 2026-11-07 16:49 |
 | `android/test-android` | 测试 安卓 | https://github.com/yinyuan1990/test-android.git | main | `57c9a8d` | 2026-10-08 23:40 |
 | `pc/Aifs` | PC 主版 | https://github.com/yinyuan1990/aifs-pc.git | master | `71a9231` | 2026-12-03 23:37 |
 | `pc/aifs-pc-otg` | PC-OTG | https://github.com/yinyuan1990/aifs-pc-otg.git | master | `bd8ef19` | 2026-12-02 19:22 |
-| `server/ai-device-control-demo` | 后端 | https://github.com/yinyuan1990/houduan-jfh.git | master | `456fc9d` | 2026-12-03 23:09 |
-| `server/admin-panel` | 总后台 | https://github.com/yinyuan1990/houduan-zdl.git | master | `ea88d43` | 2026-12-03 23:09 |
-| `server/agent-panel` | 子代理 | https://github.com/yinyuan1990/houduan-ejdl.git | master | `89a6cba` | 2026-12-03 23:09 |
+| `server/ai-device-control-demo` | 后端 | https://github.com/yinyuan1990/houduan-jfh.git | master | `f0c708c` | 2026-12-05 17:10 |
+| `server/admin-panel` | 总后台 | https://github.com/yinyuan1990/houduan-zdl.git | master | `2f9f8dc` | 2026-12-05 17:10 |
+| `server/agent-panel` | 子代理 | https://github.com/yinyuan1990/houduan-ejdl.git | master | `19d1b53` | 2026-12-05 17:10 |
 | `server/deploy` | 后端 / 面板部署脚本 | 原 `aic\deploy`（不是 git 仓库） | | | |
 | `tools/节点部署工具` | SRS / SRT 节点一键部署（源码 + `dist` 里的 exe 和 mediamtx 包） | 原 `aic\文档\srs-deploy-tool` | | | |
 | `tools/安卓打包工具` | 安卓打包上传工具（源码 + `dist\安卓打包上传.exe`） | 原 `E:\yql\安卓打包工具` | | | |
@@ -43,6 +44,7 @@
 ## 说明
 
 - 各工程是导出时那个提交的文件快照，不带提交历史，也不带当时没提交的改动。例外：`pc/Aifs` 的 `pack.bat`、`pack2.bat` 在原仓库里是被忽略的，这里额外带上了。
+- `android/jfh2`（金凤凰2）只在本仓库里，改它就直接在这里提交。打包工具发版时「版本号提交 git」这一步提交的也是本仓库（用本仓库自己的身份）。签名在 `tools\安卓签名\jfh2`。
 - 服务器登录密码不在仓库里：`deploy_pass.txt`、`servers-secret.md` 没带，文档里出现的地方替换成了「【已打码】」。
 - 文档和脚本里写的路径还是原电脑上的（`E:\sb\...`、`E:\javafx\...`、`E:\yql\...`、`E:\game\tools\...`），靠上面第 2 步的链接和解压位置对上。
 - 没带的环境：VS 2022 和 Windows SDK（要安装）、Qt Creator、Git。
