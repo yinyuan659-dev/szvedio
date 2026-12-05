@@ -25,6 +25,7 @@ Android 端推流客户端，与 iOS 端 [`srs_yql`](https://github.com/yinyuan1
 | --- | --- |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | 开发进度、与 iOS 功能对照 |
 | [docs/项目路径说明.md](docs/项目路径说明.md) | 全系统各端仓库索引 |
+| [docs/竞品画质调研-silu.md](docs/竞品画质调研-silu.md) | 竞品 silu 画质对比、QP/码率原理与改进建议 |
 
 ## 关键模块
 

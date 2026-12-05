@@ -34,6 +34,9 @@ $AicRoot = Split-Path $PSScriptRoot -Parent
 
 # ---------- 密码文件 ----------
 $PassFile = Join-Path $PSScriptRoot "deploy_pass.txt"
+# 2026-12-05 起只维护合并仓库 szvedio：密码文件不进仓库，这台电脑上还在原来的 deploy 目录，本目录没有就读那一份（不复制）
+$OldPassFile = "E:\javafx\Acard\aic\deploy\deploy_pass.txt"
+if (-not (Test-Path $PassFile) -and (Test-Path $OldPassFile)) { $PassFile = $OldPassFile }
 if (-not (Test-Path $PassFile)) {
     $p = Read-Host "首次使用：请输入服务器 ${User}@${Server} 的 root 密码"
     if ([string]::IsNullOrWhiteSpace($p)) { throw "密码不能为空" }

@@ -4,7 +4,8 @@
 → 上传服务器覆盖下载文件（旧包留 xxx_prev.apk）→ 改后端 App 配置（强更块 + 登录最新版本）→ 提交版本号到 git。
 
 配置在 exe（或本脚本）同目录的「打包配置.json」（第一次运行自动生成，可改路径/签名/文件名）。
-默认路径：工具在合并仓库里（<根>\\tools\\安卓打包工具）就按仓库相对位置找工程、签名、密码文件，否则用 E 盘原来的位置。
+默认路径：按合并仓库 szvedio 的相对位置找工程、签名、密码文件（工具在仓库里就用所在的仓库，否则用 E:\\szvedio）。
+源码以合并仓库里的 tools\\安卓打包工具\\apk_release.py 为准。
 服务器 root 密码不放这里，运行时读 passwordFile（部署脚本用的那份）。
 打 exe：pyinstaller --noconfirm --clean 安卓打包上传.spec（只用标准库 + tkinter）。
 
@@ -47,20 +48,16 @@ def _find_repo_root():
     return None
 
 
-# 默认路径：在合并仓库里就按仓库的相对位置找工程 / 签名 / 密码文件，否则用这台电脑上原来的位置（2026-12 起的 E 盘布局）
-ROOT = _find_repo_root()
-if ROOT:
-    _ANDROID = os.path.join(ROOT, "android")
-    _KEYS = os.path.join(ROOT, "tools", "安卓签名")
-    _PWFILE = os.path.join(ROOT, "server", "deploy", "deploy_pass.txt")
-    _GIT_USER, _GIT_EMAIL = "", ""   # 空 = 用仓库自己配置的 git 身份
-    _JFH2 = os.path.join(_ANDROID, "jfh2")
-else:
-    _ANDROID = r"E:\sb\ios-android"
-    _KEYS = r"E:\jfh\tools\安卓签名"
-    _PWFILE = r"E:\javafx\Acard\aic\deploy\deploy_pass.txt"
-    _GIT_USER, _GIT_EMAIL = "yinyuan1990", "yinyuan1990@users.noreply.github.com"
-    _JFH2 = r"E:\szvedio\android\jfh2"   # 金凤凰2 只在合并仓库 szvedio 里，没有单独的仓库
+# 默认路径（2026-12-05 起只维护合并仓库 szvedio，yinyuan1990 名下的老仓库和 E:\sb\ios-android 下的老工程不再用）：
+#   工具在合并仓库里就用它所在的那个仓库；不在仓库里（比如放在 E:\yql\安卓打包工具）就用 E:\szvedio。
+#   工程 / 签名 / 密码文件都按仓库的相对位置找；提交版本号用仓库自己配置的 git 身份。
+ROOT = _find_repo_root() or r"E:\szvedio"
+_ANDROID = os.path.join(ROOT, "android")
+_KEYS = os.path.join(ROOT, "tools", "安卓签名")
+# 服务器密码文件不进仓库：新电脑放 <根>\server\deploy\，这台电脑上还在原来的 deploy 目录
+_PWFILE = _first_existing(os.path.join(ROOT, "server", "deploy", "deploy_pass.txt"),
+                          r"E:\javafx\Acard\aic\deploy\deploy_pass.txt")
+_GIT_USER, _GIT_EMAIL = "", ""   # 空 = 用仓库自己配置的 git 身份
 
 DEFAULT_CONFIG = {
     "server": "116.62.108.92",
@@ -94,12 +91,10 @@ DEFAULT_CONFIG = {
         {"name": "金凤凰cs（jfhcs）", "repo": os.path.join(_ANDROID, "jfhcs"), "package": "com.fz.yqlandroid.cs",
          "updateKey": "jfhcs", "latestKey": "jfhcs", "apk": "jfhcs.apk",
          "keystore": os.path.join(_KEYS, "jfhcs", "jfhcs"), "alias": "jfhcs", "storePassword": "123456", "keyPassword": "123456"},
-        # 金凤凰2（2026-12-05 从 jfhcs 复制，包名 .jfh2）。工程在合并仓库 szvedio 里：App 自己带 gitUser / gitEmail（空）
-        #   = 提交版本号时不带上面的身份，用 szvedio 仓库自己配置的
-        {"name": "金凤凰2（jfh2）", "repo": _JFH2, "package": "com.fz.yqlandroid.jfh2",
+        # 金凤凰2（2026-12-05 从 jfhcs 复制，包名 .jfh2）
+        {"name": "金凤凰2（jfh2）", "repo": os.path.join(_ANDROID, "jfh2"), "package": "com.fz.yqlandroid.jfh2",
          "updateKey": "jfh2", "latestKey": "jfh2", "apk": "jfh2.apk",
-         "keystore": os.path.join(_KEYS, "jfh2", "jfh2"), "alias": "jfh2", "storePassword": "123456", "keyPassword": "123456",
-         "gitUser": "", "gitEmail": ""},
+         "keystore": os.path.join(_KEYS, "jfh2", "jfh2"), "alias": "jfh2", "storePassword": "123456", "keyPassword": "123456"},
     ],
 }
 
