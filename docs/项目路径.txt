@@ -1,0 +1,26 @@
+
+==================== 我们的项目（金凤凰） ====================
+
+- Android app：`E:\sb\ios-android\yql-android`
+- Android otg-app：`E:\sb\ios-android\android-otg`
+- Android srtapp：`E:\sb\ios-android\srtapp`
+
+-ios   E:\sb\ios
+
+- 后端：`E:\javafx\Acard\aic\ai-device-control-demo`（master，已部署生产 116.62.108.92（11-05 起，原 47.99.177.3） root 22 【已打码】）
+- 总后台：`E:\javafx\Acard\aic\admin-panel`（master，已部署）
+- 子代理：`E:\javafx\Acard\aic\agent-panel`（master，已部署）
+- PC：`E:\javafx\Acard\aic\Aifs`
+- PC-otg：`E:\javafx\Acard\aic\aifs-pc-otg`
+- 子代理后台香港中转：156.238.123.61 root 22 【已打码】（Ubuntu 22.04，2核4G，10Mbps 不限量），域名 hdgljfh.com（+www），nginx 纯转发到杭州 116.62.108.92:10002；连接用 `D:\yql\tmp\hk_ssh.py`（环境变量 HK_HOST / HK_PW，脚本从 stdin 读 bash）。详见 2026-10-31.md 第 7 条
+
+
+==================== 另一套：coco / 幻境pro（从我们这复制的旧版本，不要和上面混改） ====================
+
+- PC：`E:\javafx\Acard\aic\pc-coco`（Qt，进程/安装名 HuanJing.exe，git 仓库）
+- iOS：`E:\soft\end\wode\aihj\coco-ios`（App 名「幻境pro」，git 仓库）
+- Java 后端：`E:\soft\end\wode\ai-device-control-demo`（不是 git 仓库，改前先备份）
+  - 服务器 8.162.5.160 root 22 【已打码】（共享服务器，上面还有很多别的项目，只能动 ai-device-* 容器）
+  - docker：ai-device-app（jar 挂载 /opt/yql/app.jar）、ai-device-mysql、ai-device-redis、ai-device-mongodb、ai-device-nginx
+  - 本机 plink 连这台会卡住，用 C:\Users\admin\AppData\Local\Temp\rssh.py（paramiko，环境变量 RSSH_HOST / RSSH_PW）
+- SRS：47.122.115.33 root 22 【已打码】（SRS 6.0.184 原生进程 /usr/local/src/srs/trunk，RTC UDP 7999，API 1985；也是共享服务器）

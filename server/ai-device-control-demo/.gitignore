@@ -1,0 +1,40 @@
+# Compiled Java
+target/
+*.class
+*.jar
+*.war
+*.ear
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
+
+# OS
+.DS_Store
+Thumbs.db
+__MACOSX/
+
+# Logs
+*.log
+java-app.log
+
+# Environment
+.env
+.env.local
+
+# Docker
+docker-compose.override.yml
+
+# Archives
+*.zip
+*.tar.gz
+*.rar
+
+# Upload/backup temp files
+backup-download.html
+
+# 本地数据库导出（含管理员/代理密码与激活码数据，严禁入库）
+ai_device_control.sql

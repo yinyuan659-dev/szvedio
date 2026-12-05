@@ -1,0 +1,94 @@
+[本地] 日志文件: E:\javafx\Acard\aic\文档\srs-deploy-tool\dist\srt-deploy-103.80.16.156-20261204-221900.log
+[本地] 连接 root@103.80.16.156:42500 …（kind=srt mode=install）
+[本地] SSH 已连接
+[本地] 脚本来源: exe 同目录 E:\javafx\Acard\aic\文档\srs-deploy-tool\srt-node-install.sh（33790 字节，已转 LF）
+[本地] 新机架构 x86_64 → 上传 mediamtx_v1.21.1_linux_amd64.tar.gz（26.2 MB）…
+[本地]   上传 20%
+[本地]   上传 40%
+[本地]   上传 60%
+[本地]   上传 80%
+[本地]   上传 100%
+[本地] 已上传 /root/srt-node-install.sh，开始执行（mode=install）
+[INFO] [1/7] apt 依赖
+[INFO] 本机公网 IP=103.80.16.156  架构=amd64  网卡=eth0  主服务器=116.62.108.92  回调=http://yql-main:9999  节点名=香港2-SRT
+[INFO] [2/7] MediaMTX v1.21.1 (amd64)
+[INFO] 使用已上传的 /root/mediamtx_v1.21.1_linux_amd64.tar.gz
+[INFO] sha256 校验通过
+[INFO] 二进制: v1.21.1
+[INFO] [3/7] 生成配置（SRT + WebRTC 8889/8189；鉴权/回调 → http://yql-main:9999）
+[INFO] [4/7] systemd：mediamtx + 流量上报
+[INFO] [5/7] sysctl UDP 缓冲 + 防火墙
+[INFO] ufw 已启用，追加放行: 8890/udp 8889/tcp 8189/udp 8189/tcp（SSH 42500）
+[INFO] [6/7] 主服务器 116.62.108.92：srt_node 登记
+--- srt_node ---
+id	name	host	port	enabled	priority	max_streams	bandwidth_mbps	level
+7	快快连2-非会员-SRT	110.42.9.211	8890	1	9	40	0	5
+4	SRT快快连节点-110.42.9.179	110.42.9.179	8890	1	10	60	500	3
+3	srt-srs-阿里云-118	118.178.33.144	8890	1	20	44	100	4
+2	SRT节点-121.43.67.216-srt 原始节点	121.43.67.216	8890	1	30	17	100	3
+5	香港-SRT	103.80.16.160	8890	1	60	2	30	3
+6	美国-SRT	154.12.50.198	8890	1	102	2	20	3
+8	香港2-SRT	103.80.16.156	8890	1	200	0	0	7
+[INFO] ✅ 主服务器节点表已登记 103.80.16.156（已存在的不会重复插入，改参数去总后台）
+[INFO] [7/7] 本机自检
+[INFO] ✅ MediaMTX v1.21.1
+[INFO] ✅ mediamtx.service active
+[INFO] ✅ mediamtx-stats-report.service active
+[INFO] ✅ 鉴权 = HTTP 回调
+[INFO] ✅ authHTTPAddress → http://yql-main:9999
+[INFO] ✅ 生命周期回调已配
+[INFO] ✅ RTMP 已关（不和 SRS 抢 1935）
+[INFO] ✅ 监听 UDP 8890（SRT）
+[INFO] ✅ 本机 API 127.0.0.1:9997
+[INFO] ✅ 本机 API 可用 (http 200)
+[INFO] ✅ WebRTC 公网候选 = 103.80.16.156
+[INFO] ✅ 监听 TCP 8889（WHEP 信令）
+[INFO] ✅ 监听 UDP 8189（WebRTC 媒体）
+[INFO] ✅ 监听 TCP 8189（WebRTC 媒体 TCP 兜底）
+[INFO] ✅ 本机 WHEP 接口应答 HTTP 404（8889 在服务 WHEP）
+[INFO] ✅ 后端可达 http://yql-main:9999 (health 200)
+[INFO] ✅ 鉴权接口正常（匿名推流被拒 401 ）
+[INFO] ✅ 后端在收流量上报（最近一次 2026-12-04 22:20:35.467215）
+[INFO] 借主服务器 116.62.108.92 从外网探测 UDP 8890
+[INFO] ✅ 外网 UDP 8890 可达（SRT 推/拉口）
+[INFO] ✅ 外网 TCP 8889 可达（WHEP，HTTP 404）
+[INFO] 借主服务器 116.62.108.92 从外网探测 UDP 8189
+[INFO] ✅ 外网 UDP 8189 可达（WebRTC 媒体）
+[INFO] ✅ 外网 TCP 8189 可达（WebRTC 媒体 TCP 兜底）
+
+==================== 核对表 (103.80.16.156 · SRT) ====================
+  ✅ 主服务器节点表已登记 103.80.16.156（已存在的不会重复插入，改参数去总后台）
+  ✅ MediaMTX v1.21.1
+  ✅ mediamtx.service active
+  ✅ mediamtx-stats-report.service active
+  ✅ 鉴权 = HTTP 回调
+  ✅ authHTTPAddress → http://yql-main:9999
+  ✅ 生命周期回调已配
+  ✅ RTMP 已关（不和 SRS 抢 1935）
+  ✅ 监听 UDP 8890（SRT）
+  ✅ 本机 API 127.0.0.1:9997
+  ✅ 本机 API 可用 (http 200)
+  ✅ WebRTC 公网候选 = 103.80.16.156
+  ✅ 监听 TCP 8889（WHEP 信令）
+  ✅ 监听 UDP 8189（WebRTC 媒体）
+  ✅ 监听 TCP 8189（WebRTC 媒体 TCP 兜底）
+  ✅ 本机 WHEP 接口应答 HTTP 404（8889 在服务 WHEP）
+  ✅ 后端可达 http://yql-main:9999 (health 200)
+  ✅ 鉴权接口正常（匿名推流被拒 401 ）
+  ✅ 后端在收流量上报（最近一次 2026-12-04 22:20:35.467215）
+  ✅ 外网 UDP 8890 可达（SRT 推/拉口）
+  ✅ 外网 TCP 8889 可达（WHEP，HTTP 404）
+  ✅ 外网 UDP 8189 可达（WebRTC 媒体）
+  ✅ 外网 TCP 8189 可达（WebRTC 媒体 TCP 兜底）
+==================================================================
+[INFO] 全部通过。节点已就位：总后台「SRT管理 → 节点管理」能看到它在线。
+
+后续步骤：
+  1. 总后台「SRT管理 → 节点管理」：确认本节点（香港2-SRT）在线，按机器能力填「最大推流数」「出口带宽」
+  2. 灰度：同页「账号指定节点」（或 用户管理 → 推流节点 → SRT 节点）把测试 Android 账号指到本节点，重新登录推流
+  3. 核对：本机  curl -s 127.0.0.1:9997/v3/paths/list   能看到流；总后台「流量统计」有这一路的入/出 kbps
+           主服务器 docker logs --since 10m ai-device-app | grep MediaMTX   有 ✅ publish / read（PC WebRTC 拉 = proto=webrtc）
+           本机  curl -s 127.0.0.1:9997/v3/webrtcsessions/list   能看到 PC 的 WebRTC 读会话
+  4. 没问题后调优先级，让自动分配也用上本节点
+日志: /root/srt-node-install.log   配置: /opt/mediamtx/mediamtx.yml（默认配置 /opt/mediamtx/mediamtx.yml.dist）
+[本地] ✅ 脚本执行完毕，返回 0

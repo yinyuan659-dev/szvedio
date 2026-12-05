@@ -1,0 +1,86 @@
+server:
+  port: ${SERVER_PORT:9999}
+
+spring:
+  servlet:
+    multipart:
+      max-file-size: 20MB        # 单个文件最大20MB
+      max-request-size: 50MB     # 单次请求最大50MB（批量上传）
+  data:
+    mongodb:
+      uri: ${SPRING_DATA_MONGODB_URI:mongodb://localhost:27017/device_control}
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:127.0.0.1}
+      port: ${SPRING_DATA_REDIS_PORT:5733}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:2000ms}
+      lettuce:
+        pool:
+          max-active: ${SPRING_DATA_REDIS_LETTUCE_POOL_MAX_ACTIVE:20}
+          max-idle: ${SPRING_DATA_REDIS_LETTUCE_POOL_MAX_IDLE:10}
+          min-idle: ${SPRING_DATA_REDIS_LETTUCE_POOL_MIN_IDLE:5}
+          max-wait: ${SPRING_DATA_REDIS_LETTUCE_POOL_MAX_WAIT:2000ms}
+  application:
+    name: ai-device-control-demo
+  jackson:
+    serialization:
+      INDENT_OUTPUT: true
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/ai_device_control?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE:20}
+      minimum-idle: ${SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE:5}
+      connection-timeout: ${SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT:30000}
+      idle-timeout: ${SPRING_DATASOURCE_HIKARI_IDLE_TIMEOUT:600000}
+      max-lifetime: ${SPRING_DATASOURCE_HIKARI_MAX_LIFETIME:1800000}
+      keepalive-time: ${SPRING_DATASOURCE_HIKARI_KEEPALIVE_TIME:300000}
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQL8Dialect
+        format_sql: true
+
+  security:
+    user:
+      name: admin
+      password: ${SPRING_SECURITY_USER_PASSWORD:admin123}
+
+jwt:
+  secret: ${JWT_SECRET:mySecretKey123456789012345678901234567890}
+  expiration: ${JWT_EXPIRATION:86400000}
+
+app:
+  trial:
+    default-days: ${APP_TRIAL_DEFAULT_DAYS:7}
+
+# 激活码配置
+activation:
+  master-secret: ${ACTIVATION_MASTER_SECRET:YourSuperSecretKey2025!@#$%^&*()_+CHANGE_THIS_IN_PRODUCTION}
+  code-expire-days: 30
+  user-expire-days: 365
+
+# 本地文件存储配置
+file:
+  upload:
+    path: ${FILE_UPLOAD_PATH:/app/uploads}
+    url-prefix: ${FILE_UPLOAD_URL_PREFIX:http://localhost:10003/uploads}
+
+# 账号清理配置
+account:
+  cleanup:
+    enabled: true
+    inactive-days: 30
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics

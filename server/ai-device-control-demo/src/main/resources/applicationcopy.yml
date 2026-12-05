@@ -1,0 +1,84 @@
+server:
+  port: 9999
+
+spring:
+  data:
+    mongodb:
+      uri: mongodb://aiuser:StrongPass123!@127.0.0.1:27017/device_control
+    redis:
+      host: 127.0.0.1
+      port: 5733
+      password: yuan@2025jkl
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
+  application:
+    name: ai-device-control-demo
+  jackson:
+    serialization:
+      INDENT_OUTPUT: true
+
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3306/ai_device_control?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&useSSL=true&sslMode=REQUIRED&serverTimezone=Asia/Shanghai
+    username: yinyuan
+    password: yin@yuan2025
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update  # 自动创建和更新表结构
+    show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQL8Dialect
+        format_sql: true
+
+  security:
+    user:
+      name: admin
+      password: admin123
+
+jwt:
+  secret: mySecretKey123456789012345678901234567890
+  expiration: 86400000  # 24小时
+
+app:
+  trial:
+    default-days: 7
+
+# 激活码配置
+activation:
+  master-secret: ${ACTIVATION_MASTER_SECRET:YourSuperSecretKey2025!@#$%^&*()_+CHANGE_THIS_IN_PRODUCTION}
+  code-expire-days: 30    # 激活码有效期（天）
+  user-expire-days: 365   # 用户激活有效期（天）= 1年
+
+# 本地文件存储配置
+file:
+  upload:
+    path: /var/www/uploads           # 文件存储路径
+    url-prefix: http://171.80.4.72:10003/uploads  # 访问URL前缀
+
+# 账号清理配置
+account:
+  cleanup:
+    enabled: true         # 是否启用自动清理
+    inactive-days: 30     # 未激活账号保留天数（超过此天数未激活的账号将被清理）
+
+# MinIO配置（已弃用，保留备用）
+# minio:
+#   endpoint: http://127.0.0.1:9000
+#   access-key: minioadmin
+#   secret-key: minioadmin
+#   bucket-name: avatars
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+
+

@@ -1,0 +1,74 @@
+[本地] 日志文件: D:\javafx\Acard\aic\文档\srs-deploy-tool\dist\srs-deploy-118.178.33.144-20260930-220237.log
+[本地] 连接 root@118.178.33.144:22 …
+[本地] SSH 已连接
+[本地] 脚本来源: exe 同目录 D:\javafx\Acard\aic\文档\srs-deploy-tool\dist\srs-node-install.sh（18278 字节，已转 LF）
+[本地] 已上传 /root/srs-node-install.sh，开始执行（mode=verify）。首次编译约 10~15 分钟，请勿关闭窗口。
+[INFO] 本机公网 IP=118.178.33.144  网卡=eth0  源节点=8.148.27.213  主服务器=47.99.177.3
+[INFO] [7/8] 本机自检
+[INFO] ✅ SRS 版本 6.0.184
+[INFO] ✅ 未启用 AddressSanitizer（生产构建）
+[INFO] ✅ candidate=118.178.33.144
+[INFO] ✅ http_hooks → 47.99.177.3:9999
+[INFO] ✅ srs.service active
+[INFO] ✅ nginx active
+[INFO] ✅ sysstat 1 分钟采集
+[INFO] ✅ 监听 udp.*:7999
+[INFO] ✅ 监听 udp.*:10080
+[INFO] ✅ 监听 tcp.*:1935
+[INFO] ✅ 监听 tcp.*127.0.0.1:1986
+[INFO] ✅ 监听 tcp.*:7001
+[INFO] ✅ 监听 tcp.*:1985
+[INFO] ✅ 本地 API "version":"6.0.184"
+[INFO] ✅ nginx 1985 拦管理 API (403)
+[INFO] ✅ nginx 1985 放行 /rtc/ (http 502)
+[INFO] ✅ 回调可达主服务器 (http 200；403=业务拒假流名，属正常)
+[INFO] ✅ 主服务器白名单含 118.178.33.144
+[INFO] ✅ 主服务器节点表已登记 id12:prio=200:max=40:enabled=1
+[INFO] [8/8] 借源节点 8.148.27.213 从外网探测本机端口
+tcp 1935 open
+tcp 1985 open
+tcp 7001 open
+[INFO] ✅ 外网 TCP 1935 可达
+[INFO] ✅ 外网 TCP 1985 可达
+[INFO] ✅ 外网 TCP 7001 可达
+[INFO] ✅ 外网 UDP 7999 可达
+[INFO] ✅ 外网 UDP 10080 可达
+[INFO] ✅ 公网 118.178.33.144:1985 走 nginx 规则 (403)
+
+==================== 核对表 (118.178.33.144) ====================
+  ✅ SRS 版本 6.0.184
+  ✅ 未启用 AddressSanitizer（生产构建）
+  ✅ candidate=118.178.33.144
+  ✅ http_hooks → 47.99.177.3:9999
+  ✅ srs.service active
+  ✅ nginx active
+  ✅ sysstat 1 分钟采集
+  ✅ 监听 udp.*:7999
+  ✅ 监听 udp.*:10080
+  ✅ 监听 tcp.*:1935
+  ✅ 监听 tcp.*127.0.0.1:1986
+  ✅ 监听 tcp.*:7001
+  ✅ 监听 tcp.*:1985
+  ✅ 本地 API "version":"6.0.184"
+  ✅ nginx 1985 拦管理 API (403)
+  ✅ nginx 1985 放行 /rtc/ (http 502)
+  ✅ 回调可达主服务器 (http 200；403=业务拒假流名，属正常)
+  ✅ 主服务器白名单含 118.178.33.144
+  ✅ 主服务器节点表已登记 id12:prio=200:max=40:enabled=1
+  ✅ 外网 TCP 1935 可达
+  ✅ 外网 TCP 1985 可达
+  ✅ 外网 TCP 7001 可达
+  ✅ 外网 UDP 7999 可达
+  ✅ 外网 UDP 10080 可达
+  ✅ 公网 118.178.33.144:1985 走 nginx 规则 (403)
+=============================================================
+[INFO] 全部通过。节点已就位，等待灰度点名。
+
+后续步骤：
+  1. 灰度点名：总后台 用户管理 → 测试账号（iOS/Android 都行）→ 操作 → 推流IP → 选 118.178.33.144；改回「自动匹配」即取消指定
+  2. 首次推拉流后核对：本机  curl -s 127.0.0.1:1986/api/v1/streams/   能看到流与 kbps
+                      主服务器 docker logs --since 10m ai-device-app | grep 118.178.33.144   有 on_publish/on_play
+  3. 观察 2~4 周：sar -n DEV -f /var/log/sysstat/saDD（1 分钟粒度）晚高峰是否被平切；tail objs/srs.log 看 NACK/DTLS
+  4. 通过后到 stream_ip_config 把本节点 priority 调到老节点(100)之前、max_connections 调大，逐步迁流量
+日志: /root/srs-node-install.log    原始 srs.conf 备份: /root/srs.conf.from_old.bak
+[本地] ✅ 脚本执行完毕，返回 0

@@ -1,0 +1,37 @@
+#pragma code_page(65001)
+#include <windows.h>
+
+// §93g 2026-08-30：图标改为全透明（任务管理器/资源管理器里不显眼），程序名改为「图像」。
+IDI_ICON1 ICON "../images/transparent.ico"
+
+// 版本信息：UAC 提权弹窗「想要更改你的计算机」显示的程序名 = FileDescription。
+// ⭐ 2026-08-30：程序名 AI识别 → 图像（UAC 弹窗与任务管理器显示名一并改）。
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,10,0
+ PRODUCTVERSION 1,0,10,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        // 0804 = 简体中文(PRC)，04b0 = Unicode(1200) 代码页
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "CompanyName",      "图像"
+            VALUE "FileDescription",  "图像"
+            VALUE "FileVersion",      "1.0.10.0"
+            VALUE "InternalName",     "图像"
+            VALUE "OriginalFilename", "图像.exe"
+            VALUE "ProductName",      "图像"
+            VALUE "ProductVersion",   "1.0.10.0"
+            VALUE "LegalCopyright",   "图像"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x804, 1200
+    END
+END

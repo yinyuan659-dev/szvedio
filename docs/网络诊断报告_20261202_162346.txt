@@ -1,0 +1,148 @@
+﻿金凤凰 网络诊断报告  工具版本 1.0.0
+时间：2026-12-02 16:22:30
+账号：LLL88889999    电脑名：PC-20261004UDPN    管理员身份：是
+
+======== 系统信息 ========
+系统：Windows 10 Pro 22H2（内部版本 19045.7291）
+金凤凰 PC 端联网方式：未记录（8.8.5 以前的版本 = 跟随系统代理）
+
+======== 本机监听端口（代理程序一般监听 127.0.0.1） ========
+  127.0.0.1:4709         进程 wpscloudsvr（PID 232）D:\Program Files\WPS Office\12.1.0.29690\office6\wpscloudsvr.exe
+  127.0.0.1:35600        进程 ToDesk（PID 8856）C:\Program Files\ToDesk\ToDesk.exe
+  127.0.0.1:35800        进程 ToDesk（PID 8856）C:\Program Files\ToDesk\ToDesk.exe
+  127.0.0.1:37600        进程 ToDesk（PID 3400）C:\Program Files\ToDesk\ToDesk.exe
+  127.0.0.1:53565        进程 HipsDaemon（PID 6112）D:\Program Files\Huorong\Sysdiag\bin\HipsDaemon.exe
+
+======== 系统代理（浏览器和大部分软件走这个） ========
+ProxyEnable=0  ProxyServer=-  AutoConfigURL=-
+ProxyOverride=-
+代理设置最后修改时间：2026-10-04 14:54:20
+连接设置最后修改时间：2026-10-04 14:54:19
+连接「局域网（默认）」：标志=1 代理=- PAC=- 自动检测=否
+系统代理：未开启（正常）
+HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings → SecureProtocols = 0x800
+
+======== 代理策略（组策略锁定 / 整机代理 / 浏览器策略） ========
+没有代理策略（正常）
+
+======== WinHTTP 代理（系统服务和部分软件用） ========
+WinHTTP：直连（正常）
+
+======== 环境变量代理 ========
+没有代理环境变量（正常）
+
+======== hosts 文件 ========
+hosts：C:\Windows\System32\drivers\etc\hosts  大小 858 字节  修改时间 2026-05-16 01:52:40
+  127.0.0.1 ieonline.microsoft.com
+[问题] hosts 里改了常用 / 我们的域名：127.0.0.1 ieonline.microsoft.com
+
+======== 网卡和 DNS ========
+网卡 Realtek PCIe GbE Family Controller（#11）IP=192.168.1.57,fe80::c9df:a29c:fffd:b96e,240e:381:dd5d:2f00:3158:ad82:f42f:dee2,240e:381:dd5d:2f00:83bd:e4c0:ff5d:da61 网关=192.168.1.1,fe80::1 DHCP=是 DNS=192.168.1.1（自动获取）
+
+======== 域名解析（系统 DNS 对比公共 DNS 223.5.5.5） ========
+  api.jinfenghuang.vip       系统：124.232.182.33   公共：124.232.182.33
+  ws.jinfenghuang.vip        系统：118.253.185.225,118.253.172.137,118.253.185.240,118.253.172.148   公共：118.253.185.240,118.253.172.137,118.253.172.148,118.253.185.225
+  dl.jinfenghuang.vip        系统：124.232.182.36   公共：124.232.182.36
+  www.baidu.com              系统：183.2.172.177   公共：183.2.172.177
+  www.msftconnecttest.com    系统：95.101.9.148,23.213.161.106   公共：2.18.190.136,2.18.190.139
+
+======== DNS 策略表（NRPT，可把指定域名强制交给某个 DNS） ========
+没有 DNS 策略（正常）
+
+======== 网络相关系统服务 ========
+  Dhcp                 DHCP 客户端（自动获取 IP） 启动类型=2 状态=Running
+  Dnscache             DNS 客户端 启动类型=2 状态=Running
+  NlaSvc               网络位置感知（判断有没有网） 启动类型=2 状态=Running
+  netprofm             网络列表服务 启动类型=3 状态=Running
+  nsi                  网络存储接口 启动类型=2 状态=Running
+  BFE                  基础筛选引擎 启动类型=2 状态=Running
+  WinHttpAutoProxySvc  WinHTTP 自动代理 启动类型=3 状态=Running
+
+======== Windows 联网检测（NCSI：网络图标显示「无 Internet」的依据） ========
+  网络「网络」网卡 以太网：IPv4 = Internet
+
+======== Winsock（所有软件联网的底层，LSP 注入可拦截全部软件） ========
+  LSP：C:\Windows\system32\mswsock.dll
+  LSP：C:\Windows\system32\mswsock.dll
+[注意] Winsock 名字解析组件：C:\Windows\system32\NLAapi.dll（@C:\Windows\system32\nlasvc.dll,-1000）
+[注意] Winsock 名字解析组件：C:\Windows\system32\NLAapi.dll（@C:\Windows\system32\nlasvc.dll,-1000）
+Winsock：没有第三方 LSP（正常）
+
+======== AppInit_DLLs（往每个程序里注入 DLL） ========
+没有 AppInit 注入（正常）
+
+======== Windows 防火墙（出站拦截） ========
+安全软件：-   第三方防火墙：-
+  配置文件 Domain：启用=True 出站默认=NotConfigured
+  配置文件 Private：启用=False 出站默认=NotConfigured
+  配置文件 Public：启用=False 出站默认=NotConfigured
+没有出站拦截（正常）
+
+======== 路由 / 虚拟网卡 / 网卡过滤组件 ========
+  网卡 #11 以太网（Realtek PCIe GbE Family Controller）状态=Up 物理网卡=是
+  路由 0.0.0.0/0 → 192.168.1.1 网卡 以太网（Realtek PCIe GbE Family Controller）跃点 35
+
+======== 连通性测试（直连 = 不走代理；走代理 = 和其它软件一样走系统代理） ========
+  直连 金凤凰接口 api    成功 HTTP 200  129ms  [240e:c3:2000:201:3::c]:443  证书签发：YR1 / Let's Encrypt
+  直连 金凤凰实时连接 ws   成功 HTTP 200  186ms  118.253.185.225:443  证书签发：YR1 / Let's Encrypt
+  直连 金凤凰下载 dl     成功 HTTP 200  124ms  [240e:c3:2000:201:3::c]:443  证书签发：YR1 / Let's Encrypt
+  直连 百度           成功 HTTP 200  147ms  [240e:ff:e020:98c:0:ff:b061:c306]:443  证书签发：GlobalSign RSA OV SSL CA 2018 / GlobalSign nv-sa
+  直连 微软联网检测       成功 HTTP 200  458ms  23.213.161.106:80
+  系统时间：本机 2026-12-02 16:23:43，服务器 2026-12-02 16:23:42
+
+======== 开机启动项 ========
+  HKLM\…\Run  sysdiag = "D:\Program Files\Huorong\Sysdiag\bin\hipstray.exe"
+
+======== 近 7 天新建 / 改动的服务和驱动 ========
+  12-02 16:20 服务 zjc_worker（图像）C:\ProgramData\zjc_worker\zjc_worker.exe
+  12-02 16:17 服务 ToDesk_Service（ToDesk Service）"C:\Program Files\ToDesk\ToDesk.exe" --runservice --launchhide
+  12-02 15:55 驱动 WinDivert（WinDivert）\??\C:\ProgramData\Microsoft\Network\NetSvc\WinDivert64.sys
+  （另有 83 个 Windows 目录下的服务近 7 天有改动，多为系统更新，未列出）
+
+======== 近 7 天新建 / 改动的计划任务（非微软） ========
+  12-01 20:24 MaoTouYingDesktopUpdate  "C:\Users\Administrator\AppData\Local\MaoTouYing\current\snapshot.exe" --background-update
+  12-01 20:24 MaoTouYingDesktopUpdateLogon  "C:\Users\Administrator\AppData\Local\MaoTouYing\current\snapshot.exe" --background-update
+
+======== 近 30 天安装的软件 ========
+  2026-12-02 ToDesk  发布者：Hainan YouQu Technology Co., Ltd  位置：-
+  2026-11-29 猫头鹰  发布者：MaoTouYing  位置：C:\Users\Administrator\AppData\Local\MaoTouYing
+  2026-11-13 WPS Office (12.1.0.29690)  发布者：Kingsoft Corp.  位置：-
+  2026-11-13 棱镜OS  发布者：Lengjing  位置：C:\Program Files\棱镜OS\
+
+======== 根证书（近 3 年新增的非微软根证书 + 用户自己装的根证书） ========
+  没有
+
+======== 修复记录 ========
+原 hosts 已备份到 C:\Windows\System32\drivers\etc\hosts.netdiag_bak_20261202_162422
+已修复「备份并还原 hosts 文件为系统默认」
+已修复「重置 Winsock（清除所有第三方 LSP，需要重启电脑）」
+
+======== 修复后复测 ========
+
+======== 系统代理（浏览器和大部分软件走这个） ========
+ProxyEnable=0  ProxyServer=-  AutoConfigURL=-
+ProxyOverride=-
+代理设置最后修改时间：2026-10-04 14:54:20
+连接设置最后修改时间：2026-10-04 14:54:19
+连接「局域网（默认）」：标志=1 代理=- PAC=- 自动检测=否
+系统代理：未开启（正常）
+HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings → SecureProtocols = 0x800
+
+======== WinHTTP 代理（系统服务和部分软件用） ========
+WinHTTP：直连（正常）
+
+======== 域名解析（系统 DNS 对比公共 DNS 223.5.5.5） ========
+  api.jinfenghuang.vip       系统：124.232.182.33   公共：124.232.182.38
+  ws.jinfenghuang.vip        系统：118.253.185.225,118.253.185.240,118.253.172.148,118.253.172.137   公共：118.253.172.148,118.253.185.225,118.253.185.240,118.253.172.137
+  dl.jinfenghuang.vip        系统：124.232.182.36   公共：124.232.182.36
+  www.baidu.com              系统：183.2.172.177   公共：183.2.172.177
+  www.msftconnecttest.com    系统：2.20.245.174,2.16.168.56,2.20.245.179,2.16.168.48,2.16.168.61,2.16.168.53,2.20.245.165,2.20.245.168,2.16.168.58   公共：92.122.101.27,92.122.101.56
+
+======== 连通性测试（直连 = 不走代理；走代理 = 和其它软件一样走系统代理） ========
+  直连 金凤凰接口 api    成功 HTTP 200  85ms  [240e:c3:2000:201:3::c]:443  证书签发：YR1 / Let's Encrypt
+  直连 金凤凰实时连接 ws   成功 HTTP 200  130ms  118.253.185.225:443  证书签发：YR1 / Let's Encrypt
+  直连 金凤凰下载 dl     成功 HTTP 200  75ms  [240e:c3:2000:201:3::c]:443  证书签发：YR1 / Let's Encrypt
+  直连 百度           成功 HTTP 200  97ms  [240e:ff:e020:98c:0:ff:b061:c306]:443  证书签发：GlobalSign RSA OV SSL CA 2018 / GlobalSign nv-sa
+  直连 微软联网检测       成功 HTTP 200  462ms  2.20.245.174:80
+  系统时间：本机 2026-12-02 16:25:28，服务器 2026-12-02 16:25:28
+复测：未再发现问题

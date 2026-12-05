@@ -1,0 +1,524 @@
+================================================================================
+                        iOS 接口对接文档
+================================================================================
+
+================================================================================
+一、账号查询接口
+================================================================================
+
+接口地址: POST /api/auth/check-username
+Content-Type: application/json
+需要Token: 否
+
+【请求参数】
+字段        类型      必填    说明
+data        String    是      AES加密后的账号
+
+【请求示例】
+{
+  "data": "AES加密后的账号字符串"
+}
+
+【成功响应】
+{
+  "username": "testuser01",
+  "exists": 1
+}
+
+【响应字段】
+字段        类型      说明
+username    String    查询的账号
+exists      Integer   1=账号存在，0=账号不存在
+
+【错误响应】
+{
+  "error": "错误信息"
+}
+
+【错误说明】
+错误信息              说明
+加密数据不能为空      data字段为空
+数据解密失败          AES解密失败
+
+
+================================================================================
+二、iOS 注册接口
+================================================================================
+
+接口地址: POST /api/auth/register/device
+Content-Type: application/json
+需要Token: 否
+
+【请求参数】
+字段                类型      必填    说明                验证规则
+username            String    是      账号                8-12位，只能包含字母和数字，唯一
+nickname            String    是      昵称                1-50位，唯一
+deviceId            String    是      设备ID              最大64位，每个设备只能注册一次
+password            String    是      登录密码            6-20位
+secondaryPassword   String    是      二级密码            6-20位
+securityQuestion1   String    是      密保问题1           不能为空
+securityAnswer1     String    是      密保答案1           不能为空
+securityQuestion2   String    是      密保问题2           不能为空
+securityAnswer2     String    是      密保答案2           不能为空
+securityQuestion3   String    是      密保问题3           不能为空
+securityAnswer3     String    是      密保答案3           不能为空
+
+【请求示例】
+{
+  "username": "testuser01",
+  "nickname": "我的iPhone",
+  "deviceId": "A1B2C3D4-E5F6-7890-ABCD-EF1234567890",
+  "password": "123456",
+  "secondaryPassword": "654321",
+  "securityQuestion1": "您的出生地是？",
+  "securityAnswer1": "北京",
+  "securityQuestion2": "您母亲的名字是？",
+  "securityAnswer2": "李梅",
+  "securityQuestion3": "您的第一只宠物叫什么？",
+  "securityAnswer3": "小白"
+}
+
+【成功响应】
+{
+  "username": "testuser01",
+  "deviceId": "A1B2C3D4-E5F6-7890-ABCD-EF1234567890",
+  "userType": "设备端",
+  "permanentToken": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "message": "设备端注册成功"
+}
+
+【错误响应】
+{
+  "error": "错误信息"
+}
+
+【常见错误】
+错误信息                              说明
+用户名已存在，请更换其他用户名        账号已被注册
+昵称已存在，请更换其他昵称            昵称已被使用
+该设备已注册过，每个设备只能注册一次  设备ID已注册
+用户名必须是8-12位                    账号长度不符合要求
+用户名只能包含字母和数字              账号包含非法字符
+昵称长度必须在1-50位之间              昵称长度不符合要求
+密码长度必须在6-20位之间              密码长度不符合要求
+二级密码长度必须在6-20位之间          二级密码长度不符合要求
+
+
+================================================================================
+三、iOS 登录接口
+================================================================================
+
+接口地址: POST /api/auth/login
+Content-Type: application/json
+User-Agent: 必须包含 iPhone/iPad/iPod/iOS 任一标识
+需要Token: 否
+
+【请求参数】
+字段    类型      必填    说明
+data    String    是      AES加密后的 "账号,密码" 字符串
+
+【加密前明文格式】
+账号,密码
+示例: testuser01,123456（账号和密码用英文逗号分隔）
+
+【请求示例】
+{
+  "data": "U2FsdGVkX1+ABC123...（AES加密后的字符串）"
+}
+
+【成功响应】
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "username": "testuser01",
+  "nickname": "我的iPhone",
+  "userType": "设备端",
+  "deviceId": "A1B2C3D4-E5F6-7890-ABCD-EF1234567890",
+  "permanentToken": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "membershipType": "试用会员",
+  "status": "正常",
+  "streamPushIp": "171.80.4.72",
+  "message": "登录成功"
+}
+
+【响应字段说明】
+字段            类型      说明
+token           String    JWT令牌，有效期24小时
+username        String    账号（8-12位）
+nickname        String    昵称
+userType        String    用户类型（设备端）
+deviceId        String    设备ID
+permanentToken  String    永久Token
+membershipType  String    会员类型（试用会员/月度会员/永久会员）
+status          String    账号状态（正常/已过期/已禁用）
+streamPushIp    String    推送流IP地址
+message         String    提示信息
+
+【错误响应】
+{
+  "error": "错误信息"
+}
+
+【常见错误】
+HTTP状态码    错误信息                                          说明
+403           此接口仅限iOS设备端使用，请使用控制端登录接口      User-Agent不包含iOS标识
+400           加密数据不能为空                                  data字段为空
+400           数据解密失败                                      AES解密失败
+400           数据格式错误                                      解密后格式不是"账号,密码"
+400           用户名或密码不能为空                              账号或密码为空
+400           账号不存在                                        账号未注册
+400           密码错误                                          账号存在但密码不正确
+400           此账号不是设备端账号，请使用控制端登录            账号类型不是VIP_VIEW
+
+
+================================================================================
+四、iOS 修改密码接口
+================================================================================
+
+接口地址: PUT /api/user/password
+Content-Type: application/json
+需要Token: 是（Bearer Token）
+
+【请求头】
+Authorization: Bearer <token>
+
+【请求参数】
+字段              类型      必填          说明
+oldPassword       String    是            原密码
+newPassword       String    是            新密码（6-20位）
+secondaryPassword String    是(iOS必填)   二级密码
+
+【请求示例】
+{
+  "oldPassword": "123456",
+  "newPassword": "654321",
+  "secondaryPassword": "111111"
+}
+
+【成功响应】
+{
+  "message": "密码修改成功"
+}
+
+【错误响应】
+{
+  "error": "错误信息"
+}
+
+【常见错误】
+错误信息                              说明
+用户不存在                            Token无效或用户已删除
+iOS设备端修改密码需要提供二级密码     未传secondaryPassword
+二级密码错误                          二级密码验证失败
+原密码错误                            旧密码不正确
+新密码不能与原密码相同                新旧密码一样
+新密码长度必须在6-20个字符之间        新密码长度不符合要求
+
+
+================================================================================
+五、iOS 解绑接口
+================================================================================
+
+接口地址: DELETE /api/binding/unbind/{bindingId}
+Content-Type: application/json
+需要Token: 是（Bearer Token）
+
+【请求头】
+Authorization: Bearer <token>
+
+【路径参数】
+参数        类型    必填    说明
+bindingId   Long    是      绑定记录ID
+
+【请求体】
+{
+  "secondaryPassword": "二级密码"
+}
+
+【请求参数】
+字段              类型      必填    说明
+secondaryPassword String    是      二级密码
+
+【成功响应】
+{
+  "message": "解绑成功"
+}
+
+【错误响应】
+{
+  "error": "错误信息"
+}
+
+【常见错误】
+错误信息              说明
+二级密码不能为空      未传二级密码
+二级密码错误          二级密码验证失败
+绑定关系不存在        bindingId无效
+无权解绑该控制端      当前用户不是该绑定的设备端
+设备端用户不存在      用户已删除
+
+
+================================================================================
+六、iOS 清空账号接口
+================================================================================
+
+接口地址: POST /api/auth/clear-ios-account
+Content-Type: application/json
+需要Token: 否
+
+【请求参数】
+字段              类型      必填    说明
+username          String    是      iOS账号用户名
+secondaryPassword String    是      二级密码
+
+【请求示例】
+{
+  "username": "testuser01",
+  "secondaryPassword": "654321"
+}
+
+【成功响应】
+{
+  "success": true,
+  "username": "testuser01",
+  "deviceId": "A1B2C3D4-E5F6-7890-ABCD-EF1234567890",
+  "message": "iOS账号及关联数据已清空"
+}
+
+【错误响应】
+{
+  "error": "错误信息"
+}
+
+【常见错误】
+错误信息                            说明
+用户名不能为空                      未传username
+二级密码不能为空                    未传secondaryPassword
+用户不存在                          账号不存在
+只有iOS设备端账号才能执行清空操作   账号类型不是VIP_VIEW
+二级密码错误                        二级密码验证失败
+
+【说明】
+清空操作会删除以下数据：
+- 所有绑定记录
+- 会员订单记录
+- 设备配置（MongoDB）
+- 远程配置（MongoDB）
+- 用户账号
+- 同时清空已绑定控制端的deviceId
+- 向所有已绑定的控制端推送 ACCOUNT_CLEARED 通知
+
+
+================================================================================
+七、获取设备端的绑定列表（iOS端调用）
+================================================================================
+
+接口地址: GET /api/binding/list
+需要Token: 是（Bearer Token）
+
+【请求头】
+Authorization: Bearer <token>
+
+【成功响应】
+{
+  "bindings": [
+    {
+      "bindingId": 1,
+      "controlUsername": "windows001",
+      "controlNickname": "我的电脑",
+      "remark": "客厅设备",
+      "createdAt": "2024-12-14T10:30:00"
+    },
+    {
+      "bindingId": 2,
+      "controlUsername": "windows002",
+      "controlNickname": "办公室电脑",
+      "remark": "办公设备",
+      "createdAt": "2024-12-13T15:20:00"
+    }
+  ],
+  "count": 2
+}
+
+【响应字段说明】
+字段                        类型      说明
+bindings                    Array     绑定列表
+bindings[].bindingId        Long      绑定记录ID
+bindings[].controlUsername  String    Windows控制端账号
+bindings[].controlNickname  String    Windows控制端昵称
+bindings[].remark           String    备注（Windows端设置的）
+bindings[].createdAt        String    绑定创建时间
+count                       Integer   绑定数量
+
+
+================================================================================
+八、获取控制端绑定的设备列表（Windows端调用）
+================================================================================
+
+接口地址: GET /api/binding/devices
+需要Token: 否
+
+【请求参数】
+参数              类型      必填    说明
+controlUsername   String    是      控制端账号（Query参数）
+
+【请求示例】
+GET /api/binding/devices?controlUsername=windows001
+
+【成功响应】
+{
+  "devices": [
+    {
+      "bindingId": 1,
+      "deviceUsername": "testuser01",
+      "deviceNickname": "我的iPhone",
+      "deviceId": "A1B2C3D4-E5F6-7890-ABCD-EF1234567890",
+      "online": true,
+      "remark": "客厅设备",
+      "bindTime": "2024-12-14T10:30:00"
+    },
+    {
+      "bindingId": 2,
+      "deviceUsername": "testuser02",
+      "deviceNickname": "备用手机",
+      "deviceId": "B2C3D4E5-F6A7-8901-BCDE-F23456789012",
+      "online": false,
+      "remark": "卧室设备",
+      "bindTime": "2024-12-13T15:20:00"
+    }
+  ],
+  "count": 2
+}
+
+【响应字段说明】
+字段                      类型      说明
+devices                   Array     设备列表
+devices[].bindingId       Long      绑定记录ID
+devices[].deviceUsername  String    iOS设备端账号
+devices[].deviceNickname  String    iOS设备端昵称
+devices[].deviceId        String    设备ID
+devices[].online          Boolean   是否在线
+devices[].remark          String    备注（Windows端设置的）
+devices[].bindTime        String    绑定完成时间
+count                     Integer   设备数量
+
+
+================================================================================
+九、批量查询设备在线状态（iOS端调用）
+================================================================================
+
+接口地址: POST /api/binding/online-status
+Content-Type: application/json
+需要Token: 否
+
+【请求参数】
+字段              类型            必填    说明
+controlUsernames  Array<String>   是      控制端账号列表
+
+【请求示例】
+{
+  "controlUsernames": ["windows001", "windows002"]
+}
+
+【成功响应】
+{
+  "list": [
+    {
+      "controlUsername": "windows001",
+      "deviceUsername": "testuser01",
+      "deviceNickname": "我的iPhone",
+      "deviceId": "A1B2C3D4-E5F6-7890-ABCD-EF1234567890",
+      "online": true,
+      "bound": true,
+      "bindingId": 1,
+      "remark": "客厅设备",
+      "message": "设备在线"
+    },
+    {
+      "controlUsername": "windows001",
+      "deviceUsername": "testuser02",
+      "deviceNickname": "备用手机",
+      "deviceId": "B2C3D4E5-F6A7-8901-BCDE-F23456789012",
+      "online": false,
+      "bound": true,
+      "bindingId": 2,
+      "remark": "卧室设备",
+      "message": "设备离线"
+    },
+    {
+      "controlUsername": "windows002",
+      "deviceUsername": null,
+      "deviceNickname": null,
+      "deviceId": null,
+      "online": false,
+      "bound": false,
+      "message": "未绑定设备"
+    }
+  ],
+  "count": 3
+}
+
+【响应字段说明】
+字段                    类型      说明
+list                    Array     状态列表
+list[].controlUsername  String    控制端账号
+list[].deviceUsername   String    iOS设备端账号（未绑定时为null）
+list[].deviceNickname   String    iOS设备端昵称（未绑定时为null）
+list[].deviceId         String    设备ID（未绑定时为null）
+list[].online           Boolean   是否在线
+list[].bound            Boolean   是否已绑定
+list[].bindingId        Long      绑定记录ID（未绑定时无此字段）
+list[].remark           String    备注（Windows端设置的）
+list[].message          String    状态描述
+count                   Integer   记录数量
+
+
+================================================================================
+十、设置备注接口（Windows端调用）
+================================================================================
+
+接口地址: POST /api/binding/set-remark
+Content-Type: application/json
+需要Token: 否
+
+【请求参数】
+字段              类型      必填    说明
+controlUsername   String    是      Windows控制端账号
+deviceUsername    String    是      iOS设备端账号
+remark            String    否      备注内容（可为空，表示清空备注）
+
+【请求示例】
+{
+  "controlUsername": "windows001",
+  "deviceUsername": "testuser01",
+  "remark": "客厅设备"
+}
+
+【成功响应】
+{
+  "success": true,
+  "bindingId": 1,
+  "controlUsername": "windows001",
+  "deviceUsername": "testuser01",
+  "remark": "客厅设备",
+  "message": "备注设置成功"
+}
+
+【错误响应】
+{
+  "error": "错误信息"
+}
+
+【常见错误】
+错误信息              说明
+控制端账号不能为空    未传controlUsername
+设备端账号不能为空    未传deviceUsername
+控制端用户不存在      控制端账号无效
+设备端用户不存在      设备端账号无效
+未找到绑定关系        两者之间没有绑定记录
+绑定关系未生效        绑定状态不是ACTIVE
+
+
+================================================================================
+                        文档结束
+================================================================================
+

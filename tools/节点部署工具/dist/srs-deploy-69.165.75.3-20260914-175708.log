@@ -1,0 +1,8 @@
+[本地] 日志文件: D:\javafx\Acard\aic\文档\srs-deploy-tool\dist\srs-deploy-69.165.75.3-20260914-175708.log
+[本地] 连接 root@69.165.75.3:22 …
+[本地] SSH 已连接
+[本地] 脚本来源: exe 同目录 D:\javafx\Acard\aic\文档\srs-deploy-tool\dist\srs-node-install.sh（18278 字节，已转 LF）
+[本地] 已上传 /root/srs-node-install.sh，开始执行（mode=install）。首次编译约 10~15 分钟，请勿关闭窗口。
+[INFO] 本机公网 IP=69.165.75.3  网卡=ens3  源节点=8.148.27.213  主服务器=8.162.10.80
+[INFO] [1/8] apt 依赖
+[本地] ❌ 脚本返回 -1。若只是外网端口不通：去云控制台放行 TCP 1935/1985/7001、UDP 7999/10080 后点「仅核对」

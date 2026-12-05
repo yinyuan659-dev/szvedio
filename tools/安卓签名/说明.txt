@@ -1,0 +1,9 @@
+﻿金凤凰 安卓签名文件（2026-12-02 找回归位）
+原来在老机器 E:\android\<app>\<file>，重装系统删掉了；从 E:\ok 找回核对与线上包一致后放这里。
+keystore 类型 PKCS12，密码 / 别名见打包工具配置（storePassword=keyPassword=123456）。
+打包工具 apk_release.py 的 keystore 路径改成本目录对应文件即可。
+健康养生 srt（jkys）用户说不用了，没有。
+
+金凤凰 jfh  =>  jfh\jfh   别名=jfh   SHA256=37bc2a61e56c5f5eb095fb856a72c70d186d1c2583aa554bad00aa196dcc6a87
+OTG otg  =>  otg\otg   别名=otg   SHA256=a2d96931ff61b0b9e7833fc2808c3c043062d493d6412226fb5fad762072c759
+金凤凰cs jfhcs  =>  jfhcs\jfhcs   别名=jfhcs   SHA256=7a91a77b81429476a20974e661d10a60fbd15c3603d2301ab687a8c0282bb28a

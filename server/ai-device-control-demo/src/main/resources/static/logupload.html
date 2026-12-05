@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>日志上传</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Microsoft YaHei", -apple-system, sans-serif;
+    background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+    min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .card {
+    background: #fff; border-radius: 16px; padding: 32px 28px; width: 100%; max-width: 460px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.3);
+  }
+  h1 { font-size: 22px; color: #1e3c72; margin-bottom: 6px; }
+  .sub { font-size: 13px; color: #888; margin-bottom: 22px; }
+  .drop {
+    border: 2px dashed #b8c6e0; border-radius: 12px; padding: 34px 16px; text-align: center;
+    color: #667; cursor: pointer; transition: all .2s; margin-bottom: 16px; word-break: break-all;
+  }
+  .drop:hover, .drop.over { border-color: #2a5298; background: #f4f8ff; }
+  .drop .big { font-size: 15px; font-weight: bold; color: #2a5298; margin-bottom: 4px; }
+  .drop .tip { font-size: 12px; color: #aab; }
+  textarea {
+    width: 100%; border: 1px solid #d5dceb; border-radius: 10px; padding: 10px 12px;
+    font-size: 14px; resize: vertical; min-height: 70px; margin-bottom: 16px; outline: none;
+    font-family: inherit;
+  }
+  textarea:focus { border-color: #2a5298; }
+  button {
+    width: 100%; padding: 13px; border: none; border-radius: 10px; font-size: 16px; font-weight: bold;
+    background: linear-gradient(135deg, #2a5298, #1e3c72); color: #fff; cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .bar-wrap { background: #eef2fa; border-radius: 8px; height: 10px; margin: 14px 0 6px; overflow: hidden; display: none; }
+  .bar { height: 100%; width: 0; background: linear-gradient(90deg, #4facfe, #2a5298); transition: width .2s; }
+  .msg { text-align: center; font-size: 14px; min-height: 20px; margin-top: 10px; }
+  .msg.ok { color: #2e9e44; }
+  .msg.err { color: #d43d3d; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>📤 日志文件上传</h1>
+  <div class="sub">选择日志文件(txt/log/zip等)上传给技术人员，无需微信传文件</div>
+  <div class="drop" id="drop">
+    <div class="big" id="dropText">点击选择文件 或 拖拽到这里</div>
+    <div class="tip">支持 txt / log / zip / rar / 7z，最大 200MB，大文件建议压缩后上传</div>
+  </div>
+  <input type="file" id="file" accept=".txt,.log,.zip,.rar,.7z,.gz,.json,.xml" style="display:none">
+  <textarea id="note" maxlength="500" placeholder="备注(选填)：您的称呼/联系方式/遇到的问题，方便技术人员对应"></textarea>
+  <div class="bar-wrap" id="barWrap"><div class="bar" id="bar"></div></div>
+  <button id="btn" disabled>上 传</button>
+  <div class="msg" id="msg"></div>
+</div>
+<script>
+(function () {
+  var drop = document.getElementById('drop');
+  var fileInput = document.getElementById('file');
+  var dropText = document.getElementById('dropText');
+  var btn = document.getElementById('btn');
+  var msg = document.getElementById('msg');
+  var bar = document.getElementById('bar');
+  var barWrap = document.getElementById('barWrap');
+  var picked = null;
+
+  function setFile(f) {
+    if (!f) return;
+    picked = f;
+    dropText.textContent = '✔ ' + f.name + ' (' + (f.size / 1024 / 1024).toFixed(2) + ' MB)';
+    btn.disabled = false;
+    msg.textContent = '';
+    msg.className = 'msg';
+  }
+
+  drop.onclick = function () { fileInput.click(); };
+  fileInput.onchange = function () { setFile(fileInput.files[0]); };
+  drop.ondragover = function (e) { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = function () { drop.classList.remove('over'); };
+  drop.ondrop = function (e) {
+    e.preventDefault(); drop.classList.remove('over');
+    if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
+  };
+
+  btn.onclick = function () {
+    if (!picked) return;
+    var fd = new FormData();
+    fd.append('file', picked);
+    fd.append('note', document.getElementById('note').value || '');
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/logfile/upload');
+    btn.disabled = true;
+    btn.textContent = '上传中...';
+    barWrap.style.display = 'block';
+    xhr.upload.onprogress = function (e) {
+      if (e.lengthComputable) bar.style.width = Math.round(e.loaded / e.total * 100) + '%';
+    };
+    xhr.onload = function () {
+      var ok = false, err = '';
+      try {
+        var res = JSON.parse(xhr.responseText);
+        ok = xhr.status === 200 && res.success;
+        err = res.error || '';
+      } catch (e) { err = 'HTTP ' + xhr.status; }
+      if (ok) {
+        msg.textContent = '✅ 上传成功！技术人员已可以看到该文件';
+        msg.className = 'msg ok';
+        btn.textContent = '上 传';
+        picked = null;
+        fileInput.value = '';
+        dropText.textContent = '点击选择文件 或 拖拽到这里';
+      } else {
+        msg.textContent = '❌ 上传失败：' + (err || '未知错误');
+        msg.className = 'msg err';
+        btn.textContent = '上 传';
+        btn.disabled = false;
+      }
+      bar.style.width = '0';
+      barWrap.style.display = 'none';
+    };
+    xhr.onerror = function () {
+      msg.textContent = '❌ 网络错误，请重试';
+      msg.className = 'msg err';
+      btn.textContent = '上 传';
+      btn.disabled = false;
+      barWrap.style.display = 'none';
+    };
+    xhr.send(fd);
+  };
+})();
+</script>
+</body>
+</html>

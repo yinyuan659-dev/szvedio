@@ -1,0 +1,20 @@
+[本地] 日志文件: D:\javafx\Acard\aic\文档\srs-deploy-tool\dist\srs-deploy-118.178.33.144-20260930-211437.log
+[本地] 连接 root@118.178.33.144:22 …
+[本地] SSH 已连接
+[本地] 脚本来源: exe 同目录 D:\javafx\Acard\aic\文档\srs-deploy-tool\dist\srs-node-install.sh（18278 字节，已转 LF）
+[本地] 已上传 /root/srs-node-install.sh，开始执行（mode=install）。首次编译约 10~15 分钟，请勿关闭窗口。
+[INFO] 本机公网 IP=118.178.33.144  网卡=eth0  源节点=8.148.27.213  主服务器=47.99.177.3
+[INFO] [1/8] apt 依赖
+[INFO] 内存 1646MB 且无 swap，创建 /swapfile 2G
+[INFO] [2/8] 从源节点 8.148.27.213 同步源码与配置
+[INFO] 源码版本 6.0.184（期望 6.0.184）
+[INFO] [3/8] 编译
+[INFO] configure --prefix=/usr/local/src/srs/trunk/objs --hls=on --hds=off --dvr=on --ssl=on --https=on --transcode=on --ingest=on --stat=on --http-callback=on --http-server=on --stream-converter=on --http-api=on --utest=off --srt=on --rtc=on --h265=on --gb28181=off --ffmpeg-fit=on --nasm=on --srtp-nasm=on --backtrace=on --log-trace=on --log-level_v2=on --apm=off --sanitizer=off --sanitizer-static=off --sanitizer-log=off --jobs=1  （日志 /root/srs-node-install.log，首次约 8~10 分钟）
+[INFO] [4/8] srs.conf：只改 candidate
+[INFO] [5/8] systemd / nginx / sysctl / ufw / sysstat
+[INFO] [6/8] 主服务器 47.99.177.3：白名单 + 节点表（幂等）
+[WARN] 主服务器注册命令有报错，见下
+Permission denied, please try again.
+[FAIL] 主服务器上没看到 118.178.33.144，注册失败
+详细日志: /root/srs-node-install.log
+[本地] ❌ 脚本返回 1。若只是外网端口不通：去云控制台放行 TCP 1935/1985/7001、UDP 7999/10080 后点「仅核对」

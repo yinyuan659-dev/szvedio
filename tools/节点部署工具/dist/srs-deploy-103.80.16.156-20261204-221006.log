@@ -1,0 +1,100 @@
+[本地] 日志文件: E:\javafx\Acard\aic\文档\srs-deploy-tool\dist\srs-deploy-103.80.16.156-20261204-221006.log
+[本地] 连接 root@103.80.16.156:42500 …（kind=srs mode=install）
+[本地] SSH 已连接
+[本地] 脚本来源: exe 同目录 E:\javafx\Acard\aic\文档\srs-deploy-tool\srs-node-install.sh（22064 字节，已转 LF）
+[本地] 已上传 /root/srs-node-install.sh，开始执行（mode=install）
+[INFO] 本机公网 IP=103.80.16.156  网卡=eth0  源节点=110.42.9.179  主服务器=116.62.108.92
+[INFO] [1/8] apt 依赖
+[INFO] 内存 1977MB 且无 swap，创建 /swapfile 2G
+[INFO] [2/8] 从源节点 110.42.9.179 同步源码与配置
+[INFO] 源码版本 6.0.184（期望 6.0.184）
+[INFO] 源码已带 RTCP 越界补丁
+[INFO] [3/8] 编译
+[INFO] configure --prefix=/usr/local/src/srs/trunk/objs --hls=on --hds=off --dvr=on --ssl=on --https=on --transcode=on --ingest=on --stat=on --http-callback=on --http-server=on --stream-converter=on --http-api=on --utest=off --srt=on --rtc=on --h265=on --gb28181=off --ffmpeg-fit=on --nasm=on --srtp-nasm=on --backtrace=on --log-trace=on --log-level_v2=on --apm=off --sanitizer=off --sanitizer-static=off --sanitizer-log=off --jobs=2  （日志 /root/srs-node-install.log，首次约 8~10 分钟）
+[INFO] [4/8] srs.conf：只改 candidate
+[INFO] [5/8] systemd / nginx / sysctl / ufw / sysstat
+[INFO] ufw 放行 SSH 端口: 22 42500 
+[INFO] [6/8] 主服务器 116.62.108.92：白名单 + 节点表（幂等）
+--- srs_allowed_ips ---
+127.0.0.1,39.97.46.221,8.148.27.213,103.80.16.160,154.12.50.198,45.117.11.203,110.42.9.179,69.165.75.3,118.178.33.144,121.43.67.216,110.42.9.211,103.80.16.156
+--- stream_ip_config ---
+id	ip_address	port	priority	enabled	max_connections	level	remark
+15	110.42.9.211	1935	69		40	5	11-05 一键部署 非会员 32核32G
+9	110.42.9.179	1935	70		60	3	快快连-国内替代服务器2
+12	118.178.33.144	1935	80		40	1	新SRS节点-备用
+14	121.43.67.216	1935	90		15	3	121 备用
+7	154.12.50.198	1935	200		10	3	美国节点
+16	103.80.16.156	1935	200		40	7	12-04 一键部署 香港2 2核2G
+6	103.80.16.160	1935	300		40	3	香港测试服务器
+[INFO] [7/8] 本机自检
+[INFO] ✅ SRS 版本 6.0.184
+[INFO] ✅ RTCP 越界补丁已编进二进制
+[INFO] ✅ 未启用 AddressSanitizer（生产构建）
+[INFO] ✅ candidate=103.80.16.156
+[INFO] ✅ http_hooks → yql-main:9999
+[INFO] ✅ yql-main → 116.62.108.92（/etc/hosts）
+[INFO] ✅ srs.service active
+[INFO] ✅ nginx active
+[INFO] ✅ sysstat 1 分钟采集
+[INFO] ✅ 监听 udp.*:7999
+[INFO] ✅ 监听 udp.*:10080
+[INFO] ✅ 监听 tcp.*:1935
+[INFO] ✅ 监听 tcp.*127.0.0.1:1986
+[INFO] ✅ 监听 tcp.*:7001
+[INFO] ✅ 监听 tcp.*:1985
+[INFO] ✅ 本地 API "version":"6.0.184"
+[INFO] ✅ nginx 1985 拦管理 API (403)
+[INFO] ✅ nginx 1985 放行 /rtc/ (http 502)
+[INFO] ✅ 回调可达主服务器 (http 403；403=业务拒假流名，属正常)
+[INFO] ✅ 主服务器白名单含 103.80.16.156
+[INFO] ✅ 主服务器节点表已登记 id16:prio=200:max=40:enabled=1
+[INFO] [8/8] 借源节点 110.42.9.179 从外网探测本机端口
+tcp 1935 open
+tcp 1985 open
+tcp 7001 open
+[INFO] ✅ 外网 TCP 1935 可达
+[INFO] ✅ 外网 TCP 1985 可达
+[INFO] ✅ 外网 TCP 7001 可达
+[INFO] ✅ 外网 UDP 7999 可达
+[INFO] ✅ 外网 UDP 10080 可达
+[INFO] ✅ 公网 103.80.16.156:1985 走 nginx 规则 (403)
+
+==================== 核对表 (103.80.16.156) ====================
+  ✅ SRS 版本 6.0.184
+  ✅ RTCP 越界补丁已编进二进制
+  ✅ 未启用 AddressSanitizer（生产构建）
+  ✅ candidate=103.80.16.156
+  ✅ http_hooks → yql-main:9999
+  ✅ yql-main → 116.62.108.92（/etc/hosts）
+  ✅ srs.service active
+  ✅ nginx active
+  ✅ sysstat 1 分钟采集
+  ✅ 监听 udp.*:7999
+  ✅ 监听 udp.*:10080
+  ✅ 监听 tcp.*:1935
+  ✅ 监听 tcp.*127.0.0.1:1986
+  ✅ 监听 tcp.*:7001
+  ✅ 监听 tcp.*:1985
+  ✅ 本地 API "version":"6.0.184"
+  ✅ nginx 1985 拦管理 API (403)
+  ✅ nginx 1985 放行 /rtc/ (http 502)
+  ✅ 回调可达主服务器 (http 403；403=业务拒假流名，属正常)
+  ✅ 主服务器白名单含 103.80.16.156
+  ✅ 主服务器节点表已登记 id16:prio=200:max=40:enabled=1
+  ✅ 外网 TCP 1935 可达
+  ✅ 外网 TCP 1985 可达
+  ✅ 外网 TCP 7001 可达
+  ✅ 外网 UDP 7999 可达
+  ✅ 外网 UDP 10080 可达
+  ✅ 公网 103.80.16.156:1985 走 nginx 规则 (403)
+=============================================================
+[INFO] 全部通过。节点已就位，等待灰度点名。
+
+后续步骤：
+  1. 灰度点名：总后台 用户管理 → 测试账号（iOS/Android 都行）→ 操作 → 推流IP → 选 103.80.16.156；改回「自动匹配」即取消指定
+  2. 首次推拉流后核对：本机  curl -s 127.0.0.1:1986/api/v1/streams/   能看到流与 kbps
+                      主服务器 docker logs --since 10m ai-device-app | grep 103.80.16.156   有 on_publish/on_play
+  3. 观察 2~4 周：sar -n DEV -f /var/log/sysstat/saDD（1 分钟粒度）晚高峰是否被平切；tail objs/srs.log 看 NACK/DTLS
+  4. 通过后到 stream_ip_config 把本节点 priority 调到老节点(100)之前、max_connections 调大，逐步迁流量
+日志: /root/srs-node-install.log    原始 srs.conf 备份: /root/srs.conf.from_old.bak
+[本地] ✅ 脚本执行完毕，返回 0

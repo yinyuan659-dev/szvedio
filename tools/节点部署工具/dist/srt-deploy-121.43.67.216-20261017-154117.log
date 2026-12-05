@@ -1,0 +1,59 @@
+﻿[0;32m[INFO][0m [1/7] apt 依赖
+[0;32m[INFO][0m 本机公网 IP=121.43.67.216  架构=arm64  网卡=eth0  主服务器=47.99.177.3  回调=http://47.99.177.3:9999  节点名=SRT节点-121.43.67.216
+[0;32m[INFO][0m [2/7] MediaMTX v1.21.1 (arm64)
+[0;32m[INFO][0m 使用已上传的 /root/mediamtx_v1.21.1_linux_arm64.tar.gz
+[0;32m[INFO][0m sha256 校验通过
+[0;32m[INFO][0m 二进制: v1.21.1
+[0;32m[INFO][0m [3/7] 生成配置（只开 SRT；鉴权/回调 → http://47.99.177.3:9999）
+[0;32m[INFO][0m [4/7] systemd：mediamtx + 流量上报
+[0;32m[INFO][0m [5/7] sysctl UDP 缓冲 + 防火墙
+[0;32m[INFO][0m ufw 已启用：放行 SSH 22/tcp + 8890/udp，其余入站拒绝
+[0;32m[INFO][0m [6/7] 主服务器 47.99.177.3：srt_node 登记
+--- srt_node ---
+id	name	host	port	enabled	priority	max_streams	bandwidth_mbps
+1	阿里云-118(测试)	118.178.33.144	8890	1	100	4	48
+2	SRT节点-121.43.67.216	121.43.67.216	8890	1	100	0	0
+[0;32m[INFO][0m ✅ 主服务器节点表已登记 121.43.67.216（已存在的不会重复插入，改参数去总后台）
+[0;32m[INFO][0m [7/7] 本机自检
+[0;32m[INFO][0m ✅ MediaMTX v1.21.1
+[0;32m[INFO][0m ✅ mediamtx.service active
+[0;32m[INFO][0m ✅ mediamtx-stats-report.service active
+[0;32m[INFO][0m ✅ 鉴权 = HTTP 回调
+[0;32m[INFO][0m ✅ authHTTPAddress → http://47.99.177.3:9999
+[0;32m[INFO][0m ✅ 生命周期回调已配
+[0;32m[INFO][0m ✅ RTMP 已关（不和 SRS 抢 1935）
+[0;32m[INFO][0m ✅ 监听 UDP 8890（SRT）
+[0;32m[INFO][0m ✅ 本机 API 127.0.0.1:9997
+[0;32m[INFO][0m ✅ 本机 API 可用 (http 200)
+[0;32m[INFO][0m ✅ 后端可达 http://47.99.177.3:9999 (health 200)
+[0;32m[INFO][0m ✅ 鉴权接口正常（匿名推流被拒 401 ）
+[0;32m[INFO][0m ✅ 后端在收流量上报（最近一次 2026-10-17 15:40:50.510160）
+[0;32m[INFO][0m 借主服务器 47.99.177.3 从外网探测 UDP 8890
+[0;32m[INFO][0m ✅ 外网 UDP 8890 可达（SRT 推/拉口）
+
+==================== 核对表 (121.43.67.216 · SRT) ====================
+  [0;32m✅[0m 主服务器节点表已登记 121.43.67.216（已存在的不会重复插入，改参数去总后台）
+  [0;32m✅[0m MediaMTX v1.21.1
+  [0;32m✅[0m mediamtx.service active
+  [0;32m✅[0m mediamtx-stats-report.service active
+  [0;32m✅[0m 鉴权 = HTTP 回调
+  [0;32m✅[0m authHTTPAddress → http://47.99.177.3:9999
+  [0;32m✅[0m 生命周期回调已配
+  [0;32m✅[0m RTMP 已关（不和 SRS 抢 1935）
+  [0;32m✅[0m 监听 UDP 8890（SRT）
+  [0;32m✅[0m 本机 API 127.0.0.1:9997
+  [0;32m✅[0m 本机 API 可用 (http 200)
+  [0;32m✅[0m 后端可达 http://47.99.177.3:9999 (health 200)
+  [0;32m✅[0m 鉴权接口正常（匿名推流被拒 401 ）
+  [0;32m✅[0m 后端在收流量上报（最近一次 2026-10-17 15:40:50.510160）
+  [0;32m✅[0m 外网 UDP 8890 可达（SRT 推/拉口）
+==================================================================
+[0;32m[INFO][0m 全部通过。节点已就位：总后台「SRT管理 → 节点管理」能看到它在线。
+
+后续步骤：
+  1. 总后台「SRT管理 → 节点管理」：确认本节点（SRT节点-121.43.67.216）在线，按机器能力填「最大推流数」「出口带宽」
+  2. 灰度：同页「账号指定节点」（或 用户管理 → 推流节点 → SRT 节点）把测试 Android 账号指到本节点，重新登录推流
+  3. 核对：本机  curl -s 127.0.0.1:9997/v3/paths/list   能看到流；总后台「流量统计」有这一路的入/出 kbps
+           主服务器 docker logs --since 10m ai-device-app | grep MediaMTX   有 ✅ publish / read
+  4. 没问题后调优先级，让自动分配也用上本节点
+日志: /root/srt-node-install.log   配置: /opt/mediamtx/mediamtx.yml（默认配置 /opt/mediamtx/mediamtx.yml.dist）

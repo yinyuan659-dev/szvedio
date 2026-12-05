@@ -1,0 +1,1 @@
+import{r as o}from"./request-BjXDLpBH.js";const s=()=>o.get("/agent/profile"),e=t=>o.post("/agent/change-password",t),g=t=>o.get("/agent/activation-logs",{params:t}),n=t=>o.get("/agent/quota-logs",{params:t});export{g as a,n as b,e as c,s as g};
