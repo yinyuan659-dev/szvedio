@@ -309,9 +309,24 @@ func fixHosts(r *Report, st *State) error {
 }
 
 func fixDNS(r *Report, st *State) error {
+	dhcp := map[int]bool{}
+	for _, a := range st.Adapters {
+		dhcp[a.Idx] = a.Dhcp
+	}
 	var errs []string
 	for idx, desc := range st.DNSReset {
-		if _, err := psRun(fmt.Sprintf("Set-DnsClientServerAddress -InterfaceIndex %d -ResetServerAddresses -ErrorAction Stop", idx), 30*time.Second); err != nil {
+		var script string
+		if dhcp[idx] {
+			// DHCP 开着：改回自动获取，让 DHCP 下发 DNS
+			script = fmt.Sprintf("Set-DnsClientServerAddress -InterfaceIndex %d -ResetServerAddresses -ErrorAction Stop", idx)
+		} else {
+			// ⭐ 静态 IP（DHCP=否，常见于网吧无盘机）：绝不能 reset 成「自动获取」——
+			//   没有 DHCP 下发，DNS 会被清空，全机域名解析（含切换账号重新登录）全部失败。
+			//   改为直接写入可用的公共 DNS。
+			script = fmt.Sprintf("Set-DnsClientServerAddress -InterfaceIndex %d -ServerAddresses ('223.5.5.5','119.29.29.29') -ErrorAction Stop", idx)
+			r.Linef("网卡「%s」是静态 IP，DNS 设为公共 DNS 223.5.5.5 / 119.29.29.29（不改成自动获取，避免 DNS 被清空）", desc)
+		}
+		if _, err := psRun(script, 30*time.Second); err != nil {
 			errs = append(errs, desc+"："+err.Error())
 		}
 	}

@@ -588,16 +588,32 @@ func checkAdaptersDNS(r *Report, st *State) {
 		}
 		if static != "" && st.DNSReset[a.Idx] == "" {
 			odd := []string{}
+			oddWorks := false
 			for _, d := range a.DNS {
 				ip := net.ParseIP(d)
 				if ip == nil || publicDNS[d] || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
 					continue
 				}
 				odd = append(odd, d)
+				// ⭐ 这台不常见 DNS 如果能把我们的域名解析正常，就是客户 / 网吧自己能用的 DNS，
+				//   别去动它（否则会把人家好端端的 DNS 改掉）。
+				if ips, err := dnsQueryA(net.JoinHostPort(d, "53"), ourDomains[0]); err == nil {
+					for _, got := range ips {
+						if badAnswer(got) == "" {
+							oddWorks = true
+							break
+						}
+					}
+				}
 			}
 			if len(odd) > 0 {
-				st.DNSReset[a.Idx] = a.Desc
-				r.Note("dns", "网卡「%s」手动指定了不常见的 DNS：%s（如果不是您自己设的，建议改回自动获取）", a.Desc, strings.Join(odd, ","))
+				if oddWorks {
+					r.Note("", "网卡「%s」手动指定了不常见的 DNS：%s（能正常解析我们的域名，保持不动）", a.Desc, strings.Join(odd, ","))
+				} else {
+					// 解析不了我们的域名才需要修；fixDNS 会按是否 DHCP 决定改公共 DNS 还是自动获取。
+					st.DNSReset[a.Idx] = a.Desc
+					r.Note("dns", "网卡「%s」手动指定的 DNS 解析不了我们的域名：%s（建议改成公共 DNS）", a.Desc, strings.Join(odd, ","))
+				}
 			}
 		}
 	}
