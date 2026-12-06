@@ -384,103 +384,9 @@
             <span v-else style="color: #c0c4cc;">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="100" fixed="right" align="center">
+        <el-table-column label="操作" width="90" fixed="right" align="center">
           <template #default="{ row }">
-            <el-dropdown trigger="click" @command="(cmd) => handleCommand(cmd, row)">
-              <el-button size="small" type="primary">
-                操作<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item command="binding">
-                    <el-icon><Connection /></el-icon>绑定
-                  </el-dropdown-item>
-                  <template v-if="isDeviceUser(row.userType)">
-                    <!-- §56.9 Android 用户操作里加「查看机型」（机型来自 Android 端注册/登录上报） -->
-                    <el-dropdown-item v-if="row.platform === 'android' || row.platform === 'android_otg' || row.platform === 'android_srt' || row.platform === 'android_cs'" command="viewModel">
-                      <el-icon><Cellphone /></el-icon>查看机型
-                    </el-dropdown-item>
-                    <el-dropdown-item command="changeLevel">
-                      <el-icon><Trophy /></el-icon>改等级
-                    </el-dropdown-item>
-                    <el-dropdown-item command="changeExpire">
-                      <el-icon><Timer /></el-icon>改到期
-                    </el-dropdown-item>
-                    <!-- §59 移机记录（账本）：看该账号所在的完整移机链条 a→b→c…及起点开通信息 -->
-                    <el-dropdown-item command="transferChain">
-                      <el-icon><Sort /></el-icon>移机记录
-                    </el-dropdown-item>
-                    <el-dropdown-item command="streamIp">
-                      <el-icon><Position /></el-icon>推流节点
-                    </el-dropdown-item>
-                    <el-dropdown-item v-if="row.platform !== 'android_otg' && row.platform !== 'android_srt'" command="publishMode">
-                      <el-icon><Switch /></el-icon>推流方式
-                    </el-dropdown-item>
-                    <!-- §56.27 单独设备视频编码覆盖（优先于系统配置页的系统默认，双默认h264） -->
-                    <el-dropdown-item command="videoCodec">
-                      <el-icon><VideoCamera /></el-icon>设置默认格式
-                    </el-dropdown-item>
-                    <el-dropdown-item command="resetDeviceOverride" divided>
-                      <el-icon><Refresh /></el-icon>重置设备覆盖
-                    </el-dropdown-item>
-                    <el-dropdown-item command="hwkeyMode">
-                      <el-icon><Key /></el-icon>芯片验证
-                    </el-dropdown-item>
-                    <el-dropdown-item command="resetHwkey">
-                      <el-icon><RefreshLeft /></el-icon>重置芯片
-                    </el-dropdown-item>
-                    <el-dropdown-item command="exitApp">
-                      <el-icon><SwitchButton /></el-icon>退出程序
-                    </el-dropdown-item>
-                  </template>
-                  <template v-else-if="row.userType === 'VIP_CONTROL'">
-                    <el-dropdown-item command="pcDevices">
-                      <el-icon><Monitor /></el-icon>PC设备
-                    </el-dropdown-item>
-                    <el-dropdown-item v-if="!/^(pc_|zjc_)/i.test(row.username || '')" command="pcRename">
-                      <el-icon><EditPen /></el-icon>修改账号 / 昵称
-                    </el-dropdown-item>
-                    <el-dropdown-item command="changePcLevel">
-                      <el-icon><Trophy /></el-icon>改PC等级
-                    </el-dropdown-item>
-                    <el-dropdown-item command="changePcExpire">
-                      <el-icon><Timer /></el-icon>改PC到期
-                    </el-dropdown-item>
-                    <el-dropdown-item command="pcOriginalOpen" divided>
-                      <el-icon><Trophy /></el-icon>{{ row.pcOriginalActive ? '续期 PC原画质' : '开通 PC原画质' }}
-                    </el-dropdown-item>
-                    <el-dropdown-item v-if="row.pcOriginalActive" command="pcOriginalCancel">
-                      <el-icon><Timer /></el-icon>取消 PC原画质
-                    </el-dropdown-item>
-                  </template>
-                  <!-- 12-06 用户归属转让（只有总后台有）：把用户从当前代理转让给其他代理 -->
-                  <el-dropdown-item command="transferAgent" divided>
-                    <el-icon><Switch /></el-icon>转让
-                  </el-dropdown-item>
-                  <el-dropdown-item command="transferAgentHistory">
-                    <el-icon><Tickets /></el-icon>转让历史
-                  </el-dropdown-item>
-                  <el-dropdown-item command="resetPassword" divided>
-                    <el-icon><Key /></el-icon>重置密码
-                  </el-dropdown-item>
-                  <el-dropdown-item command="unlockLogin">
-                    <el-icon><Unlock /></el-icon>解除锁定
-                  </el-dropdown-item>
-                  <el-dropdown-item command="remark">
-                    <el-icon><EditPen /></el-icon>备注
-                  </el-dropdown-item>
-                  <el-dropdown-item :command="row.banned ? 'unban' : 'ban'" divided>
-                    <el-icon><Lock /></el-icon>{{ row.banned ? '解封' : '封禁' }}
-                  </el-dropdown-item>
-                  <el-dropdown-item v-if="isDeviceUser(row.userType)" command="delete" divided>
-                    <span style="color: var(--el-color-danger)"><el-icon><Delete /></el-icon>删除</span>
-                  </el-dropdown-item>
-                  <el-dropdown-item v-else-if="row.userType === 'VIP_CONTROL'" command="deletePc" divided>
-                    <span style="color: var(--el-color-danger)"><el-icon><Delete /></el-icon>删除</span>
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
+            <el-button size="small" type="primary" @click="openActions(row)">操作</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -615,6 +521,64 @@
       </div>
       <template #footer>
         <el-button @click="transferHistVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 12-06 操作大弹框：操作项太多，下拉放不下，改成分组平铺的大弹框 -->
+    <el-dialog v-model="actionsVisible" :title="actionsTitle" width="620px" class="actions-dialog" append-to-body>
+      <div v-if="actionsRow" class="act-wrap">
+        <!-- 会员 / 设备（设备端账号）-->
+        <template v-if="isDeviceUser(actionsRow.userType)">
+          <div class="act-group-title">会员 / 设备</div>
+          <div class="act-grid">
+            <el-button v-if="['android','android_otg','android_srt','android_cs'].includes(actionsRow.platform)" @click="runAction('viewModel')"><el-icon><Cellphone /></el-icon>查看机型</el-button>
+            <el-button @click="runAction('changeLevel')"><el-icon><Trophy /></el-icon>改等级</el-button>
+            <el-button @click="runAction('changeExpire')"><el-icon><Timer /></el-icon>改到期</el-button>
+            <el-button @click="runAction('transferChain')"><el-icon><Sort /></el-icon>移机记录</el-button>
+            <el-button @click="runAction('streamIp')"><el-icon><Position /></el-icon>推流节点</el-button>
+            <el-button v-if="actionsRow.platform !== 'android_otg' && actionsRow.platform !== 'android_srt'" @click="runAction('publishMode')"><el-icon><Switch /></el-icon>推流方式</el-button>
+            <el-button @click="runAction('videoCodec')"><el-icon><VideoCamera /></el-icon>设置默认格式</el-button>
+            <el-button @click="runAction('resetDeviceOverride')"><el-icon><Refresh /></el-icon>重置设备覆盖</el-button>
+            <el-button @click="runAction('hwkeyMode')"><el-icon><Key /></el-icon>芯片验证</el-button>
+            <el-button @click="runAction('resetHwkey')"><el-icon><RefreshLeft /></el-icon>重置芯片</el-button>
+            <el-button @click="runAction('exitApp')"><el-icon><SwitchButton /></el-icon>退出程序</el-button>
+          </div>
+        </template>
+
+        <!-- PC 控制端 -->
+        <template v-else-if="actionsRow.userType === 'VIP_CONTROL'">
+          <div class="act-group-title">PC 控制端</div>
+          <div class="act-grid">
+            <el-button @click="runAction('pcDevices')"><el-icon><Monitor /></el-icon>PC设备</el-button>
+            <el-button v-if="!/^(pc_|zjc_)/i.test(actionsRow.username || '')" @click="runAction('pcRename')"><el-icon><EditPen /></el-icon>修改账号 / 昵称</el-button>
+            <el-button @click="runAction('changePcLevel')"><el-icon><Trophy /></el-icon>改PC等级</el-button>
+            <el-button @click="runAction('changePcExpire')"><el-icon><Timer /></el-icon>改PC到期</el-button>
+            <el-button @click="runAction('pcOriginalOpen')"><el-icon><Trophy /></el-icon>{{ actionsRow.pcOriginalActive ? '续期 PC原画质' : '开通 PC原画质' }}</el-button>
+            <el-button v-if="actionsRow.pcOriginalActive" @click="runAction('pcOriginalCancel')"><el-icon><Timer /></el-icon>取消 PC原画质</el-button>
+          </div>
+        </template>
+
+        <!-- 通用 -->
+        <div class="act-group-title">通用</div>
+        <div class="act-grid">
+          <el-button @click="runAction('binding')"><el-icon><Connection /></el-icon>绑定</el-button>
+          <el-button @click="runAction('transferAgent')"><el-icon><Switch /></el-icon>转让</el-button>
+          <el-button @click="runAction('transferAgentHistory')"><el-icon><Tickets /></el-icon>转让历史</el-button>
+          <el-button @click="runAction('resetPassword')"><el-icon><Key /></el-icon>重置密码</el-button>
+          <el-button @click="runAction('unlockLogin')"><el-icon><Unlock /></el-icon>解除锁定</el-button>
+          <el-button @click="runAction('remark')"><el-icon><EditPen /></el-icon>备注</el-button>
+        </div>
+
+        <!-- 危险操作 -->
+        <div class="act-group-title act-danger-title">危险操作</div>
+        <div class="act-grid">
+          <el-button :type="actionsRow.banned ? 'warning' : 'default'" @click="runAction(actionsRow.banned ? 'unban' : 'ban')"><el-icon><Lock /></el-icon>{{ actionsRow.banned ? '解封' : '封禁' }}</el-button>
+          <el-button type="danger" plain v-if="isDeviceUser(actionsRow.userType)" @click="runAction('delete')"><el-icon><Delete /></el-icon>删除</el-button>
+          <el-button type="danger" plain v-else-if="actionsRow.userType === 'VIP_CONTROL'" @click="runAction('deletePc')"><el-icon><Delete /></el-icon>删除</el-button>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="actionsVisible = false">关闭</el-button>
       </template>
     </el-dialog>
     
@@ -1231,6 +1195,25 @@ const handlePublishMode = async (row) => {
   }
   const res = await pushPublishMode(row.username, mode)
   ElMessage.success(res.message || '已下发')
+}
+
+// 操作大弹框：操作项太多，下拉放不下，点「操作」弹大弹框分组平铺
+const actionsVisible = ref(false)
+const actionsRow = ref(null)
+const actionsTitle = computed(() => {
+  const r = actionsRow.value
+  if (!r) return '操作'
+  return `操作 · ${r.username || ''}${r.nickname ? '（' + r.nickname + '）' : ''}`
+})
+const openActions = (row) => {
+  actionsRow.value = row
+  actionsVisible.value = true
+}
+// 点弹框里的按钮：先关弹框再执行原命令（复用 handleCommand）
+const runAction = (command) => {
+  const row = actionsRow.value
+  actionsVisible.value = false
+  handleCommand(command, row)
 }
 
 const handleCommand = (command, row) => {
@@ -2552,4 +2535,28 @@ onMounted(() => {
 }
 .pcdev-sub { font-size: 12px; color: #909399; }
 .form-tip { margin-left: 8px; font-size: 12px; color: #909399; }
+
+/* 操作大弹框：分组平铺 */
+.actions-dialog {
+  .act-group-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #606266;
+    margin: 14px 0 8px;
+    padding-left: 8px;
+    border-left: 3px solid var(--el-color-primary);
+    &:first-child { margin-top: 0; }
+  }
+  .act-danger-title { border-left-color: var(--el-color-danger); color: var(--el-color-danger); }
+  .act-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    .el-button {
+      margin: 0;
+      min-width: 118px;
+      justify-content: flex-start;
+    }
+  }
+}
 </style>
