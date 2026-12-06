@@ -31,6 +31,9 @@
         <el-form-item label="下载地址">
           <el-input v-model="form.android.downloadUrl" placeholder="http://dl.jinfenghuang.vip/updatesoft/yql-android.apk" />
         </el-form-item>
+        <el-form-item label="下载二维码">
+          <QrCode :url="form.android.downloadUrl" :name="apkName(form.android.downloadUrl)" />
+        </el-form-item>
 
         <el-divider content-position="left">iOS</el-divider>
         <el-form-item label="启用强制更新">
@@ -83,6 +86,9 @@
           <el-input v-model="form.otg.downloadUrl" placeholder="http://dl.jinfenghuang.vip/updatesoft/yql-otg.apk" />
           <span class="form-tip">主版点「外接OTG」弹框的下载也用这个地址，不开强更也要填</span>
         </el-form-item>
+        <el-form-item label="下载二维码">
+          <QrCode :url="form.otg.downloadUrl" :name="apkName(form.otg.downloadUrl)" />
+        </el-form-item>
 
         <!-- srtapp 独立 App（版本/强更与金凤凰 Android 完全独立） -->
         <el-divider content-position="left">srtapp（独立App · 与金凤凰独立）</el-divider>
@@ -95,6 +101,9 @@
         </el-form-item>
         <el-form-item label="下载地址">
           <el-input v-model="form.srtapp.downloadUrl" placeholder="http://dl.jinfenghuang.vip/updatesoft/srt.apk" />
+        </el-form-item>
+        <el-form-item label="下载二维码">
+          <QrCode :url="form.srtapp.downloadUrl" :name="apkName(form.srtapp.downloadUrl)" />
         </el-form-item>
 
         <!-- jfhcs = 金凤凰 cs 版（包名 com.fz.yqlandroid.cs，支持 SRT全码；版本/强更与金凤凰独立） -->
@@ -109,6 +118,9 @@
         <el-form-item label="下载地址">
           <el-input v-model="form.jfhcs.downloadUrl" placeholder="http://dl.jinfenghuang.vip/updatesoft/jfhcs.apk" />
         </el-form-item>
+        <el-form-item label="下载二维码">
+          <QrCode :url="form.jfhcs.downloadUrl" :name="apkName(form.jfhcs.downloadUrl)" />
+        </el-form-item>
 
         <!-- jfh2 = 金凤凰2（12-05 从 jfhcs 复制，包名 com.fz.yqlandroid.jfh2；版本/强更与金凤凰、jfhcs 独立） -->
         <el-divider content-position="left">金凤凰2（jfh2 · Android-cs）</el-divider>
@@ -121,6 +133,9 @@
         </el-form-item>
         <el-form-item label="下载地址">
           <el-input v-model="form.jfh2.downloadUrl" placeholder="http://dl.jinfenghuang.vip/updatesoft/jfh2.apk" />
+        </el-form-item>
+        <el-form-item label="下载二维码">
+          <QrCode :url="form.jfh2.downloadUrl" :name="apkName(form.jfh2.downloadUrl)" />
         </el-form-item>
 
         <el-form-item>
@@ -351,6 +366,15 @@
 import { reactive, ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { LEVEL_NAMES } from '@/utils/levels'
+import QrCode from '@/components/QrCode.vue'
+
+// 从下载地址取 apk 文件名（二维码下面显示）；取不到就显示整个地址
+const apkName = (url) => {
+  if (!url) return ''
+  const clean = url.split('?')[0].split('#')[0]
+  const base = clean.substring(clean.lastIndexOf('/') + 1)
+  return base || clean
+}
 import LoginPublishModeCard from '@/components/LoginPublishModeCard.vue'
 import {
   getAppUpdateConfig, setAppUpdateConfig,
