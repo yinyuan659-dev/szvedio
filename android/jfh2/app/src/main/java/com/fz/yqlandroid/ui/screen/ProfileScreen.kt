@@ -147,6 +147,20 @@ fun ProfileScreen(
     val levelColor = if (!activated) Color(0xFF808080) else when (activationLevel) {
         5 -> Color(0xFFE91E63); 4 -> Color(0xFFFF6B00); 3 -> Color(0xFFFFD700); 2 -> Color(0xFF007AFF); 1 -> Color(0xFF34C759); else -> Color(0xFF808080)
     }
+
+    // ⭐ 实时剩余流量：数据来自 token_prefs（后端随 TryDisconnect 经 WebSocket 下发），每 2 秒刷新。
+    //   srt_full = 是否开通原画质/SRT全码；srt_points = 剩余流量 MB（含每日赠送）；连着 WebSocket 时是实时值。
+    var srtFull by remember { mutableStateOf(tokenPrefs.getBoolean("srt_full", false)) }
+    var srtPointsMb by remember { mutableStateOf(tokenPrefs.getLong("srt_points", 0L)) }
+    var srtTrafficFree by remember { mutableStateOf(tokenPrefs.getBoolean("srt_traffic_free", false)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            srtFull = tokenPrefs.getBoolean("srt_full", false)
+            srtPointsMb = tokenPrefs.getLong("srt_points", 0L)
+            srtTrafficFree = tokenPrefs.getBoolean("srt_traffic_free", false)
+            kotlinx.coroutines.delay(2000)
+        }
+    }
     
     // 退出登录确认
     if (showLogoutDialog) {
@@ -487,7 +501,27 @@ fun ProfileScreen(
                     subtitle = if (activated) "注册成功时间 $registeredAt" else registeredAt,
                     onClick = { }
                 )
-                
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 60.dp),
+                    color = Color(0xFFF0F0F0)
+                )
+
+                // ⭐ 实时剩余流量（开通原画质/SRT全码才有；数据=token_prefs，WebSocket 实时下发）
+                val trafficGbText = fmtGb(srtPointsMb / 1024.0)
+                ProfileRow(
+                    icon = Icons.Default.DataUsage,
+                    title = if (srtFull) "剩余流量 $trafficGbText GB" else "剩余流量",
+                    subtitle = when {
+                        !srtFull -> "未开通原画质"
+                        srtTrafficFree && srtPointsMb <= 0L -> "使用每日赠送流量中"
+                        srtPointsMb <= 0L -> "流量已用完"
+                        else -> "原画质已开通，实时更新"
+                    },
+                    titleColor = if (srtFull && srtPointsMb <= 0L) Color(0xFFE6432D) else Color(0xFF1A1A1A),
+                    onClick = { }
+                )
+
                 HorizontalDivider(
                     modifier = Modifier.padding(start = 60.dp),
                     color = Color(0xFFF0F0F0)
@@ -955,6 +989,9 @@ private fun ProfileRow(
  * 格式化注册时间（对标 iOS ProfileView.formatDate）
  * 输入 ISO8601（可能带毫秒/微秒），输出 "yyyy年MM月dd日 HH:mm:ss"
  */
+/** 流量 GB 显示：保留两位小数 */
+private fun fmtGb(gb: Double): String = String.format("%.2f", gb)
+
 private fun formatProfileDate(dateString: String?): String {
     if (dateString.isNullOrEmpty()) return "—"
     val patterns = listOf(

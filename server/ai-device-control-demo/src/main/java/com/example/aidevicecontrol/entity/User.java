@@ -303,6 +303,16 @@ public class User {
     @Column(name = "referral_trial_pending")
     private Boolean referralTrialPending;
 
+    // ==================== 归属代理覆盖（12-06 总后台「转让」用） ====================
+    // 用户归属原本由激活码推导（activationCodeId → ActivationCode.agentId / 用过的 SRT码）。
+    // 总后台把用户从代理A转让给代理B时，这里写 B 的 agentId，之后归属以这里为准（优先于激活码推导）；
+    // NULL = 没转让过，按激活码推导。只有总后台能改（见 AgentTransferService / AgentAdminAccess）。
+    @Column(name = "owner_agent_id")
+    private Long ownerAgentId;
+
+    public Long getOwnerAgentId() { return ownerAgentId; }
+    public void setOwnerAgentId(Long ownerAgentId) { this.ownerAgentId = ownerAgentId; }
+
     // ==================== 备注字段 ====================
     
     // 管理员/代理给用户设置的备注

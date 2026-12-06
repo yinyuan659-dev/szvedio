@@ -73,6 +73,9 @@ public class AdminController {
     
     @Autowired
     private TransferService transferService;
+
+    @Autowired
+    private com.example.aidevicecontrol.service.AgentTransferService agentTransferService;
     
     @Autowired
     private MemberService memberService;
@@ -1622,6 +1625,86 @@ public class AdminController {
     }
     
     /**
+     * 12-06 用户归属转让：查当前归属代理（转让弹框打开时显示「从谁」）。
+     * 只有总后台能用（/api/admin/** 里不在 AgentAdminAccess 白名单 = 子代理被拒）。
+     */
+    @GetMapping("/members/{id}/owner-agent")
+    public ResponseEntity<?> getMemberOwnerAgent(@PathVariable Long id) {
+        try {
+            User user = userRepository.findById(id).orElseThrow(() -> new RuntimeException("用户不存在"));
+            Agent owner = agentTransferService.currentOwnerAgent(user);
+            Map<String, Object> result = new HashMap<>();
+            result.put("userId", user.getId());
+            result.put("username", user.getUsername());
+            result.put("agentId", owner != null ? owner.getId() : null);
+            result.put("agentName", owner != null
+                    ? (owner.getNickname() != null ? owner.getNickname() : owner.getUsername())
+                    : "无归属（不在任何代理名下）");
+            result.put("overridden", user.getOwnerAgentId() != null);
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /**
+     * 12-06 用户归属转让：把用户从当前代理转让给目标代理。只有总后台能用。
+     * body: { targetAgentId, remark }
+     */
+    @PostMapping("/members/{id}/transfer-agent")
+    public ResponseEntity<?> transferMemberAgent(@PathVariable Long id,
+                                                 @RequestBody Map<String, Object> request,
+                                                 @RequestHeader("Authorization") String authHeader,
+                                                 HttpServletRequest httpRequest) {
+        try {
+            if (request.get("targetAgentId") == null) {
+                return ResponseEntity.badRequest().body(Map.of("error", "请选择目标代理"));
+            }
+            Long targetAgentId = Long.parseLong(request.get("targetAgentId").toString());
+            String remark = request.get("remark") != null ? request.get("remark").toString() : null;
+
+            Long adminId = getAdminIdFromToken(authHeader);
+            String adminName = getAdminUsernameFromToken(authHeader);
+            String ipAddress = getClientIp(httpRequest);
+
+            com.example.aidevicecontrol.entity.AgentTransferLog log =
+                    agentTransferService.transfer(id, targetAgentId, adminId, adminName, ipAddress, remark);
+            Map<String, Object> result = new HashMap<>();
+            result.put("success", true);
+            result.put("message", "已转让给「" + log.getToAgentName() + "」");
+            result.put("fromAgentName", log.getFromAgentName());
+            result.put("toAgentName", log.getToAgentName());
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /**
+     * 12-06 用户归属转让：查某用户的转让历史。只有总后台能用。
+     */
+    @GetMapping("/members/{id}/agent-transfer-history")
+    public ResponseEntity<?> getMemberAgentTransferHistory(@PathVariable Long id) {
+        try {
+            List<Map<String, Object>> list = new ArrayList<>();
+            for (com.example.aidevicecontrol.entity.AgentTransferLog log : agentTransferService.history(id)) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("id", log.getId());
+                m.put("fromAgentName", log.getFromAgentName() != null ? log.getFromAgentName() : "无归属");
+                m.put("toAgentName", log.getToAgentName());
+                m.put("adminName", log.getAdminName());
+                m.put("remark", log.getRemark());
+                m.put("ipAddress", log.getIpAddress());
+                m.put("createdAt", log.getCreatedAt() != null ? log.getCreatedAt().toString() : null);
+                list.add(m);
+            }
+            return ResponseEntity.ok(list);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /**
      * 获取会员变更日志
      * 
      * @param agentId 代理ID筛选（可选）
@@ -1909,11 +1992,19 @@ public class AdminController {
             userMap.put("online", online);
         }
         
-        // 代理所属信息：通过激活码关联到代理
+        // 代理所属信息：12-06 总后台转让过的（ownerAgentId 非空）以它为准，否则通过激活码关联到代理
         Long codeAgentId = null;
         String codeAgentName = null;
         String agentType = null;
-        if (user.getActivationCodeId() != null) {
+        if (user.getOwnerAgentId() != null) {
+            var ownerOpt = agentRepository.findById(user.getOwnerAgentId());
+            if (ownerOpt.isPresent()) {
+                Agent oa = ownerOpt.get();
+                codeAgentId = oa.getId();
+                codeAgentName = oa.getNickname() != null ? oa.getNickname() : oa.getUsername();
+                agentType = oa.getType();
+            }
+        } else if (user.getActivationCodeId() != null) {
             var codeOpt = activationCodeRepository.findById(user.getActivationCodeId());
             if (codeOpt.isPresent()) {
                 codeAgentId = codeOpt.get().getAgentId();

@@ -66,14 +66,19 @@ public class UserSpecifications {
                         cb.isNotNull(root.get("pcActivationCodeId")),
                         root.get("pcActivationCodeId").in(pcSub)
                 );
-                predicates.add(cb.or(iosMatch, pcMatch));
+                // 12-06 归属覆盖（总后台转让）：ownerAgentId 非空时以它为准；为空时才按激活码推导。
+                //   归到 X = (ownerAgentId = X) OR (ownerAgentId IS NULL AND (激活码属于 X))
+                Predicate byCode = cb.and(cb.isNull(root.get("ownerAgentId")), cb.or(iosMatch, pcMatch));
+                Predicate byOverride = cb.equal(root.get("ownerAgentId"), agentId);
+                predicates.add(cb.or(byOverride, byCode));
             }
             
             // ①-1 按代理类型筛选
             if (agentType != null && !agentType.isEmpty()) {
                 if ("A".equals(agentType)) {
-                    // 类型A：筛选出没有代理的用户（activationCodeId和pcActivationCodeId都为null）
+                    // 类型A：筛选出没有代理的用户（没被转让过，且 activationCodeId 和 pcActivationCodeId 都为 null）
                     predicates.add(cb.and(
+                            cb.isNull(root.get("ownerAgentId")),
                             cb.isNull(root.get("activationCodeId")),
                             cb.isNull(root.get("pcActivationCodeId"))
                     ));
@@ -106,7 +111,10 @@ public class UserSpecifications {
                             cb.isNotNull(root.get("pcActivationCodeId")),
                             root.get("pcActivationCodeId").in(pcSub)
                     );
-                    predicates.add(cb.or(iosMatch, pcMatch));
+                    // 12-06 归属覆盖：转让过的按目标代理的类型算（ownerAgentId 属于该类型的代理）；没转让过的按激活码推导
+                    Predicate byCode = cb.and(cb.isNull(root.get("ownerAgentId")), cb.or(iosMatch, pcMatch));
+                    Predicate byOverride = cb.and(cb.isNotNull(root.get("ownerAgentId")), root.get("ownerAgentId").in(agentIdsByType));
+                    predicates.add(cb.or(byOverride, byCode));
                 }
             }
 

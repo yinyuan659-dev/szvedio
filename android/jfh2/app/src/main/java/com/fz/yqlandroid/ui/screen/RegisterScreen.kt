@@ -2,6 +2,7 @@ package com.fz.yqlandroid.ui.screen
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,7 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -57,6 +60,7 @@ fun RegisterScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
     
     // 用户输入
     var username by remember { mutableStateOf("") }
@@ -129,6 +133,36 @@ fun RegisterScreen(
             }
             
             // 分隔线
+            HorizontalDivider(color = Color(0xFFF0F0F0))
+
+            // 设备ID（点击复制完整 ID）
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        clipboard.setText(AnnotatedString(deviceId))
+                        android.widget.Toast.makeText(context, "设备ID已复制", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "设备ID: $deviceId",
+                    fontSize = 12.sp,
+                    color = Color(0xFF999999),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "复制",
+                    fontSize = 13.sp,
+                    color = Color(0xFF65AEF7),
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
             HorizontalDivider(color = Color(0xFFF0F0F0))
             
             // 输入表单（⭐ 手表/小屏适配：整表单可滚动 + 键盘弹出时内容上移，否则小屏滑不动）

@@ -24,6 +24,8 @@ public class MemberOwnership {
 
     public boolean isOwn(Long agentId, User user) {
         if (agentId == null || user == null) return false;
+        // 12-06 总后台转让过的（ownerAgentId 非空）：以转让后的归属为准，忽略激活码 / SRT码推导
+        if (user.getOwnerAgentId() != null) return user.getOwnerAgentId().equals(agentId);
         Long codeAgent = currentCodeAgentId(user);
         if (codeAgent != null && codeAgent.equals(agentId)) return true;
         return activationCodeRepository.existsByUsedByUserIdAndAgentIdAndCodeType(
@@ -33,6 +35,8 @@ public class MemberOwnership {
     /** 不在任何代理名下：当前激活码不是代理的（没有 / 总后台码），也没用过任何代理的 SRT码 */
     public boolean isUnowned(User user) {
         if (user == null) return false;
+        // 12-06 转让过的一定归某个代理，不是无归属
+        if (user.getOwnerAgentId() != null) return false;
         if (currentCodeAgentId(user) != null) return false;
         return !activationCodeRepository.existsByUsedByUserIdAndCodeTypeAndAgentIdIsNotNull(
                 user.getId(), ActivationCode.CODE_TYPE_SRT_FULL);

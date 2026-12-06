@@ -453,6 +453,13 @@
                       <el-icon><Timer /></el-icon>取消 PC原画质
                     </el-dropdown-item>
                   </template>
+                  <!-- 12-06 用户归属转让（只有总后台有）：把用户从当前代理转让给其他代理 -->
+                  <el-dropdown-item command="transferAgent" divided>
+                    <el-icon><Switch /></el-icon>转让
+                  </el-dropdown-item>
+                  <el-dropdown-item command="transferAgentHistory">
+                    <el-icon><Tickets /></el-icon>转让历史
+                  </el-dropdown-item>
                   <el-dropdown-item command="resetPassword" divided>
                     <el-icon><Key /></el-icon>重置密码
                   </el-dropdown-item>
@@ -541,6 +548,73 @@
       </div>
       <template #footer>
         <el-button @click="transferChainVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 12-06 用户归属转让对话框（只有总后台有）-->
+    <el-dialog v-model="transferAgentVisible" title="转让归属代理" width="480px">
+      <div v-loading="transferAgentLoading">
+        <el-form label-width="90px">
+          <el-form-item label="用户">
+            <span>{{ transferAgentRow?.username }}<span v-if="transferAgentRow?.nickname">（{{ transferAgentRow.nickname }}）</span></span>
+          </el-form-item>
+          <el-form-item label="当前归属">
+            <el-tag :type="transferAgentCurrent?.agentId ? 'warning' : 'info'" size="small">
+              {{ transferAgentCurrent?.agentName || '-' }}
+            </el-tag>
+            <span v-if="transferAgentCurrent?.overridden" class="form-tip" style="margin-left:8px;color:#909399;font-size:12px;">（已转让过）</span>
+          </el-form-item>
+          <el-form-item label="转让给">
+            <el-select v-model="transferAgentForm.targetAgentId" filterable placeholder="选择目标代理" style="width:100%">
+              <el-option
+                v-for="a in transferTargetAgents"
+                :key="a.id"
+                :label="`${a.nickname || a.username}（${a.username}${a.type ? ' · ' + a.type : ''}）`"
+                :value="a.id"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="备注">
+            <el-input v-model="transferAgentForm.remark" type="textarea" :rows="2" maxlength="200" show-word-limit placeholder="选填，记入转让历史" />
+          </el-form-item>
+        </el-form>
+        <el-alert type="info" :closable="false" show-icon>
+          只改归属代理（名下归属、流量/原画质的「名下」统计跟着走），不动设备、等级、到期、流量余额。转让后该用户出现在新代理名下。
+        </el-alert>
+      </div>
+      <template #footer>
+        <el-button @click="transferAgentVisible = false">取消</el-button>
+        <el-button type="primary" :loading="transferAgentSubmitting" @click="submitTransferAgent">确定转让</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 12-06 转让历史对话框 -->
+    <el-dialog v-model="transferHistVisible" :title="`转让历史 · ${transferHistUser}`" width="680px">
+      <div v-loading="transferHistLoading">
+        <el-empty v-if="!transferHistList.length" description="该用户暂无转让记录" />
+        <el-timeline v-else>
+          <el-timeline-item
+            v-for="h in transferHistList"
+            :key="h.id"
+            :timestamp="formatDate(h.createdAt)"
+            placement="top"
+            type="primary"
+          >
+            <div class="hop-main">
+              <span class="hop-from">{{ h.fromAgentName }}</span>
+              <el-icon class="hop-arrow"><Right /></el-icon>
+              <span class="hop-to">{{ h.toAgentName }}</span>
+            </div>
+            <div class="hop-sub">
+              操作人：<el-tag type="info" size="small">总后台</el-tag> {{ h.adminName || '-' }}
+              <span v-if="h.ipAddress">｜IP：{{ h.ipAddress }}</span>
+            </div>
+            <div class="hop-sub" v-if="h.remark">备注：{{ h.remark }}</div>
+          </el-timeline-item>
+        </el-timeline>
+      </div>
+      <template #footer>
+        <el-button @click="transferHistVisible = false">关闭</el-button>
       </template>
     </el-dialog>
     
@@ -956,7 +1030,7 @@ import { LEVEL_NAMES } from '@/utils/levels'
 import NodeExpireInput from '@/components/NodeExpireInput.vue'
 import { expireLabel, initHours } from '@/utils/nodeExpire'
 import { ref, reactive, computed, onMounted } from 'vue'
-import { getUsers, getAgents, toggleBan, changeMemberLevel, changeMemberExpire, resetMemberPassword, setHwkeyMode, clearDeviceKey, unlockLogin, exitDeviceApp, getStreamIpList, getUserStreamIp, setUserStreamIp, deleteIosUser, changePcUserLevel, changePcUserExpire, deletePcUser, setUserRemark, getUserBindings, resetDeviceOverride, getSystemConfigs, setSystemConfig, setUserOtg, getUserTransferChain, queryIpLocation, getPcCodeConfig, getSrtNodes, getSrtAssignments, setSrtAssignment, openPcOriginal, cancelPcOriginal, getPcOriginalConfig, getPcAccountDevices, addPcDevice, updatePcDevice, removePcDevice, pcSecondaryAction, pushPublishMode, renamePcAccount } from '@/api/admin'
+import { getUsers, getAgents, toggleBan, changeMemberLevel, changeMemberExpire, resetMemberPassword, setHwkeyMode, clearDeviceKey, unlockLogin, exitDeviceApp, getStreamIpList, getUserStreamIp, setUserStreamIp, deleteIosUser, changePcUserLevel, changePcUserExpire, deletePcUser, setUserRemark, getUserBindings, resetDeviceOverride, getSystemConfigs, setSystemConfig, setUserOtg, getUserTransferChain, queryIpLocation, getPcCodeConfig, getSrtNodes, getSrtAssignments, setSrtAssignment, openPcOriginal, cancelPcOriginal, getPcOriginalConfig, getPcAccountDevices, addPcDevice, updatePcDevice, removePcDevice, pcSecondaryAction, pushPublishMode, renamePcAccount, getMemberOwnerAgent, transferMemberAgent, getMemberAgentTransferHistory } from '@/api/admin'
 import PcRenameDialog from '@/components/PcRenameDialog.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -1064,6 +1138,80 @@ const showTransferChainDialog = async (row) => {
   }
 }
 
+// ========== 12-06 用户归属转让（只有总后台有）==========
+const transferAgentVisible = ref(false)
+const transferAgentLoading = ref(false)
+const transferAgentSubmitting = ref(false)
+const transferAgentRow = ref(null)
+const transferAgentCurrent = ref(null)   // { agentId, agentName, overridden }
+const transferAgentForm = reactive({ targetAgentId: null, remark: '' })
+
+const showTransferAgentDialog = async (row) => {
+  transferAgentRow.value = row
+  transferAgentCurrent.value = null
+  transferAgentForm.targetAgentId = null
+  transferAgentForm.remark = ''
+  transferAgentVisible.value = true
+  transferAgentLoading.value = true
+  try {
+    if (!agentList.value.length) await loadAgentList()
+    transferAgentCurrent.value = await getMemberOwnerAgent(row.id)
+  } catch (e) {
+    ElMessage.error(e.message || '加载当前归属失败')
+    transferAgentVisible.value = false
+  } finally {
+    transferAgentLoading.value = false
+  }
+}
+
+// 可选的目标代理：排除当前归属代理
+const transferTargetAgents = computed(() => {
+  const curId = transferAgentCurrent.value?.agentId
+  return agentList.value.filter(a => a.id !== curId)
+})
+
+const submitTransferAgent = async () => {
+  if (!transferAgentForm.targetAgentId) {
+    ElMessage.warning('请选择目标代理')
+    return
+  }
+  transferAgentSubmitting.value = true
+  try {
+    const res = await transferMemberAgent(transferAgentRow.value.id, {
+      targetAgentId: transferAgentForm.targetAgentId,
+      remark: transferAgentForm.remark?.trim() || ''
+    })
+    ElMessage.success(res.message || '转让成功')
+    transferAgentVisible.value = false
+    loadUsers()
+  } catch (e) {
+    ElMessage.error(e.message || '转让失败')
+  } finally {
+    transferAgentSubmitting.value = false
+  }
+}
+
+// 转让历史
+const transferHistVisible = ref(false)
+const transferHistLoading = ref(false)
+const transferHistList = ref([])
+const transferHistUser = ref('')
+
+const showTransferAgentHistoryDialog = async (row) => {
+  transferHistUser.value = row.username
+  transferHistList.value = []
+  transferHistVisible.value = true
+  transferHistLoading.value = true
+  try {
+    transferHistList.value = await getMemberAgentTransferHistory(row.id)
+  } catch (e) {
+    ElMessage.error(e.message || '加载转让历史失败')
+    transferHistVisible.value = false
+  } finally {
+    transferHistLoading.value = false
+  }
+}
+
 // dangerouslyUseHTMLString 里拼用户输入前必须转义（攻击者建过 PC_<script>… 这种用户名）
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
@@ -1106,6 +1254,8 @@ const handleCommand = (command, row) => {
     case 'pcRename': pcRenameRef.value?.open(row); break
     case 'pcOriginalOpen': handlePcOriginalOpen(row); break
     case 'pcOriginalCancel': handlePcOriginalCancel(row); break
+    case 'transferAgent': showTransferAgentDialog(row); break
+    case 'transferAgentHistory': showTransferAgentHistoryDialog(row); break
     case 'resetPassword': handleResetPassword(row); break
     case 'unlockLogin': handleUnlockLogin(row); break
     case 'remark': showRemarkDialog(row); break

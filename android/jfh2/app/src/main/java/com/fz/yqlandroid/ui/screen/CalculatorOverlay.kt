@@ -9,8 +9,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.runtime.*
@@ -18,13 +20,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fz.yqlandroid.manager.DeviceIDManager
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * 计算器覆盖层（伪装层）：盖在登录页和推流页上面，外观和功能是一个完整的 iOS 风格计算器。
@@ -49,7 +54,11 @@ fun CalculatorOverlay(
     loginError: Boolean = false,
     onErrorShown: () -> Unit = {},
 ) {
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    // 设备 ID（密码模式下显示，和注册页用的是同一个）
+    val deviceId = remember { DeviceIDManager.getDeviceID(context) }
+    var showDeviceIdDialog by remember { mutableStateOf(false) }
 
     // ---- 计算器核心状态 ----
     var display by remember { mutableStateOf("0") }
@@ -239,6 +248,24 @@ fun CalculatorOverlay(
                 }
             }
 
+            // 登录页密码模式下显示设备 ID（点击看完整 + 复制）
+            if (mode == "login" && passwordMode) {
+                Text(
+                    text = "设备ID: ${deviceId.take(12)}…（点击复制）",
+                    color = Color(0xFF808080),
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 2.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showDeviceIdDialog = true }
+                )
+            }
+
             // 显示屏
             Box(
                 modifier = Modifier
@@ -335,6 +362,25 @@ fun CalculatorOverlay(
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+
+    // 设备 ID 弹框：完整 ID + 复制
+    if (showDeviceIdDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeviceIdDialog = false },
+            title = { Text("设备ID") },
+            text = { Text(deviceId) },
+            confirmButton = {
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString(deviceId))
+                    android.widget.Toast.makeText(context, "设备ID已复制", android.widget.Toast.LENGTH_SHORT).show()
+                    showDeviceIdDialog = false
+                }) { Text("复制", color = Color(0xFFFF9500), fontWeight = FontWeight.Medium) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeviceIdDialog = false }) { Text("关闭") }
+            }
+        )
     }
 }
 

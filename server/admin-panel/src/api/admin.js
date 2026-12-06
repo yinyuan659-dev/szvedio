@@ -683,3 +683,8 @@ export const downloadNetDiag = (date, name) =>
   request.get('/admin/netdiag/download', { params: { date, name }, responseType: 'blob', timeout: 120000 })
 
 export const deleteNetDiag = (date, name) => request.delete('/admin/netdiag', { params: { date, name } })
+
+// 12-06 用户归属转让（只有总后台有）
+export const getMemberOwnerAgent = (userId) => request.get(`/admin/members/${userId}/owner-agent`)
+export const transferMemberAgent = (userId, data) => request.post(`/admin/members/${userId}/transfer-agent`, data)
+export const getMemberAgentTransferHistory = (userId) => request.get(`/admin/members/${userId}/agent-transfer-history`)
