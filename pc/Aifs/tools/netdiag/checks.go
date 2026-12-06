@@ -586,34 +586,35 @@ func checkAdaptersDNS(r *Report, st *State) {
 				r.Bad("dns", "网卡「%s」的 DNS 被改成本机 %s，%s", a.Desc, d, who)
 			}
 		}
-		if static != "" && st.DNSReset[a.Idx] == "" {
-			odd := []string{}
-			oddWorks := false
+		// ⭐ 静态 IP（DHCP 关，常见于网吧无盘机）：DNS 必须能解析我们的域名，否则全机解析
+		//   （含切换账号重新登录）全部失败。当前 DNS 为空 / 被改 / 解析不了，且公共 DNS 能解析
+		//   → 排进 DNSReset，fixDNS 会写入公共 DNS 自愈（既修好之前被误清空的机器，也修被劫持的）。
+		if !a.Dhcp && st.DNSReset[a.Idx] == "" {
+			dnsWorks := false
 			for _, d := range a.DNS {
-				ip := net.ParseIP(d)
-				if ip == nil || publicDNS[d] || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
-					continue
-				}
-				odd = append(odd, d)
-				// ⭐ 这台不常见 DNS 如果能把我们的域名解析正常，就是客户 / 网吧自己能用的 DNS，
-				//   别去动它（否则会把人家好端端的 DNS 改掉）。
 				if ips, err := dnsQueryA(net.JoinHostPort(d, "53"), ourDomains[0]); err == nil {
 					for _, got := range ips {
 						if badAnswer(got) == "" {
-							oddWorks = true
+							dnsWorks = true
 							break
 						}
 					}
 				}
-			}
-			if len(odd) > 0 {
-				if oddWorks {
-					r.Note("", "网卡「%s」手动指定了不常见的 DNS：%s（能正常解析我们的域名，保持不动）", a.Desc, strings.Join(odd, ","))
-				} else {
-					// 解析不了我们的域名才需要修；fixDNS 会按是否 DHCP 决定改公共 DNS 还是自动获取。
-					st.DNSReset[a.Idx] = a.Desc
-					r.Note("dns", "网卡「%s」手动指定的 DNS 解析不了我们的域名：%s（建议改成公共 DNS）", a.Desc, strings.Join(odd, ","))
+				if dnsWorks {
+					break
 				}
+			}
+			cur := orDash(strings.Join(a.DNS, ","))
+			if dnsWorks {
+				// 当前 DNS 能正常解析我们的域名，保持不动（哪怕不是公共 DNS 名单里的）
+				if len(a.DNS) > 0 {
+					r.Linef("网卡「%s」DNS %s 能正常解析我们的域名，保持不动", a.Desc, cur)
+				}
+			} else if ips, err := lookupPublic(ourDomains[0]); err == nil && len(ips) > 0 {
+				// 当前 DNS 为空或解析不了，且公共 DNS 能解析（说明网通、只是 DNS 不对）→ 修；
+				//   公共 DNS 也不通就是真没网，别乱写。
+				st.DNSReset[a.Idx] = a.Desc
+				r.Bad("dns", "网卡「%s」是静态 IP，当前 DNS（%s）解析不了我们的域名、公共 DNS 能解析 → 将设为公共 DNS 223.5.5.5 / 119.29.29.29", a.Desc, cur)
 			}
 		}
 	}
