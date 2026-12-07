@@ -280,17 +280,18 @@ public class SrtPointsService {
         return after;
     }
 
-    // ==================== 代理：从自己余额发流量给名下用户 ====================
+    // ==================== 代理：从自己余额发流量给用户（默认只能名下；总后台开了「充值·全网」不限归属） ====================
 
     @Transactional
     public void agentGrantPointsToUser(Long agentId, Long userId, long amountMb, String reason) {
         if (amountMb <= 0) throw new RuntimeException("发放流量必须大于0");
-        if (!canAgentManageMember(agentId, userId)) {
-            throw new RuntimeException("该用户不在你的名下，无法操作");
-        }
         // 先锁代理（出账方），再锁用户（入账方）
         Agent agent = agentRepository.findByIdForUpdate(agentId)
                 .orElseThrow(() -> new RuntimeException("代理不存在"));
+        // 12-07：开了「充值·全网」的代理可以给任何会员充（充值不改归属），否则只能充自己名下的
+        if (!agent.getCanRechargeAllMembers() && !canAgentManageMember(agentId, userId)) {
+            throw new RuntimeException("该用户不在你的名下，不能充值流量（需要总后台给你开「充值·全网」权限）");
+        }
         if (agent.getPoints() < amountMb) {
             throw new RuntimeException("你的流量不足，当前余额: " + gbText(agent.getPoints()) + "，发放: " + gbText(amountMb));
         }

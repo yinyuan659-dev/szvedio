@@ -208,6 +208,16 @@ public class MemberService {
         if (level == null || level != 5) return;
         memberOwnership.check(agent.getId(), user, agent.getPermLv5Scope(), "开通" + getLevelName(5));
     }
+
+    /**
+     * 「升级」到第 5 级（升级码升级 / 后台升级）专用：12-07 起全网 = 真全网，别的代理名下的也能升。
+     * 升级不换激活码，会员归属不变，所以放开；激活 / 改等级会把会员挪到操作代理名下，仍走上面的 checkLv5Scope。
+     * 能不能升非名下会员还要先过「升级·全网」（canUpgradeAllMembers）那一道，这里只管第 5 级的范围。
+     */
+    private void checkLv5ScopeForUpgrade(Agent agent, User user, Integer level) {
+        if (level == null || level != 5) return;
+        memberOwnership.checkAnyone(agent.getId(), user, agent.getPermLv5Scope(), "开通" + getLevelName(5));
+    }
     
     /**
      * 代理修改会员等级
@@ -1233,7 +1243,7 @@ public class MemberService {
         if (oldLevel != null && oldLevel >= newLevel) {
             throw new RuntimeException("当前等级(" + getLevelName(oldLevel) + ")已高于或等于升级码等级(" + getLevelName(newLevel) + ")，无法升级");
         }
-        checkLv5Scope(agent, user, newLevel);
+        checkLv5ScopeForUpgrade(agent, user, newLevel);
         
         // 更新用户等级（保持原到期时间）
         LocalDateTime expireAt = user.getActivationExpireAt();
@@ -1342,7 +1352,7 @@ public class MemberService {
         if (oldLevel != null && oldLevel >= newLevel) {
             throw new RuntimeException("当前等级(" + getLevelName(oldLevel) + ")已高于或等于目标等级(" + getLevelName(newLevel) + ")，无法升级");
         }
-        checkLv5Scope(agent, user, newLevel);
+        checkLv5ScopeForUpgrade(agent, user, newLevel);
         
         // 1. 先查找代理已有的未使用升级码
         LocalDateTime now = LocalDateTime.now();

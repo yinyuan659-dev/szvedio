@@ -1291,6 +1291,8 @@ public class AdminController {
             if (request.containsKey("canBanAllMembers")) agent.setCanBanAllMembers(Boolean.parseBoolean(String.valueOf(request.get("canBanAllMembers"))));
             if (request.containsKey("canViewAllTransferLog")) agent.setCanViewAllTransferLog(Boolean.parseBoolean(String.valueOf(request.get("canViewAllTransferLog"))));
             if (request.containsKey("canUpgradeAllMembers")) agent.setCanUpgradeAllMembers(Boolean.parseBoolean(String.valueOf(request.get("canUpgradeAllMembers"))));
+            // 充值流量的全网范围（12-07，默认关 = 只能给自己名下的会员充）
+            if (request.containsKey("canRechargeAllMembers")) agent.setCanRechargeAllMembers(Boolean.parseBoolean(String.valueOf(request.get("canRechargeAllMembers"))));
             agentRepository.save(agent);
             com.example.aidevicecontrol.security.AgentAdminAccess.evict(agent.getId());
             Map<String, Object> r = new HashMap<>(agent.extraPermissions());

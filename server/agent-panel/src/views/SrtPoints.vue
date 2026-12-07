@@ -6,7 +6,7 @@
         <el-descriptions-item label="流量余额">{{ fmtGb(myPoints) }}</el-descriptions-item>
         <el-descriptions-item label="SRT全码配额">{{ mySrtQuota }}</el-descriptions-item>
       </el-descriptions>
-      <div class="tip">给用户充值流量从自己余额扣、不透支，只能充自己名下会员；开 SRT全码 消耗自己的配额，{{ userStore.permSrtFullScope === 2 ? '全网账号都能开（不在任何代理名下的账号开了归你名下，别的代理名下的开了归属不变）' : '只能开自己名下会员' }}。</div>
+      <div class="tip">给用户充值流量从自己余额扣、不透支，{{ userStore.canRechargeAllMembers ? '全网会员都能充（充值不改变会员归属）' : '只能充自己名下会员' }}；开 SRT全码 消耗自己的配额，{{ userStore.permSrtFullScope === 2 ? '全网账号都能开（不在任何代理名下的账号开了归你名下，别的代理名下的开了归属不变）' : '只能开自己名下会员' }}。</div>
       <div class="tip">用户充值流量为 0 时每天有赠送流量可用（隔天恢复、不累计）；充值后只算充值的，不和赠送叠加。</div>
     </el-card>
 

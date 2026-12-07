@@ -270,6 +270,11 @@ public class Agent {
     @Column(name = "can_upgrade_all_members")
     private Boolean canUpgradeAllMembers = false;
 
+    // 充值流量（流量 / SRT全码 页「充值流量」）：默认只能充自己名下的会员，开了可以给任何会员充（2026-12-07）。
+    // 流量仍从该代理自己的余额扣、不透支；充值不改会员归属。
+    @Column(name = "can_recharge_all_members")
+    private Boolean canRechargeAllMembers = false;
+
     // ========== PC端等级修改 / 延长等级时间 权限（§59d 2026-08-25） ==========
     // ⚠️ 与上面 can_* 口径相反：这是给子代理**新增的能力**（此前只有总后台能改PC等级/改PC到期），
     // getter 兜底 false=默认关闭，总后台在「客户管理→权限」里显式开通后才可用。
@@ -302,7 +307,8 @@ public class Agent {
     private Integer permStreamNode = 0;
 
     // 开通 SRT全码 / 开通原画质（第 5 级）的范围（11-03）：1=名下（默认，NULL 同）2=全网（另可开不在任何代理名下的账号，开了归该代理）
-    //   别的代理名下的会员：第 5 级两档都不能开；SRT全码 12-03 起全网档能开（真全网，归属不变）。口径见 MemberOwnership
+    //   别的代理名下的会员：SRT全码 12-03 起全网档能开（真全网，归属不变）；
+    //   第 5 级 12-07 起「升级」这条路全网档也能升（升级不换激活码，归属不变），激活 / 改等级仍不能开。口径见 MemberOwnership
     @Column(name = "perm_srt_full_scope")
     private Integer permSrtFullScope = 1;
 
@@ -684,6 +690,9 @@ public class Agent {
     public Boolean getCanUpgradeAllMembers() { return canUpgradeAllMembers != null && canUpgradeAllMembers; }
     public void setCanUpgradeAllMembers(Boolean v) { this.canUpgradeAllMembers = v; }
 
+    public Boolean getCanRechargeAllMembers() { return canRechargeAllMembers != null && canRechargeAllMembers; }
+    public void setCanRechargeAllMembers(Boolean v) { this.canRechargeAllMembers = v; }
+
     // §59d PC端等级修改/延长等级时间：NULL 兜底 false=默认关闭（新增能力，给了才可用）
     public Boolean getCanChangePcLevel() { return canChangePcLevel != null && canChangePcLevel; }
     public void setCanChangePcLevel(Boolean canChangePcLevel) { this.canChangePcLevel = canChangePcLevel; }
@@ -753,6 +762,7 @@ public class Agent {
         m.put("canBanAllMembers", getCanBanAllMembers());
         m.put("canViewAllTransferLog", getCanViewAllTransferLog());
         m.put("canUpgradeAllMembers", getCanUpgradeAllMembers());
+        m.put("canRechargeAllMembers", getCanRechargeAllMembers());
         return m;
     }
     

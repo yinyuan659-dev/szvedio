@@ -27,13 +27,19 @@ public class SrtPointsAgentController {
     @Autowired private AgentRepository agentRepository;
     @Autowired private JwtUtil jwtUtil;
 
-    /** 代理从自己余额发流量给名下用户。Body: {user(用户ID/账号/昵称) 或 userId, amount(GB，可带小数), reason} */
+    /**
+     * 代理从自己余额发流量给用户。Body: {user(用户ID/账号/昵称) 或 userId, amount(GB，可带小数), reason}
+     * 范围按 canRechargeAllMembers（总后台「充值·全网」，12-07）：默认只能充自己名下的；开了不限归属（充值不改归属）。
+     */
     @PostMapping("/grant-to-user")
     public ResponseEntity<?> grantToUser(@RequestBody Map<String, Object> body,
                                          @RequestHeader("Authorization") String authHeader) {
         try {
             Long agentId = agentId(authHeader);
-            User user = srtPointsService.resolveUser(userKey(body), agentId);
+            boolean global = agentRepository.findById(agentId).map(Agent::getCanRechargeAllMembers).orElse(false);
+            User user = srtPointsService.resolveUser(userKey(body), agentId,
+                    global ? com.example.aidevicecontrol.service.MemberOwnership.SCOPE_GLOBAL
+                           : com.example.aidevicecontrol.service.MemberOwnership.SCOPE_OWN, "充值流量");
             long mb = com.example.aidevicecontrol.service.SrtTrafficConfig.parseGbToMb(body.get("amount"));
             String reason = body.get("reason") == null ? null : String.valueOf(body.get("reason"));
             srtPointsService.agentGrantPointsToUser(agentId, user.getId(), mb, reason);

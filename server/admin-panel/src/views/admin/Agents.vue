@@ -340,7 +340,11 @@
             <el-radio-button :value="1">名下</el-radio-button>
             <el-radio-button :value="2">全网</el-radio-button>
           </el-radio-group>
-          <div style="font-size: 12px; color: #909399; margin-top: 5px;">子代理会员管理里激活 / 改等级 / 升级到第 5 级（含{{ LEVEL_NAMES[5] }}测试日卡）。全网 = 另外可开不在任何代理名下的账号（激活后归该代理）；别的代理名下的始终不能开。1~4 级不受影响</div>
+          <div style="font-size: 12px; color: #909399; margin-top: 5px;">子代理会员管理里激活 / 改等级 / 升级到第 5 级（含{{ LEVEL_NAMES[5] }}测试日卡）。全网 = 另外可开不在任何代理名下的账号（激活后归该代理）；别的代理名下的会员：只有「升级」能升到第 5 级（归属不变，还需开下面的「升级·全网」），激活 / 改等级始终不能开。1~4 级不受影响</div>
+        </el-form-item>
+        <el-form-item label="充值·全网">
+          <el-switch v-model="permissionForm.canRechargeAllMembers" active-text="全网" inactive-text="仅名下" />
+          <div style="font-size: 12px; color: #909399; margin-top: 5px;">子代理「流量 / SRT全码」页的「充值流量」。默认仅名下：只能给自己名下的会员充；开启后可给任何会员充，流量仍从该代理自己的余额扣、不透支，充值不改变会员归属</div>
         </el-form-item>
         <el-form-item label="留言管理">
           <el-switch v-model="permissionForm.permMessages" active-text="开启" inactive-text="关闭" />
@@ -453,7 +457,7 @@
         <el-form-item label="升级·全网">
           <el-switch v-model="permissionForm.canUpgradeAllMembers" active-text="全网" inactive-text="仅名下" />
           <div style="font-size: 12px; color: #909399; margin-top: 5px;">
-            默认仅名下：升级 / 改等级 / 后台升级只能对自己名下的会员（名下 = 当前激活码是该代理的，或用过该代理的 SRT码）；开启后可升任何会员。需配合「升级会员」「改等级」开关。后台激活/开通不受此限
+            默认仅名下：升级 / 改等级 / 后台升级只能对自己名下的会员（名下 = 当前激活码是该代理的，或用过该代理的 SRT码）；开启后可升任何会员。需配合「升级会员」「改等级」开关。升到第 5 级另需把上面「开通{{ LEVEL_NAMES[5] }}」设为全网。后台激活/开通不受此限
           </div>
         </el-form-item>
         <el-form-item label="改等级">
@@ -685,6 +689,7 @@ const permissionForm = reactive({
   canBanAllMembers: false,
   canViewAllTransferLog: false,
   canUpgradeAllMembers: false,
+  canRechargeAllMembers: false,  // 充值流量的全网范围（12-07，默认仅名下）
   canManageMembers: true,        // §56.29 会员管理（默认开启）
   canViewOperationLogs: true,    // §56.29 操作日志（默认开启）
   canViewMemberPassword: true,   // §56.32 查看会员密码（默认开启）
@@ -1000,7 +1005,7 @@ watch(() => permissionForm.canTransferCrossPlatform, async (newVal) => {
 
 // 总后台功能下放：切换即自动保存（打开弹框回填时不保存）
 const EXTRA_PERM_KEYS = ['permResetOverride', 'permStreamNode', 'permSrtFullScope', 'permLv5Scope', 'permMessages', 'permAppOps', 'permSrtNodes', 'permSrtParams', 'permSrsNodes', 'permLoginMode', 'permPcRename',
-  'canResetAllMembers', 'canRemarkAllMembers', 'canBanAllMembers', 'canViewAllTransferLog', 'canUpgradeAllMembers']
+  'canResetAllMembers', 'canRemarkAllMembers', 'canBanAllMembers', 'canViewAllTransferLog', 'canUpgradeAllMembers', 'canRechargeAllMembers']
 let extraPermLoading = false
 for (const key of EXTRA_PERM_KEYS) {
   watch(() => permissionForm[key], async (newVal, oldVal) => {
