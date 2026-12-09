@@ -118,6 +118,12 @@ qt_add_executable(Phoenix
     rcinput.h
     rcinputarea.cpp      # 远程控制：控制端盖在画面上收键鼠的 QML 元素
     rcinputarea.h
+    rclog.cpp            # 远程控制：本机日志 rc.txt
+    rclog.h
+    rcscreens.cpp        # 远程控制：本机屏幕列表 / 尺寸换算
+    rcscreens.h
+    rcfile.cpp           # 远程控制：传文件（发 / 收）
+    rcfile.h
     shortcutstore.cpp
     shortcutstore.h
     qrcodegenerator.cpp
@@ -205,6 +211,8 @@ target_link_libraries(Phoenix PRIVATE
     dxgi
     # Shell API（ShellExecuteW 用于更新脚本启动）
     Shell32
+    # 系统选文件框（远程控制传文件，GetOpenFileNameW）
+    comdlg32
 )
 
 # ⭐ QML 文件列表：KernelTestView.qml 含 `import QtWebEngine`，仅在装了 WebEngine 时编入，
@@ -386,7 +394,8 @@ install(TARGETS Phoenix
 #     $env:PATH = "<GSTREAMER_ROOT>\bin;<Qt>\bin;$env:PATH"
 #     $env:GST_PLUGIN_PATH = "<GSTREAMER_ROOT>\lib\gstreamer-1.0"
 #     .\rc_loopback_test.exe            # 末尾打印 RESULT PASS / FAIL
-qt_add_executable(rc_loopback_test rc_loopback_test.cpp rcpeer.cpp rcpeer.h rcinput.cpp rcinput.h)
+qt_add_executable(rc_loopback_test rc_loopback_test.cpp rcpeer.cpp rcpeer.h rcinput.cpp rcinput.h
+    rclog.cpp rclog.h rcscreens.cpp rcscreens.h rcfile.cpp rcfile.h)
 set_target_properties(rc_loopback_test PROPERTIES EXCLUDE_FROM_ALL TRUE WIN32_EXECUTABLE FALSE)
 target_include_directories(rc_loopback_test PRIVATE
     "${GSTREAMER_ROOT}/include/gstreamer-1.0"

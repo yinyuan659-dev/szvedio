@@ -45,10 +45,20 @@ QtObject {
     // 键鼠控制：inputAvailable = 和对方的键鼠通道已打开；inputEnabled = 工具条上的开关（每次连接默认开）
     readonly property bool inputAvailable: RcBackend.inputAvailable
     readonly property bool inputEnabled: RcBackend.inputEnabled
-    // 画质 / 多屏是 P4，先留着给界面占位
-    readonly property int quality: 1
-    readonly property int screenIndex: 0
-    readonly property int screenCount: 1
+    // 画质（0 流畅 / 1 标准 / 2 高清）和屏幕：以对方回报的为准
+    readonly property int quality: RcBackend.quality
+    readonly property int screenIndex: RcBackend.screenIndex
+    readonly property int screenCount: RcBackend.screenCount
+    readonly property bool relayed: RcBackend.relayed             // true = 走中转，false = 点对点直连
+    // 全屏看对方桌面（只是界面状态；窗口怎么变由 RemoteControlHost 管）
+    property bool fullscreen: false
+    // 传文件（本机 → 对方）：正在发的那个 + 刚结束那个的结果
+    readonly property bool fileActive: RcBackend.fileActive
+    readonly property string fileName: RcBackend.fileName
+    readonly property int filePercent: RcBackend.filePercent
+    readonly property int filePending: RcBackend.filePending
+    readonly property string fileNoticeKey: RcBackend.fileNoticeKey   // I18n 词条 key，后面接 fileNoticeArg（文件名）
+    readonly property string fileNoticeArg: RcBackend.fileNoticeArg
 
     // 最近连接：[{ id, name, time }]，只记识别码和对方名字，不记密码（本地记住，最多 8 条）
     property var recents: []
@@ -76,6 +86,7 @@ QtObject {
     // 退出登录 / 主界面销毁：远程控制跟着账号走，全部收掉
     function reset() {
         open = false
+        fullscreen = false
         RcBackend.shutdown()
     }
 
@@ -93,6 +104,12 @@ QtObject {
     function disconnect() { RcBackend.disconnectSession() }
     function clearError() { RcBackend.clearConnectError() }
     function setInputEnabled(on) { RcBackend.inputEnabled = on }
+    function setQuality(q) { RcBackend.setQuality(q) }
+    function nextScreen() { RcBackend.nextScreen() }
+    // 传文件：弹系统的选文件框 / 直接给一批文件地址（拖进来的）/ 取消正在发的和排队的
+    function pickFiles() { RcBackend.pickFiles() }
+    function sendFiles(urls) { RcBackend.sendFiles(urls) }
+    function cancelFiles() { RcBackend.cancelFiles() }
     // 对方画面显示到哪个 VideoOutput（RemoteControlSession 调）
     function setVideoSink(sink) { RcBackend.setVideoSink(sink) }
 

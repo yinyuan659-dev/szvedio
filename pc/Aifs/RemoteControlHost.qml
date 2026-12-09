@@ -24,8 +24,29 @@ FocusScope {
     // 弹框（菜单 / 对话框）里的焦点不抢。
     readonly property Item windowFocusItem: Window.activeFocusItem
     onWindowFocusItemChanged: if (pageOpen) Qt.callLater(reclaimFocus)
-    onPageOpenChanged: Qt.callLater(syncFocus)      // 等 visible 绑定生效后再给焦点
-    onInSessionChanged: Qt.callLater(syncFocus)
+    onPageOpenChanged: {
+        if (!pageOpen) RemoteControlStore.fullscreen = false
+        Qt.callLater(syncFocus)                     // 等 visible 绑定生效后再给焦点
+    }
+    onInSessionChanged: {
+        if (!inSession) RemoteControlStore.fullscreen = false
+        Qt.callLater(syncFocus)
+    }
+
+    // ----- 全屏看对方桌面：窗口全屏 + 本页盖住顶部导航栏；退出时窗口恢复原来的样子 -----
+    readonly property bool fullscreen: RemoteControlStore.fullscreen && pageOpen && inSession
+    property int visibilityBeforeFullscreen: Window.Windowed
+    onFullscreenChanged: {
+        var w = Window.window
+        if (!w) return
+        if (fullscreen) {
+            visibilityBeforeFullscreen = w.visibility
+            w.showFullScreen()
+        } else if (w.visibility === Window.FullScreen) {
+            if (visibilityBeforeFullscreen === Window.Maximized) w.showMaximized()
+            else w.showNormal()
+        }
+    }
 
     function syncFocus() {
         if (pageOpen) {
@@ -63,6 +84,7 @@ FocusScope {
     Rectangle {
         id: page
         anchors.fill: parent
+        anchors.topMargin: host.fullscreen ? -host.y : 0   // 全屏：往上盖住顶部导航栏
         visible: host.pageOpen
         color: "#ECEFF1"
 
@@ -94,7 +116,7 @@ FocusScope {
         anchors.top: parent.top
         anchors.topMargin: 8
         anchors.horizontalCenter: parent.horizontalCenter
-        visible: RemoteControlStore.incomingActive
+        visible: RemoteControlStore.incomingActive && !host.fullscreen   // 全屏控制别人时不挡画面（入口红点还在）
         z: 10
     }
 }

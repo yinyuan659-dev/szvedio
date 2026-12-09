@@ -1,19 +1,27 @@
-// 远程控制媒体链路的本机回环自测（不是产品的一部分，不打进安装包）。
+// 远程控制的本机回环自测（不是产品的一部分，不打进安装包）。
 //
 // 在同一个进程里起一个 Host（采集本机桌面 → 编码 → 发）和一个 Viewer（收 → 解码 → 取帧），
-// 两边的 offer / answer / ICE 直接互相喂，不经过后端。跑 10 秒，看 Viewer 收到多少帧。
-// 验的是 RcPeer 自己：采集、编码器选择、webrtcbin 协商、ICE（本机候选）、DTLS/SRTP、解码、取帧，
-// 以及 P3 的键鼠通道（Viewer 发、Host 收，内容原样到）和坐标换算。
-// 验不了的：后端信令、跨网打洞、两台真电脑。默认**不会真的注入键鼠**（那样会动到跑测试的这台电脑）。
-// 加参数 --inject-probe 才做唯一一次真注入：把鼠标「移到它现在所在的位置」，再读回来看落点对不对
-// （验 SendInput 这条路和坐标换算；鼠标最多动 1 个像素，不点击、不按键）。
+// 两边的 offer / answer / ICE 直接互相喂，不经过后端。跑 11 秒，验：
+//   - 画面：采集、编码器选择、webrtcbin 协商、ICE（本机候选）、DTLS/SRTP、解码、取帧
+//   - 键鼠通道：Viewer 发、Host 收，内容原样到；坐标换算；坏消息丢弃
+//   - 画质切换：第 4 秒把被控端改成 1280×720 / 20 帧，控制端收到的画面尺寸要跟着变，连接不断
+//   - 换屏幕：第 7 秒让被控端重启采集源（换到同一块屏——这台机器只有一块），之后画面要继续来
+//   - 传文件：3MB 随机内容从 Viewer 发到 Host，落盘后比对 SHA-256；文件名清洗
+// 验不了的：后端信令、跨网打洞、两台真电脑、真的换到第二块屏。
+// 默认**不会真的注入键鼠**（那样会动到跑测试的这台电脑）。加参数 --inject-probe 才做唯一一次真注入：
+// 把鼠标「移到它现在所在的位置」，再读回来看落点对不对（鼠标最多动 1 个像素，不点击、不按键）。
+// 加参数 --dump-stats 在结束前把 webrtcbin 的统计信息原文打出来（排查用）。
 //
 // 构建：ninja rc_loopback_test      运行：见 CMakeLists.txt 里这个目标旁边的说明
+#include "rcfile.h"
 #include "rcinput.h"
 #include "rcpeer.h"
+#include "rcscreens.h"
 
+#include <QCryptographicHash>
+#include <QDir>
 #include <QGuiApplication>
-#include <QScreen>
+#include <QRandomGenerator>
 #include <QTextStream>
 #include <QTimer>
 #include <QVideoFrame>
@@ -25,22 +33,24 @@
 #include <windows.h>
 #endif
 
+static QByteArray sha256Of(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return QByteArray();
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    h.addData(&f);
+    return h.result();
+}
+
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     gst_init(&argc, &argv);
     QTextStream out(stdout);
 
-    const QString stun = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
-
-    RcPeer host(RcPeer::Host);
-    RcPeer viewer(RcPeer::Viewer);
-    QVideoSink sink;
-    viewer.setVideoSink(&sink);
-
-    // ---- 键鼠：坐标换算 + 坏消息丢弃（纯计算，不碰系统）----
+    // ---- 纯计算：坐标换算 / 坏消息丢弃 / 文件名清洗 / 尺寸换算（不碰系统）----
     int mathFails = 0;
-    auto expect = [&](bool ok, const char *what) { if (!ok) { ++mathFails; out << "MATH FAIL " << what << Qt::endl; } };
+    auto expect = [&](bool ok, const char *what) { if (!ok) { ++mathFails; out << "CHECK FAIL " << what << Qt::endl; } };
     const QRect one(0, 0, 1920, 1080);
     expect(RcInput::toAbsolute(0, 0, one, one) == QPoint(0, 0), "single top-left");
     expect(RcInput::toAbsolute(1, 1, one, one) == QPoint(65535, 65535), "single bottom-right");
@@ -48,6 +58,7 @@ int main(int argc, char **argv)
     const QRect twoDesk(-1920, 0, 3840, 1080);   // 副屏在主屏左边
     expect(qAbs(RcInput::toAbsolute(0, 0, one, twoDesk).x() - 32776) <= 1, "dual: primary left edge is mid virtual desk");
     expect(RcInput::toAbsolute(1, 1, one, twoDesk) == QPoint(65535, 65535), "dual bottom-right");
+    expect(RcInput::toAbsolute(0, 0, QRect(-1920, 0, 1920, 1080), twoDesk) == QPoint(0, 0), "dual: secondary screen top-left");
     expect(RcInput::toAbsolute(-3, 9, one, one) == QPoint(0, 65535), "out of range clamps");
     RcInput injector;
     expect(!injector.inject(QStringLiteral("garbage")), "garbage rejected");
@@ -58,7 +69,23 @@ int main(int argc, char **argv)
     expect(!injector.inject(QString(300, QLatin1Char('x'))), "oversized rejected");
     expect(injector.inject(QStringLiteral("{\"t\":\"k\",\"sc\":30,\"e\":0,\"vk\":65,\"d\":0}")), "key-up without key-down is ignored, not injected");
     expect(injector.inject(QStringLiteral("{\"t\":\"b\",\"b\":0,\"d\":0,\"x\":0.5,\"y\":0.5}")), "button-up without button-down is ignored, not injected");
-    out << "input math/validation: " << (mathFails ? "FAIL" : "ok") << Qt::endl;
+    expect(RcFileReceiver::safeName(QStringLiteral("..\\..\\Windows\\System32\\evil.dll")) == QLatin1String("evil.dll"), "name: path stripped");
+    expect(RcFileReceiver::safeName(QStringLiteral("C:/a/b/报告 2026.xlsx")) == QStringLiteral("报告 2026.xlsx"), "name: unicode kept");
+    expect(RcFileReceiver::safeName(QStringLiteral("a<b>:c|d?.txt")) == QLatin1String("abcd.txt"), "name: illegal chars removed");
+    expect(RcFileReceiver::safeName(QStringLiteral("..")).isEmpty() && RcFileReceiver::safeName(QStringLiteral(" . ")).isEmpty(), "name: dots rejected");
+    expect(RcFileReceiver::safeName(QStringLiteral("con.txt")) == QLatin1String("_con.txt"), "name: reserved device name");
+    expect(RcFileReceiver::safeName(QStringLiteral("x. . ")) == QLatin1String("x"), "name: trailing dots/spaces");
+    expect(rcFitSize(QSize(3840, 2160), QSize(1920, 1080)) == QSize(1920, 1080), "fit 4K -> 1080p");
+    expect(rcFitSize(QSize(1366, 768), QSize(1920, 1080)) == QSize(1366, 768), "fit: never upscale");
+    expect(rcFitSize(QSize(2560, 1080), QSize(1920, 1080)) == QSize(1920, 810), "fit ultrawide keeps aspect");
+    expect(rcFitSize(QSize(1080, 1920), QSize(1920, 1080)) == QSize(606, 1080), "fit portrait, even numbers");
+    out << "pure checks: " << (mathFails ? "FAIL" : "ok") << Qt::endl;
+
+    const QList<RcScreen> screens = rcScreens();
+    for (const RcScreen &s : screens) {
+        out << "screen " << (s.primary ? "primary " : "") << s.rect.x() << "," << s.rect.y() << " " << s.rect.width() << "x" << s.rect.height() << Qt::endl;
+    }
+    expect(!screens.isEmpty() && screens.first().primary, "screens: primary first");
 
 #ifdef Q_OS_WIN
     if (app.arguments().contains(QStringLiteral("--inject-probe"))) {
@@ -79,21 +106,53 @@ int main(int argc, char **argv)
     }
 #endif
 
+    RcPeer host(RcPeer::Host);
+    RcPeer viewer(RcPeer::Viewer);
+    QVideoSink sink;
+    viewer.setVideoSink(&sink);
+
     // ---- 键鼠通道：Viewer 发、Host 收 ----
     const QStringList inputSent = {
         RcInput::mouseMove(0.25, 0.75), RcInput::mouseButton(0, true, 0.25, 0.75), RcInput::mouseButton(0, false, 0.25, 0.75),
         RcInput::wheel(0, -120, 0.5, 0.5), RcInput::key(30, false, 65, true), RcInput::key(0x4B, true, 0x25, false),
     };
     QStringList inputReceived;
-    bool hostChannelOpen = false, viewerChannelOpen = false;
 
-    int frames = 0, lastFps = 0, offers = 0, answers = 0, hostIce = 0, viewerIce = 0;
-    QSize frameSize;
+    // ---- 传文件：Viewer 发、Host 收 ----
+    const QString srcPath = QDir::temp().filePath(QStringLiteral("rc_loop_src.bin"));
+    const QString recvDir = QDir::temp().filePath(QStringLiteral("rc_loop_recv"));
+    QDir(recvDir).removeRecursively();
+    {
+        QFile f(srcPath);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { out << "cannot create temp file" << Qt::endl; return 2; }
+        QByteArray block(3 * 1024 * 1024 + 123, '\0');   // 特意不是 16KB 的整数倍
+        QRandomGenerator::global()->fillRange(reinterpret_cast<quint32 *>(block.data()), block.size() / 4);
+        f.write(block);
+    }
+    RcFileSender sender(&viewer);
+    RcFileReceiver receiver(recvDir);
+    QString fileSaved, fileError = QStringLiteral("(not finished)");
+    int fileMaxPercent = 0;
+    QObject::connect(&viewer, &RcPeer::fileText, &sender, &RcFileSender::handleText);
+    QObject::connect(&host, &RcPeer::fileText, &receiver, &RcFileReceiver::handleText);
+    QObject::connect(&host, &RcPeer::fileData, &receiver, &RcFileReceiver::handleData);
+    QObject::connect(&receiver, &RcFileReceiver::reply, &host, [&](const QString &json) { host.sendFileText(json); });
+    QObject::connect(&sender, &RcFileSender::changed, &app, [&]() { fileMaxPercent = qMax(fileMaxPercent, sender.percent()); });
+    QObject::connect(&sender, &RcFileSender::finished, &app, [&](const QString &, const QString &saved, const QString &err) {
+        fileSaved = saved;
+        fileError = err;
+    });
+    QObject::connect(&viewer, &RcPeer::fileChannelOpenChanged, &app, [&](bool open) { if (open) sender.enqueue({srcPath}); });
+
+    int frames = 0, framesAfterRestart = 0, lastFps = 0, offers = 0, answers = 0, hostIce = 0, viewerIce = 0;
+    bool restarted = false;
+    QSize frameSize, sizeBeforeSwitch, sizeAfterSwitch;
     QString hostState, viewerState;
     QStringList errors;
 
     QObject::connect(&sink, &QVideoSink::videoFrameChanged, &app, [&](const QVideoFrame &f) {
         ++frames;
+        if (restarted) ++framesAfterRestart;
         frameSize = f.size();
     });
     QObject::connect(&host, &RcPeer::localDescription, &viewer, [&](const QString &type, const QString &sdp) {
@@ -109,44 +168,72 @@ int main(int argc, char **argv)
     QObject::connect(&host, &RcPeer::iceStateChanged, &app, [&](const QString &s) { hostState = s; });
     QObject::connect(&viewer, &RcPeer::iceStateChanged, &app, [&](const QString &s) { viewerState = s; });
     QObject::connect(&viewer, &RcPeer::fpsChanged, &app, [&](int fps) { lastFps = fps; });
-    QObject::connect(&host, &RcPeer::dataChannelOpenChanged, &app, [&](bool open) { hostChannelOpen = open; });
     QObject::connect(&host, &RcPeer::dataMessage, &app, [&](const QString &m) { inputReceived << m; });   // 只记录，不注入
     QObject::connect(&viewer, &RcPeer::dataChannelOpenChanged, &app, [&](bool open) {
-        viewerChannelOpen = open;
         if (open) for (const QString &e : inputSent) viewer.sendData(e);
     });
     QObject::connect(&host, &RcPeer::error, &app, [&](const QString &m) { errors << "host: " + m; });
     QObject::connect(&viewer, &RcPeer::error, &app, [&](const QString &m) { errors << "viewer: " + m; });
 
     RcPeer::Options vo;
-    vo.stunServer = stun;
     RcPeer::Options ho;
-    ho.stunServer = stun;
-    if (const QScreen *s = QGuiApplication::primaryScreen()) {
-        const QSize native = s->size() * s->devicePixelRatio();
-        const double k = qMin(1.0, qMin(1920.0 / native.width(), 1080.0 / native.height()));
-        ho.width = int(native.width() * k) / 2 * 2;
-        ho.height = int(native.height() * k) / 2 * 2;
-        out << "screen " << native.width() << "x" << native.height() << " -> send " << ho.width << "x" << ho.height << Qt::endl;
+    if (!screens.isEmpty()) {
+        const QSize sz = rcFitSize(screens.first().rect.size(), QSize(1920, 1080));
+        ho.monitorHandle = screens.first().handle;
+        ho.width = sz.width();
+        ho.height = sz.height();
     }
+    const QSize firstSize(ho.width, ho.height);
 
     const bool viewerOk = viewer.start(vo);
     const bool hostOk = host.start(ho);
-    out << "start: viewer=" << viewerOk << " host=" << hostOk << " encoder=" << host.encoderName() << Qt::endl;
+    out << "start: viewer=" << viewerOk << " host=" << hostOk << " encoder=" << host.encoderName()
+        << " send " << ho.width << "x" << ho.height << Qt::endl;
 
-    QTimer::singleShot(10000, &app, [&]() {
+    bool reconfigureOk = false, switchOk = false;
+    QTimer::singleShot(4000, &app, [&]() {
+        sizeBeforeSwitch = frameSize;
+        reconfigureOk = host.reconfigure(1280, 720, 20, 1500);
+    });
+    QTimer::singleShot(7000, &app, [&]() {
+        sizeAfterSwitch = frameSize;
+        switchOk = host.switchMonitor(screens.isEmpty() ? 0 : screens.first().handle, 1280, 720, 20);
+        restarted = true;
+    });
+
+    QTimer::singleShot(11000, &app, [&]() {
         out << "offers=" << offers << " answers=" << answers << " ice(host/viewer)=" << hostIce << "/" << viewerIce << Qt::endl;
         out << "ice state: host=" << hostState << " viewer=" << viewerState << Qt::endl;
-        out << "decoder=" << viewer.decoderName() << " frames=" << frames << " lastFps=" << lastFps
-            << " size=" << frameSize.width() << "x" << frameSize.height() << Qt::endl;
-        out << "input channel: host open=" << hostChannelOpen << " viewer open=" << viewerChannelOpen
-            << " sent=" << inputSent.size() << " received=" << inputReceived.size()
-            << " identical=" << (inputReceived == inputSent) << Qt::endl;
-        if (!inputReceived.isEmpty()) out << "  first: " << inputReceived.first() << "  last: " << inputReceived.last() << Qt::endl;
+        out << "decoder=" << viewer.decoderName() << " frames=" << frames << " lastFps=" << lastFps << Qt::endl;
+        const bool qualityOk = reconfigureOk && sizeBeforeSwitch == firstSize && sizeAfterSwitch == QSize(1280, 720);
+        out << "quality switch: before=" << sizeBeforeSwitch.width() << "x" << sizeBeforeSwitch.height()
+            << " after=" << sizeAfterSwitch.width() << "x" << sizeAfterSwitch.height() << (qualityOk ? " ok" : " FAIL") << Qt::endl;
+        const bool monitorOk = switchOk && framesAfterRestart >= 30 && frameSize == QSize(1280, 720);
+        out << "capture restart: frames after=" << framesAfterRestart << " size=" << frameSize.width() << "x" << frameSize.height()
+            << (monitorOk ? " ok" : " FAIL") << Qt::endl;
+        const bool inputOk = host.dataChannelOpen() && viewer.dataChannelOpen() && inputReceived == inputSent;
+        out << "input channel: sent=" << inputSent.size() << " received=" << inputReceived.size() << (inputOk ? " ok" : " FAIL") << Qt::endl;
+        const QString savedPath = QDir(recvDir).filePath(fileSaved);
+        const QByteArray h1 = sha256Of(srcPath), h2 = fileSaved.isEmpty() ? QByteArray() : sha256Of(savedPath);
+        const bool fileOk = fileError.isEmpty() && !h1.isEmpty() && h1 == h2 && QDir(recvDir).entryList(QDir::Files).size() == 1;
+        out << "file transfer: saved=" << fileSaved << " err=" << fileError << " maxPercent=" << fileMaxPercent
+            << " size=" << QFileInfo(savedPath).size() << " sha256 " << (h1 == h2 && !h1.isEmpty() ? "identical" : "DIFFERENT")
+            << (fileOk ? " ok" : " FAIL") << Qt::endl;
+        QString link;
+        const bool relayed = viewer.selectedLink(&link);
+        const bool linkOk = !relayed && link.contains(QStringLiteral("host"));   // 本机回环：两端都是本机网卡地址、不经中转
+        out << "selected link: " << link << (linkOk ? " ok" : " FAIL") << Qt::endl;
+        if (app.arguments().contains(QStringLiteral("--dump-stats"))) {
+            out << "---- viewer stats ----" << Qt::endl << viewer.statsDump() << Qt::endl;
+            out << "---- host stats ----" << Qt::endl << host.statsDump() << Qt::endl;
+        }
         for (const QString &e : errors) out << "ERROR " << e << Qt::endl;
         host.stop();
         viewer.stop();
-        const bool ok = hostOk && viewerOk && errors.isEmpty() && frames >= 60 && mathFails == 0 && inputReceived == inputSent;
+        QFile::remove(srcPath);
+        QDir(recvDir).removeRecursively();
+        const bool ok = hostOk && viewerOk && errors.isEmpty() && frames >= 60 && mathFails == 0
+                        && qualityOk && monitorOk && inputOk && fileOk && linkOk;
         out << (ok ? "RESULT PASS" : "RESULT FAIL") << Qt::endl;
         app.exit(ok ? 0 : 1);
     });

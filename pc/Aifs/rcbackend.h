@@ -6,13 +6,17 @@
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
+#include <QVariantList>
 #include <functional>
 
 #include "rcinput.h"
+#include "rcscreens.h"
 
 class QNetworkAccessManager;
 class QVideoSink;
 class RcPeer;
+class RcFileSender;
+class RcFileReceiver;
 
 /**
  * 远程控制：C++ 这一侧的总管（QML 里叫 RcBackend，只有 RemoteControlStore.qml 用它）。
@@ -44,6 +48,18 @@ class RcBackend : public QObject
     Q_PROPERTY(int fps READ fps NOTIFY statsChanged)
     Q_PROPERTY(int videoWidth READ videoWidth NOTIFY statsChanged)
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY statsChanged)
+    Q_PROPERTY(bool relayed READ relayed NOTIFY statsChanged)                       // true = 走中转
+    // 画质 / 屏幕（P4）：以被控端回报的为准
+    Q_PROPERTY(int quality READ quality NOTIFY viewChanged)                         // 0 流畅 / 1 标准 / 2 高清
+    Q_PROPERTY(int screenIndex READ screenIndex NOTIFY viewChanged)
+    Q_PROPERTY(int screenCount READ screenCount NOTIFY viewChanged)
+    // 传文件（P4，控制端 → 被控端）
+    Q_PROPERTY(bool fileActive READ fileActive NOTIFY fileChanged)
+    Q_PROPERTY(QString fileName READ fileName NOTIFY fileChanged)
+    Q_PROPERTY(int filePercent READ filePercent NOTIFY fileChanged)
+    Q_PROPERTY(int filePending READ filePending NOTIFY fileChanged)                 // 后面还排着几个
+    Q_PROPERTY(QString fileNoticeKey READ fileNoticeKey NOTIFY fileChanged)         // 刚结束的那个：I18n 词条 key
+    Q_PROPERTY(QString fileNoticeArg READ fileNoticeArg NOTIFY fileChanged)         // 文件名
     // 键鼠控制（P3）：inputAvailable = 和对方的数据通道已打开；inputEnabled = 工具条上的开关
     Q_PROPERTY(bool inputAvailable READ inputAvailable NOTIFY inputChanged)
     Q_PROPERTY(bool inputEnabled READ inputEnabled WRITE setInputEnabled NOTIFY inputChanged)
@@ -66,6 +82,16 @@ public:
     int fps() const { return m_fps; }
     int videoWidth() const { return m_videoWidth; }
     int videoHeight() const { return m_videoHeight; }
+    bool relayed() const { return m_relayed; }
+    int quality() const { return m_quality; }
+    int screenIndex() const { return m_screenIndex; }
+    int screenCount() const { return m_screenCount; }
+    bool fileActive() const;
+    QString fileName() const;
+    int filePercent() const;
+    int filePending() const;
+    QString fileNoticeKey() const { return m_fileNoticeKey; }
+    QString fileNoticeArg() const { return m_fileNoticeArg; }
     bool inputAvailable() const { return m_inputAvailable; }
     bool inputEnabled() const { return m_inputEnabled; }
     void setInputEnabled(bool enabled);
@@ -88,6 +114,14 @@ public:
     Q_INVOKABLE void cancelConnect();
     Q_INVOKABLE void disconnectSession();
     Q_INVOKABLE void clearConnectError();
+    /** 控制端：让对方换画质（0 流畅 / 1 标准 / 2 高清）、换下一块屏幕 */
+    Q_INVOKABLE void setQuality(int quality);
+    Q_INVOKABLE void nextScreen();
+    /** 控制端：弹系统的选文件框，选中的发给对方；或者直接给一批文件地址（拖进来的） */
+    Q_INVOKABLE void pickFiles();
+    Q_INVOKABLE void sendFiles(const QVariantList &urls);
+    Q_INVOKABLE void cancelFiles();
+    Q_INVOKABLE void clearFileNotice();
     /** 对方画面显示到哪（QML VideoOutput 的 videoSink） */
     Q_INVOKABLE void setVideoSink(QObject *sink);
 
@@ -100,6 +134,8 @@ signals:
     void connectErrorChanged();
     void statsChanged();
     void inputChanged();
+    void viewChanged();
+    void fileChanged();
     /** 一次控制成功连上（给界面记「最近连接」用） */
     void connected(const QString &peerId, const QString &peerName);
 
@@ -159,6 +195,26 @@ private:
     int m_fps = 0;
     int m_videoWidth = 0;
     int m_videoHeight = 0;
+
+    // 画质 / 屏幕
+    void onHostControl(const QString &message);          // 被控端：控制端发来的键鼠事件 / 换画质 / 换屏幕
+    void applyHostView(int quality, int screen);
+    void sendHostView();
+    int m_hostQuality = 1;           // 被控端：当前档位
+    int m_hostScreen = 0;            // 被控端：当前采集第几块屏（rcScreens() 的下标）
+    QList<RcScreen> m_hostScreens;
+    int m_quality = 1;               // 控制端：对方回报的
+    int m_screenIndex = 0;
+    int m_screenCount = 1;
+    bool m_relayed = false;
+
+    // 传文件
+    void setFileNotice(const QString &key, const QString &arg);
+    RcFileSender *m_fileSender = nullptr;       // 控制端
+    RcFileReceiver *m_fileReceiver = nullptr;   // 被控端
+    QString m_fileNoticeKey;
+    QString m_fileNoticeArg;
+    QTimer m_fileNoticeTimer;
 
     // 键鼠
     RcInput m_injector;              // 被控端：注入本机

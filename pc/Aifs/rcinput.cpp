@@ -39,9 +39,9 @@ QRect virtualDesktop()
                  GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
 }
 
-void sendMouse(DWORD flags, double nx, double ny, DWORD data = 0)
+void sendMouse(const QRect &monitor, DWORD flags, double nx, double ny, DWORD data = 0)
 {
-    const QPoint abs = RcInput::toAbsolute(nx, ny, primaryMonitor(), virtualDesktop());
+    const QPoint abs = RcInput::toAbsolute(nx, ny, monitor, virtualDesktop());
     INPUT in = {};
     in.type = INPUT_MOUSE;
     in.mi.dx = abs.x();
@@ -111,15 +111,20 @@ bool RcInput::inject(const QString &message)
     if (message.size() > 256) return false;   // 正常事件几十个字节；超长的不是我们发的
     const QJsonDocument doc = QJsonDocument::fromJson(message.toUtf8());
     if (!doc.isObject()) return false;
-    const QJsonObject o = doc.object();
+    return inject(doc.object());
+}
+
+bool RcInput::inject(const QJsonObject &o)
+{
     const QString t = o.value("t").toString();
     const double nx = o.value("x").toDouble(-1), ny = o.value("y").toDouble(-1);
     const bool hasPos = nx >= 0 && nx <= 1 && ny >= 0 && ny <= 1;
 
 #ifdef Q_OS_WIN
+    const QRect mon = m_screen.isValid() ? m_screen : primaryMonitor();
     if (t == QLatin1String("m")) {
         if (!hasPos) return false;
-        sendMouse(0, nx, ny);
+        sendMouse(mon, 0, nx, ny);
         return true;
     }
     if (t == QLatin1String("b")) {
@@ -127,7 +132,7 @@ bool RcInput::inject(const QString &message)
         if (!hasPos || b < 0 || b > 2) return false;
         const bool down = o.value("d").toInt() != 0;
         if (!down && !(m_buttonsDown & (1 << b))) return true;   // 没按下过的松开：忽略
-        sendMouse(down ? kButtonDown[b] : kButtonUp[b], nx, ny);
+        sendMouse(mon, down ? kButtonDown[b] : kButtonUp[b], nx, ny);
         if (down) m_buttonsDown |= (1 << b); else m_buttonsDown &= ~(1 << b);
         return true;
     }
@@ -135,8 +140,8 @@ bool RcInput::inject(const QString &message)
         if (!hasPos) return false;
         const int dy = qBound(-1200, o.value("dy").toInt(), 1200);
         const int dx = qBound(-1200, o.value("dx").toInt(), 1200);
-        if (dy) sendMouse(MOUSEEVENTF_WHEEL, nx, ny, DWORD(dy));
-        if (dx) sendMouse(MOUSEEVENTF_HWHEEL, nx, ny, DWORD(dx));
+        if (dy) sendMouse(mon, MOUSEEVENTF_WHEEL, nx, ny, DWORD(dy));
+        if (dx) sendMouse(mon, MOUSEEVENTF_HWHEEL, nx, ny, DWORD(dx));
         return true;
     }
     if (t == QLatin1String("k")) {
