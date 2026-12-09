@@ -5,6 +5,7 @@
 #include "rcpeer.h"
 #include "websocketclient.h"
 #include "rcfile.h"
+#include "rcice.h"
 #include "rclog.h"
 #include "rcscreens.h"
 
@@ -79,19 +80,6 @@ QString errorKeyFor(int httpStatus, const QString &code)
     if (map.contains(code)) return map.value(code);
     if (httpStatus == 0 || httpStatus == 404 || httpStatus >= 500) return QStringLiteral("rc.err_server");
     return QStringLiteral("rc.err_failed");
-}
-
-QStringList stunServersOf(const QJsonArray &iceServers)
-{
-    QStringList out;
-    for (const QJsonValue &v : iceServers) {
-        const QJsonArray urls = v.toObject().value("urls").toArray();
-        for (const QJsonValue &u : urls) {
-            const QString s = u.toString();
-            if (s.startsWith(QLatin1String("stun:"))) out << s.mid(5);
-        }
-    }
-    return out;
 }
 
 } // namespace
@@ -196,6 +184,28 @@ RcBackend::RcBackend(QObject *parent)
         if (m_movePending) flushMouseMove();
         else m_moveTimer.stop();
     });
+    // 断线恢复（见 hostMediaDown / viewerMediaDown）
+    m_hostRecoverTimer.setInterval(10000);
+    connect(&m_hostRecoverTimer, &QTimer::timeout, this, [this]() {
+        if (m_hostSession.isEmpty() || !m_hostDownSinceMs) { m_hostRecoverTimer.stop(); return; }
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (now - m_hostDownSinceMs > 60000) {
+            RCLOG << "被控端：60 秒没恢复，结束这次被控";
+            stopHost(true);
+        } else if (now - m_hostLastBuildMs > 9000) {
+            buildHostPeer(QStringLiteral("还没恢复，再建一次"));
+        }
+    });
+    m_viewerRecoverTimer.setInterval(8000);
+    connect(&m_viewerRecoverTimer, &QTimer::timeout, this, [this]() {
+        if (!m_reconnecting || m_viewerSession.isEmpty()) { m_viewerRecoverTimer.stop(); return; }
+        if (QDateTime::currentMSecsSinceEpoch() - m_viewerDownSinceMs > 40000) {
+            RCLOG << "控制端：40 秒没恢复，放弃";
+            stopViewer(true, QStringLiteral("rc.err_lost"));
+        } else {
+            sendSignal(m_viewerSession, QStringLiteral("restart"));
+        }
+    });
     m_fileNoticeTimer.setSingleShot(true);
     m_fileNoticeTimer.setInterval(6000);
     connect(&m_fileNoticeTimer, &QTimer::timeout, this, &RcBackend::clearFileNotice);
@@ -258,6 +268,7 @@ void RcBackend::subscribeAndRegister()
         m_subscribed = dest;
     }
     registerSelf(true);
+    if (m_reconnecting && !m_viewerSession.isEmpty()) sendSignal(m_viewerSession, QStringLiteral("restart"));
 }
 
 void RcBackend::registerSelf(bool sendAllow)
@@ -348,89 +359,161 @@ void RcBackend::onRequest(const QJsonObject &msg)
 
 void RcBackend::startHost(const QString &sid, const QJsonArray &iceServers)
 {
-    pickStun(iceServers, [this, sid](const QString &stun) {
-        if (m_hostSession != sid) return;
+    Q_UNUSED(sid)
+    m_hostIce = iceServers;
+    m_hostGen = 0;
+    m_hostDownSinceMs = 0;
+    m_hostEverUp = false;
+    // 每次被控都从「主屏 + 标准画质」开始（中途重连不重置）
+    m_hostScreens = rcScreens();
+    m_hostScreen = 0;
+    m_hostQuality = 1;
+    RCLOG << "打洞节点 " << rcStunServers(iceServers).join(QStringLiteral(" "))
+          << "，中转节点 " << rcTurnHosts(iceServers).join(QStringLiteral(" "));
+    buildHostPeer(QStringLiteral("新会话"));
+}
+
+// 建（或重建）被控端的连接。会话不变；每建一次 gen + 1，带在 offer / ice 里，
+// 两边都按它丢掉上一轮迟到的信令。
+void RcBackend::buildHostPeer(const QString &why)
+{
+    if (m_hostSession.isEmpty()) return;
+    const QString sid = m_hostSession;
+    const int gen = ++m_hostGen;
+    m_hostLastBuildMs = QDateTime::currentMSecsSinceEpoch();
+    RCLOG << "被控端建连接 #" << gen << "（" << why << "）";
+    destroyHostPeer();
+    pickStun(m_hostIce, [this, sid, gen](const QString &stun) {
+        if (m_hostSession != sid || m_hostGen != gen) return;
         // 第一次要探测编码器（每个候选最多几秒），放到后台线程，界面不卡
-        QThreadPool::globalInstance()->start([this, sid, stun]() {
+        QThreadPool::globalInstance()->start([this, sid, gen, stun]() {
             RcPeer::pickEncoder(4000, 30);
-            QMetaObject::invokeMethod(this, [this, sid, stun]() {
-                if (m_hostSession != sid || m_host) return;
+            QMetaObject::invokeMethod(this, [this, sid, gen, stun]() {
+                if (m_hostSession != sid || m_hostGen != gen || m_host) return;
                 RcPeer::Options o;
                 o.stunServer = stun;
-                // 每次被控都从「主屏 + 标准画质」开始
+                o.turnUris = rcTurnUris(m_hostIce);
                 m_hostScreens = rcScreens();
-                m_hostScreen = 0;
-                m_hostQuality = 1;
+                m_hostScreen = qBound(0, m_hostScreen, qMax(0, int(m_hostScreens.size()) - 1));
                 const RcTier &tier = kTiers[m_hostQuality];
                 o.fps = tier.fps;
                 o.bitrateKbps = tier.kbps;
                 if (!m_hostScreens.isEmpty()) {
-                    const QSize size = rcFitSize(m_hostScreens.first().rect.size(), QSize(tier.maxW, tier.maxH));
-                    o.monitorHandle = m_hostScreens.first().handle;
+                    const RcScreen &screen = m_hostScreens.at(m_hostScreen);
+                    const QSize size = rcFitSize(screen.rect.size(), QSize(tier.maxW, tier.maxH));
+                    o.monitorHandle = screen.handle;
                     o.width = size.width();
                     o.height = size.height();
-                    m_injector.setTargetScreen(m_hostScreens.first().rect);
+                    m_injector.setTargetScreen(screen.rect);
                 }
                 m_host = new RcPeer(RcPeer::Host, this);
-                connect(m_host, &RcPeer::localDescription, this, [this, sid](const QString &type, const QString &sdp) {
+                m_hostLinkLogged = false;
+                connect(m_host, &RcPeer::localDescription, this, [this, sid, gen](const QString &type, const QString &sdp) {
                     QJsonObject e;
                     e["sdp"] = sdp;
+                    e["gen"] = gen;
                     sendSignal(sid, type, e);
                 });
-                connect(m_host, &RcPeer::localIce, this, [this, sid](int mline, const QString &cand) {
+                connect(m_host, &RcPeer::localIce, this, [this, sid, gen](int mline, const QString &cand) {
                     QJsonObject e;
                     e["mline"] = mline;
                     e["candidate"] = cand;
+                    e["gen"] = gen;
                     sendSignal(sid, QStringLiteral("ice"), e);
                 });
-                connect(m_host, &RcPeer::iceStateChanged, this, [this](const QString &state) {
-                    if (state == QLatin1String("connected")) logSelectedLink(m_host);
-                    if (state == QLatin1String("failed")) stopHost(true);
+                connect(m_host, &RcPeer::iceStateChanged, this, [this, gen](const QString &state) {
+                    if (gen != m_hostGen) return;
+                    if (state == QLatin1String("connected") || state == QLatin1String("completed")) {
+                        if (!m_hostLinkLogged) {
+                            m_hostLinkLogged = true;
+                            logSelectedLink(m_host);
+                        }
+                        if (m_hostDownSinceMs) RCLOG << "被控端：连接恢复了";
+                        m_hostEverUp = true;
+                        m_hostDownSinceMs = 0;
+                        m_hostRecoverTimer.stop();
+                    } else if (state == QLatin1String("failed")) {
+                        hostMediaDown(QStringLiteral("打洞 / 连接失败"), true);
+                    } else if (state == QLatin1String("disconnected")) {
+                        hostMediaDown(QStringLiteral("对方没动静了"), false);   // 可能自己恢复，先不重建
+                    }
                 });
-                connect(m_host, &RcPeer::error, this, [this](const QString &) { stopHost(true); });
-                // 控制端发来的键鼠事件 → 注入本机。只在「允许」开着、这次被控还在进行时才动
+                connect(m_host, &RcPeer::error, this, [this, gen](const QString &message) {
+                    if (gen != m_hostGen) return;
+                    if (!m_hostEverUp) {   // 一次都没连通就出错（比如没有可用的编码器）：重试也没用，直接结束，别让对方干等
+                        RCLOG << "被控端：还没连通就出错（" << message << "），结束这次被控";
+                        stopHost(true);
+                    } else {
+                        hostMediaDown(QStringLiteral("采集 / 编码出错 ") + message, true);
+                    }
+                });
+                // 控制端发来的键鼠事件 → 注入本机；换画质 / 换屏幕也走这条通道
                 connect(m_host, &RcPeer::dataMessage, this, &RcBackend::onHostControl);
                 connect(m_host, &RcPeer::dataChannelOpenChanged, this, [this](bool open) {
                     if (open) sendHostView();   // 告诉对方：现在是哪一档画质、第几块屏、一共几块
                     else m_injector.releaseAll();
                 });
                 // 收文件：存到本机「下载\金凤凰远程控制」
-                m_fileReceiver = new RcFileReceiver(
-                    QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + QStringLiteral("/金凤凰远程控制"), this);
+                if (!m_fileReceiver) {
+                    m_fileReceiver = new RcFileReceiver(
+                        QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + QStringLiteral("/金凤凰远程控制"), this);
+                    connect(m_fileReceiver, &RcFileReceiver::reply, this, [this](const QString &json) {
+                        if (m_host) m_host->sendFileText(json);
+                    });
+                }
                 connect(m_host, &RcPeer::fileText, this, [this](const QString &json) {
                     if (m_allow && m_fileReceiver && !m_hostSession.isEmpty()) m_fileReceiver->handleText(json);
                 });
                 connect(m_host, &RcPeer::fileData, this, [this](const QByteArray &chunk) {
                     if (m_allow && m_fileReceiver && !m_hostSession.isEmpty()) m_fileReceiver->handleData(chunk);
                 });
-                connect(m_fileReceiver, &RcFileReceiver::reply, this, [this](const QString &json) {
-                    if (m_host) m_host->sendFileText(json);
-                });
                 connect(m_host, &RcPeer::fileChannelOpenChanged, this, [this](bool open) {
                     if (!open && m_fileReceiver) m_fileReceiver->abort();
                 });
-                m_host->start(o);   // 失败会发 error → 上面已收场
+                m_host->start(o);   // 失败会发 error → hostMediaDown
             }, Qt::QueuedConnection);
         });
     });
 }
 
-void RcBackend::stopHost(bool notifyPeer)
+// 只拆连接，会话还在（重连时用）
+void RcBackend::destroyHostPeer()
 {
-    if (m_hostSession.isEmpty() && !m_host) return;
-    if (notifyPeer && !m_hostSession.isEmpty()) sendSignal(m_hostSession, QStringLiteral("bye"));
     m_injector.releaseAll();   // 对方按着没松的键 / 鼠标键，在本机松开
+    if (m_fileReceiver) m_fileReceiver->abort();   // 没收完的文件删掉
     if (m_host) {
         m_host->disconnect(this);
         m_host->stop();
         m_host->deleteLater();   // 可能正处在它自己发出的信号里，不能直接 delete
         m_host = nullptr;
     }
+}
+
+// 被控端发现画面这条路断了。会话先留着：马上（或等定时器）重建连接，对方也可能发 restart 来催；
+// 60 秒还没恢复才结束这次被控。
+void RcBackend::hostMediaDown(const QString &why, bool rebuildNow)
+{
+    if (m_hostSession.isEmpty()) return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!m_hostDownSinceMs) {
+        m_hostDownSinceMs = now;
+        RCLOG << "被控端：连接中断（" << why << "），会话保留，尝试恢复";
+    }
+    m_injector.releaseAll();
+    if (!m_hostRecoverTimer.isActive()) m_hostRecoverTimer.start();
+    if (rebuildNow && now - m_hostLastBuildMs > 3000) buildHostPeer(why);
+}
+void RcBackend::stopHost(bool notifyPeer)
+{
+    if (m_hostSession.isEmpty() && !m_host) return;
+    if (notifyPeer && !m_hostSession.isEmpty()) sendSignal(m_hostSession, QStringLiteral("bye"));
+    destroyHostPeer();
     if (m_fileReceiver) {
-        m_fileReceiver->abort();   // 没收完的文件删掉
         m_fileReceiver->deleteLater();
         m_fileReceiver = nullptr;
     }
+    m_hostRecoverTimer.stop();
+    m_hostDownSinceMs = 0;
     RCLOG << "被控结束 session=" << m_hostSession.left(8) << " 时长 " << m_incomingSeconds << " 秒";
     m_hostSession.clear();
     m_incomingPeerId.clear();
@@ -487,81 +570,27 @@ void RcBackend::connectTo(const QString &codeInput, const QString &passwordInput
         m_viewerSession = sid;
         m_peerId = obj.value("peerCode").toString(m_peerId);
         m_peerName = obj.value("peerName").toString();
+        m_viewerIce = obj.value("iceServers").toArray();
         RCLOG << "后端已放行 session=" << sid.left(8) << " 对方 " << m_peerId << " " << m_peerName
-              << "，打洞节点 " << stunServersOf(obj.value("iceServers").toArray()).join(QStringLiteral(" "));
+              << "，打洞节点 " << rcStunServers(m_viewerIce).join(QStringLiteral(" "))
+              << "，中转节点 " << rcTurnHosts(m_viewerIce).join(QStringLiteral(" "));
         m_pingTimer.start();
         emit sessionChanged();
-        startViewer(obj.value("iceServers").toArray());
+        startViewer(m_viewerIce);
     });
 }
 
 void RcBackend::startViewer(const QJsonArray &iceServers)
 {
     const QString sid = m_viewerSession;
+    m_viewerReady = false;
+    m_viewerGen = 0;
+    m_viewerUpGen = -1;
     pickStun(iceServers, [this, sid](const QString &stun) {
-        if (m_viewerSession != sid || m_viewer) return;
-        RcPeer::Options o;
-        o.stunServer = stun;
-        m_viewer = new RcPeer(RcPeer::Viewer, this);
-        m_viewer->setVideoSink(m_sink);
-        connect(m_viewer, &RcPeer::localDescription, this, [this, sid](const QString &type, const QString &sdp) {
-            QJsonObject e;
-            e["sdp"] = sdp;
-            sendSignal(sid, type, e);
-        });
-        connect(m_viewer, &RcPeer::localIce, this, [this, sid](int mline, const QString &cand) {
-            QJsonObject e;
-            e["mline"] = mline;
-            e["candidate"] = cand;
-            sendSignal(sid, QStringLiteral("ice"), e);
-        });
-        connect(m_viewer, &RcPeer::iceStateChanged, this, [this](const QString &state) {
-
-            if ((state == QLatin1String("connected") || state == QLatin1String("completed"))
-                && m_sessionState == StateConnecting) {
-                m_connectTimeout.stop();
-                m_relayed = logSelectedLink(m_viewer);
-                RCLOG << "已连上 " << m_peerId;
-                setSessionState(StateConnected);
-                emit statsChanged();
-                emit connected(m_peerId, m_peerName);
-            } else if (state == QLatin1String("failed")) {
-                stopViewer(true, QStringLiteral("rc.err_p2p_failed"));
-            }
-        });
-        connect(m_viewer, &RcPeer::fpsChanged, this, [this](int fps) {
-            if (m_fps != fps) { m_fps = fps; emit statsChanged(); }
-        });
-        connect(m_viewer, &RcPeer::videoSizeChanged, this, [this](int w, int h) {
-            m_videoWidth = w;
-            m_videoHeight = h;
-            emit statsChanged();
-        });
-        connect(m_viewer, &RcPeer::error, this, [this](const QString &) { stopViewer(true, QStringLiteral("rc.err_failed")); });
-        connect(m_viewer, &RcPeer::dataChannelOpenChanged, this, [this](bool open) {
-            if (m_inputAvailable != open) { m_inputAvailable = open; emit inputChanged(); }
-        });
-        // 被控端回报：现在是哪一档画质、第几块屏、一共几块
-        connect(m_viewer, &RcPeer::dataMessage, this, [this](const QString &message) {
-            if (message.size() > 256) return;
-            const QJsonObject o = QJsonDocument::fromJson(message.toUtf8()).object();
-            if (o.value("t").toString() != QLatin1String("view")) return;
-            m_quality = qBound(0, o.value("q").toInt(1), 2);
-            m_screenCount = qBound(1, o.value("screens").toInt(1), 16);
-            m_screenIndex = qBound(0, o.value("screen").toInt(0), m_screenCount - 1);
-            RCLOG << "对方回报：画质档 " << m_quality << "，屏幕 " << (m_screenIndex + 1) << "/" << m_screenCount;
-            emit viewChanged();
-        });
-        // 发文件
-        m_fileSender = new RcFileSender(m_viewer, this);
-        connect(m_viewer, &RcPeer::fileText, m_fileSender, &RcFileSender::handleText);
-        connect(m_fileSender, &RcFileSender::changed, this, &RcBackend::fileChanged);
-        connect(m_fileSender, &RcFileSender::finished, this,
-                [this](const QString &name, const QString &savedName, const QString &errorKey) {
-            setFileNotice(errorKey.isEmpty() ? QStringLiteral("rc.file_done") : errorKey, errorKey.isEmpty() ? savedName : name);
-        });
-        if (!m_viewer->start(o)) return;   // start 失败会发 error → 上面已收场
-        RCLOG << "控制端已就绪 session=" << sid.left(8);
+        if (m_viewerSession != sid) return;
+        m_viewerStun = stun;
+        m_viewerReady = true;
+        RCLOG << "控制端已就绪 session=" << sid.left(8) << "，等对方的 offer";
         // connect 的回包还在路上时，对方的 offer / ice 可能已经先到了
         const QList<QJsonObject> early = m_earlySignals;
         m_earlySignals.clear();
@@ -571,22 +600,155 @@ void RcBackend::startViewer(const QJsonArray &iceServers)
     });
 }
 
+// 控制端的连接跟着被控端的 offer 走：每来一个 offer（第一次，或重连后新的一轮）就按它的 gen 新建一条。
+void RcBackend::buildViewerPeer(int gen)
+{
+    destroyViewerPeer();
+    m_viewerGen = gen;
+    m_viewerUpGen = -1;
+    const QString sid = m_viewerSession;
+    RCLOG << "控制端建连接 #" << gen;
+    RcPeer::Options o;
+    o.stunServer = m_viewerStun;
+    o.turnUris = rcTurnUris(m_viewerIce);
+    m_viewer = new RcPeer(RcPeer::Viewer, this);
+    m_viewer->setVideoSink(m_sink);
+    connect(m_viewer, &RcPeer::localDescription, this, [this, sid, gen](const QString &type, const QString &sdp) {
+        QJsonObject e;
+        e["sdp"] = sdp;
+        e["gen"] = gen;
+        sendSignal(sid, type, e);
+    });
+    connect(m_viewer, &RcPeer::localIce, this, [this, sid, gen](int mline, const QString &cand) {
+        QJsonObject e;
+        e["mline"] = mline;
+        e["candidate"] = cand;
+        e["gen"] = gen;
+        sendSignal(sid, QStringLiteral("ice"), e);
+    });
+    connect(m_viewer, &RcPeer::iceStateChanged, this, [this, gen](const QString &state) {
+        if (gen != m_viewerGen) return;
+        if (state == QLatin1String("connected") || state == QLatin1String("completed")) {
+            viewerMediaUp(gen);
+        } else if (state == QLatin1String("failed")) {
+            if (m_sessionState == StateConnecting) stopViewer(true, QStringLiteral("rc.err_p2p_failed"));   // 第一次就没打通
+            else viewerMediaDown(QStringLiteral("连接失败"), true);
+        } else if (state == QLatin1String("disconnected")) {
+            viewerMediaDown(QStringLiteral("对方没动静了"), false);   // 可能自己恢复，先不催对方重建
+        }
+    });
+    connect(m_viewer, &RcPeer::fpsChanged, this, [this](int fps) {
+        if (m_fps != fps) { m_fps = fps; emit statsChanged(); }
+    });
+    connect(m_viewer, &RcPeer::videoSizeChanged, this, [this](int w, int h) {
+        m_videoWidth = w;
+        m_videoHeight = h;
+        emit statsChanged();
+    });
+    connect(m_viewer, &RcPeer::error, this, [this, gen](const QString &) {
+        if (gen != m_viewerGen) return;
+        if (m_sessionState == StateConnecting) stopViewer(true, QStringLiteral("rc.err_failed"));
+        else viewerMediaDown(QStringLiteral("接收 / 解码出错"), true);
+    });
+    connect(m_viewer, &RcPeer::dataChannelOpenChanged, this, [this](bool open) {
+        if (m_inputAvailable != open) { m_inputAvailable = open; emit inputChanged(); }
+    });
+    // 被控端回报：现在是哪一档画质、第几块屏、一共几块
+    connect(m_viewer, &RcPeer::dataMessage, this, [this](const QString &message) {
+        if (message.size() > 256) return;
+        const QJsonObject o = QJsonDocument::fromJson(message.toUtf8()).object();
+        if (o.value("t").toString() != QLatin1String("view")) return;
+        m_quality = qBound(0, o.value("q").toInt(1), 2);
+        m_screenCount = qBound(1, o.value("screens").toInt(1), 16);
+        m_screenIndex = qBound(0, o.value("screen").toInt(0), m_screenCount - 1);
+        RCLOG << "对方回报：画质档 " << m_quality << "，屏幕 " << (m_screenIndex + 1) << "/" << m_screenCount;
+        emit viewChanged();
+    });
+    // 发文件（跟着这条连接走；重连后是新的一个）
+    m_fileSender = new RcFileSender(m_viewer, this);
+    connect(m_viewer, &RcPeer::fileText, m_fileSender, &RcFileSender::handleText);
+    connect(m_fileSender, &RcFileSender::changed, this, &RcBackend::fileChanged);
+    connect(m_fileSender, &RcFileSender::finished, this,
+            [this](const QString &name, const QString &savedName, const QString &errorKey) {
+        setFileNotice(errorKey.isEmpty() ? QStringLiteral("rc.file_done") : errorKey, errorKey.isEmpty() ? savedName : name);
+    });
+    m_viewer->start(o);   // 失败会发 error → 上面已处理
+}
+
+// 只拆连接，会话还在（重连时用）。画面停在最后一帧，不清掉。
+void RcBackend::destroyViewerPeer()
+{
+    if (m_fileSender) {
+        if (m_fileSender->active()) setFileNotice(QStringLiteral("rc.file_err_channel"), m_fileSender->currentName());   // 正在发的那个断了
+        m_fileSender->disconnect(this);
+        m_fileSender->deleteLater();
+        m_fileSender = nullptr;
+        emit fileChanged();
+    }
+    if (m_viewer) {
+        m_viewer->disconnect(this);
+        m_viewer->stop();
+        m_viewer->deleteLater();   // 可能正处在它自己发出的信号里，不能直接 delete
+        m_viewer = nullptr;
+    }
+    if (m_inputAvailable) {
+        m_inputAvailable = false;
+        emit inputChanged();
+    }
+}
+
+// 画面这条路通了：第一次 = 连上了；之后 = 重连成功
+void RcBackend::viewerMediaUp(int gen)
+{
+    if (gen == m_viewerUpGen) return;   // connected、completed 会各报一次
+    m_viewerUpGen = gen;
+    m_relayed = logSelectedLink(m_viewer);
+    m_viewerDownSinceMs = 0;
+    m_viewerRecoverTimer.stop();
+    if (m_sessionState == StateConnecting) {
+        m_connectTimeout.stop();
+        RCLOG << "已连上 " << m_peerId;
+        setSessionState(StateConnected);
+        emit connected(m_peerId, m_peerName);
+    }
+    if (m_reconnecting) {
+        m_reconnecting = false;
+        RCLOG << "控制端：重连成功";
+        emit sessionChanged();
+    }
+    emit statsChanged();
+}
+
+// 已经连上之后画面这条路断了。会话先留着（不用再输密码）：催被控端重建连接，每 8 秒催一次，
+// 40 秒还没恢复才结束。askNow = false 用在「对方没动静」这种可能自己恢复的情况，先等一轮。
+void RcBackend::viewerMediaDown(const QString &why, bool askNow)
+{
+    if (m_sessionState != StateConnected || m_viewerSession.isEmpty()) return;
+    m_viewerUpGen = -1;
+    if (!m_reconnecting) {
+        m_reconnecting = true;
+        m_viewerDownSinceMs = QDateTime::currentMSecsSinceEpoch();
+        RCLOG << "控制端：连接中断（" << why << "），会话保留，尝试重连";
+        emit sessionChanged();
+    }
+    if (!m_viewerRecoverTimer.isActive()) m_viewerRecoverTimer.start();
+    if (askNow) sendSignal(m_viewerSession, QStringLiteral("restart"));
+}
 void RcBackend::stopViewer(bool notifyPeer, const QString &errorKey)
 {
     const bool had = m_sessionState != StateIdle || m_viewer || !m_viewerSession.isEmpty();
     if (notifyPeer && !m_viewerSession.isEmpty()) sendSignal(m_viewerSession, QStringLiteral("bye"));
-    if (m_viewer) {
-        m_viewer->disconnect(this);
-        m_viewer->stop();
-        m_viewer->deleteLater();
-        m_viewer = nullptr;
+    destroyViewerPeer();
+    m_viewerRecoverTimer.stop();
+    m_viewerReady = false;
+    m_viewerGen = 0;
+    m_viewerUpGen = -1;
+    m_viewerDownSinceMs = 0;
+    if (m_reconnecting) {
+        m_reconnecting = false;
+        emit sessionChanged();
     }
     if (had) RCLOG << "控制结束 session=" << m_viewerSession.left(8) << (errorKey.isEmpty() ? QString() : QStringLiteral(" 原因=") + errorKey);
-    if (m_fileSender) {
-        m_fileSender->disconnect(this);
-        m_fileSender->deleteLater();
-        m_fileSender = nullptr;
-    }
     m_fileNoticeTimer.stop();
     m_fileNoticeKey.clear();
     m_fileNoticeArg.clear();
@@ -602,8 +764,7 @@ void RcBackend::stopViewer(bool notifyPeer, const QString &errorKey)
     m_connectTimeout.stop();
     m_moveTimer.stop();
     m_movePending = false;
-    if (m_inputAvailable || !m_inputEnabled) {
-        m_inputAvailable = false;
+    if (!m_inputEnabled) {
         m_inputEnabled = true;   // 下次连接默认开着
         emit inputChanged();
     }
@@ -860,6 +1021,16 @@ void RcBackend::onMessage(const QString &destination, const QJsonObject &msg)
             else if (reason == QLatin1String("replaced")) key.clear();
             stopViewer(false, key);
         }
+    } else if (type == QLatin1String("restart")) {
+        // 控制端发现画面断了，催本机（被控端）重建连接。刚建过的不理（对方每 8 秒催一次）
+        if (!sid.isEmpty() && sid == m_hostSession) {
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            if (now - m_hostLastBuildMs > 5000) {
+                if (!m_hostDownSinceMs) m_hostDownSinceMs = now;
+                if (!m_hostRecoverTimer.isActive()) m_hostRecoverTimer.start();
+                buildHostPeer(QStringLiteral("对方要求重连"));
+            }
+        }
     } else if (type == QLatin1String("password_changed")) {
         registerSelf(false);   // 新密码不在推送里，自己带 token 去取
     }
@@ -869,22 +1040,37 @@ void RcBackend::routeToPeer(const QJsonObject &msg)
 {
     const QString sid = msg.value("sessionId").toString();
     const QString type = msg.value("type").toString();
-    RcPeer *peer = nullptr;
-    if (!sid.isEmpty() && sid == m_hostSession) peer = m_host;
-    else if (!sid.isEmpty() && sid == m_viewerSession) peer = m_viewer;
+    const int gen = msg.value("gen").toInt(1);
 
-    if (!peer) {
-        // 控制端：会话号还没拿到 / 连接对象还没建好，先攒着
-        if (m_sessionState == StateConnecting && sid != m_hostSession && m_earlySignals.size() < 200) m_earlySignals.append(msg);
+    // 本机是被控端：对方的 answer / ice，只认当前这一轮的
+    if (!sid.isEmpty() && sid == m_hostSession) {
+        if (!m_host || gen != m_hostGen) {
+            if (type != QLatin1String("ice")) RCLOG << "丢弃过期的 " << type << "（#" << gen << "，当前 #" << m_hostGen << "）";
+            return;
+        }
+        if (type == QLatin1String("ice")) m_host->addRemoteIce(msg.value("mline").toInt(-1), msg.value("candidate").toString());
+        else if (type == QLatin1String("answer")) m_host->setRemoteDescription(type, msg.value("sdp").toString());
         return;
     }
-    if (type == QLatin1String("ice")) {
-        peer->addRemoteIce(msg.value("mline").toInt(-1), msg.value("candidate").toString());
-    } else {
-        peer->setRemoteDescription(type, msg.value("sdp").toString());
-    }
-}
 
+    // 本机是控制端
+    if (!sid.isEmpty() && sid == m_viewerSession) {
+        if (!m_viewerReady) {   // 打洞节点还在探测，先攒着
+            if (m_earlySignals.size() < 200) m_earlySignals.append(msg);
+            return;
+        }
+        if (type == QLatin1String("offer")) {
+            buildViewerPeer(gen);   // 第一次，或对方重建后的新一轮
+            if (m_viewer) m_viewer->setRemoteDescription(type, msg.value("sdp").toString());
+        } else if (type == QLatin1String("ice")) {
+            if (m_viewer && gen == m_viewerGen) m_viewer->addRemoteIce(msg.value("mline").toInt(-1), msg.value("candidate").toString());
+        }
+        return;
+    }
+
+    // 控制端：connect 的回包还没到（会话号还不知道），对方的 offer / ice 先到了 → 攒着
+    if (m_sessionState == StateConnecting && m_viewerSession.isEmpty() && m_earlySignals.size() < 200) m_earlySignals.append(msg);
+}
 void RcBackend::sendSignal(const QString &sessionId, const QString &type, QJsonObject extra)
 {
     extra["sessionId"] = sessionId;
@@ -932,7 +1118,7 @@ void RcBackend::post(const QString &path, QJsonObject body, Reply done)
 
 void RcBackend::pickStun(const QJsonArray &iceServers, std::function<void(QString)> done)
 {
-    const QStringList servers = stunServersOf(iceServers);
+    const QStringList servers = rcStunServers(iceServers);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (!m_stunCache.isEmpty() && now - m_stunCacheAtMs < 10 * 60 * 1000 && servers.contains(m_stunCache)) {
         done(m_stunCache);

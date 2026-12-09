@@ -7,6 +7,7 @@
 //   - 画质切换：第 4 秒把被控端改成 1280×720 / 20 帧，控制端收到的画面尺寸要跟着变，连接不断
 //   - 换屏幕：第 7 秒让被控端重启采集源（换到同一块屏——这台机器只有一块），之后画面要继续来
 //   - 传文件：3MB 随机内容从 Viewer 发到 Host，落盘后比对 SHA-256；文件名清洗
+//   - 断线重连：第 10 秒把两边的连接都拆掉重建，画面、键鼠通道要重新通；中转地址的格式 webrtcbin 要认
 // 验不了的：后端信令、跨网打洞、两台真电脑、真的换到第二块屏。
 // 默认**不会真的注入键鼠**（那样会动到跑测试的这台电脑）。加参数 --inject-probe 才做唯一一次真注入：
 // 把鼠标「移到它现在所在的位置」，再读回来看落点对不对（鼠标最多动 1 个像素，不点击、不按键）。
@@ -14,6 +15,7 @@
 //
 // 构建：ninja rc_loopback_test      运行：见 CMakeLists.txt 里这个目标旁边的说明
 #include "rcfile.h"
+#include "rcice.h"
 #include "rcinput.h"
 #include "rcpeer.h"
 #include "rcscreens.h"
@@ -21,6 +23,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QGuiApplication>
+#include <QJsonDocument>
 #include <QRandomGenerator>
 #include <QTextStream>
 #include <QTimer>
@@ -79,6 +82,24 @@ int main(int argc, char **argv)
     expect(rcFitSize(QSize(1366, 768), QSize(1920, 1080)) == QSize(1366, 768), "fit: never upscale");
     expect(rcFitSize(QSize(2560, 1080), QSize(1920, 1080)) == QSize(1920, 810), "fit ultrawide keeps aspect");
     expect(rcFitSize(QSize(1080, 1920), QSize(1920, 1080)) == QSize(606, 1080), "fit portrait, even numbers");
+    // 后端下发的 iceServers → 打洞地址 / 中转地址（临时账号的用户名里有冒号，密码是 base64）
+    const QJsonArray ice = QJsonDocument::fromJson(QByteArrayLiteral(
+        "[{\"urls\":[\"stun:1.2.3.4:3478\"]},"
+        "{\"urls\":[\"turn:1.2.3.4:3478?transport=udp\",\"turn:1.2.3.4:3478?transport=tcp\"],\"username\":\"1765300000:abc\",\"credential\":\"a+b/c=\"},"
+        "{\"urls\":[\"stun:stun.qq.com:3478\"]}]")).array();
+    expect(rcStunServers(ice) == QStringList({"1.2.3.4:3478", "stun.qq.com:3478"}), "ice: stun list");
+    const QStringList turnUris = rcTurnUris(ice);
+    expect(turnUris == QStringList({"turn://1765300000%3Aabc:a%2Bb%2Fc%3D@1.2.3.4:3478?transport=udp",
+                                    "turn://1765300000%3Aabc:a%2Bb%2Fc%3D@1.2.3.4:3478?transport=tcp"}), "ice: turn uris percent-encoded");
+    expect(rcTurnHosts(ice) == QStringList({"1.2.3.4:3478?transport=udp", "1.2.3.4:3478?transport=tcp"}), "ice: turn hosts for log carry no credentials");
+    expect(rcTurnUris(QJsonDocument::fromJson("[{\"urls\":[\"turn:1.2.3.4:3478\"]}]").array()).isEmpty(), "ice: turn without credentials skipped");
+    {   // webrtcbin 认不认这种写法的中转地址
+        GstElement *wb = gst_element_factory_make("webrtcbin", nullptr);
+        gboolean accepted = FALSE;
+        if (wb && !turnUris.isEmpty()) g_signal_emit_by_name(wb, "add-turn-server", turnUris.first().toUtf8().constData(), &accepted);
+        if (wb) gst_object_unref(wb);
+        expect(accepted, "ice: webrtcbin accepts the turn uri");
+    }
     out << "pure checks: " << (mathFails ? "FAIL" : "ok") << Qt::endl;
 
     const QList<RcScreen> screens = rcScreens();
@@ -142,17 +163,21 @@ int main(int argc, char **argv)
         fileSaved = saved;
         fileError = err;
     });
-    QObject::connect(&viewer, &RcPeer::fileChannelOpenChanged, &app, [&](bool open) { if (open) sender.enqueue({srcPath}); });
+    bool fileQueued = false;   // 只发一次（重连后通道会再打开一次）
+    QObject::connect(&viewer, &RcPeer::fileChannelOpenChanged, &app, [&](bool open) {
+        if (open && !fileQueued) { fileQueued = true; sender.enqueue({srcPath}); }
+    });
 
-    int frames = 0, framesAfterRestart = 0, lastFps = 0, offers = 0, answers = 0, hostIce = 0, viewerIce = 0;
-    bool restarted = false;
-    QSize frameSize, sizeBeforeSwitch, sizeAfterSwitch;
+    int frames = 0, framesAfterRestart = 0, framesAfterReconnect = 0, lastFps = 0, offers = 0, answers = 0, hostIce = 0, viewerIce = 0;
+    bool restarted = false, reconnected = false;
+    QSize frameSize, sizeBeforeSwitch, sizeAfterSwitch, sizeAfterMonitor;
     QString hostState, viewerState;
     QStringList errors;
 
     QObject::connect(&sink, &QVideoSink::videoFrameChanged, &app, [&](const QVideoFrame &f) {
         ++frames;
-        if (restarted) ++framesAfterRestart;
+        if (reconnected) ++framesAfterReconnect;
+        else if (restarted) ++framesAfterRestart;
         frameSize = f.size();
     });
     QObject::connect(&host, &RcPeer::localDescription, &viewer, [&](const QString &type, const QString &sdp) {
@@ -201,17 +226,34 @@ int main(int argc, char **argv)
         restarted = true;
     });
 
-    QTimer::singleShot(11000, &app, [&]() {
+    // 第 10 秒模拟断线重连：两边的连接都拆掉重建（重新 offer / answer / 打洞），画面要重新出来
+    QTimer::singleShot(10000, &app, [&]() {
+        sizeAfterMonitor = frameSize;
+        viewer.stop();
+        host.stop();
+        hostState.clear();
+        viewerState.clear();
+        reconnected = true;
+        viewer.start(vo);
+        host.start(ho);
+    });
+
+    QTimer::singleShot(14500, &app, [&]() {
         out << "offers=" << offers << " answers=" << answers << " ice(host/viewer)=" << hostIce << "/" << viewerIce << Qt::endl;
         out << "ice state: host=" << hostState << " viewer=" << viewerState << Qt::endl;
         out << "decoder=" << viewer.decoderName() << " frames=" << frames << " lastFps=" << lastFps << Qt::endl;
         const bool qualityOk = reconfigureOk && sizeBeforeSwitch == firstSize && sizeAfterSwitch == QSize(1280, 720);
         out << "quality switch: before=" << sizeBeforeSwitch.width() << "x" << sizeBeforeSwitch.height()
             << " after=" << sizeAfterSwitch.width() << "x" << sizeAfterSwitch.height() << (qualityOk ? " ok" : " FAIL") << Qt::endl;
-        const bool monitorOk = switchOk && framesAfterRestart >= 30 && frameSize == QSize(1280, 720);
-        out << "capture restart: frames after=" << framesAfterRestart << " size=" << frameSize.width() << "x" << frameSize.height()
+        const bool monitorOk = switchOk && framesAfterRestart >= 30 && sizeAfterMonitor == QSize(1280, 720);
+        out << "capture restart: frames after=" << framesAfterRestart << " size=" << sizeAfterMonitor.width() << "x" << sizeAfterMonitor.height()
             << (monitorOk ? " ok" : " FAIL") << Qt::endl;
-        const bool inputOk = host.dataChannelOpen() && viewer.dataChannelOpen() && inputReceived == inputSent;
+        const bool reconnectOk = offers == 2 && answers == 2 && framesAfterReconnect >= 30 && frameSize == firstSize
+                                 && (viewerState == QLatin1String("completed") || viewerState == QLatin1String("connected"));
+        out << "reconnect: offers=" << offers << " answers=" << answers << " frames after=" << framesAfterReconnect
+            << " size=" << frameSize.width() << "x" << frameSize.height() << " ice=" << viewerState << (reconnectOk ? " ok" : " FAIL") << Qt::endl;
+        // 重连后键鼠通道重新打开，那 6 条事件会再发一遍：收到的应该正好是两遍
+        const bool inputOk = host.dataChannelOpen() && viewer.dataChannelOpen() && inputReceived == inputSent + inputSent;
         out << "input channel: sent=" << inputSent.size() << " received=" << inputReceived.size() << (inputOk ? " ok" : " FAIL") << Qt::endl;
         const QString savedPath = QDir(recvDir).filePath(fileSaved);
         const QByteArray h1 = sha256Of(srcPath), h2 = fileSaved.isEmpty() ? QByteArray() : sha256Of(savedPath);
@@ -233,7 +275,7 @@ int main(int argc, char **argv)
         QFile::remove(srcPath);
         QDir(recvDir).removeRecursively();
         const bool ok = hostOk && viewerOk && errors.isEmpty() && frames >= 60 && mathFails == 0
-                        && qualityOk && monitorOk && inputOk && fileOk && linkOk;
+                        && qualityOk && monitorOk && inputOk && fileOk && linkOk && reconnectOk;
         out << (ok ? "RESULT PASS" : "RESULT FAIL") << Qt::endl;
         app.exit(ok ? 0 : 1);
     });

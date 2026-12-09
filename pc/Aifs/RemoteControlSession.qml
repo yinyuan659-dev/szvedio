@@ -124,9 +124,23 @@ Rectangle {
             }
         }
 
+        // 画面断了、正在自动重连：画面停在最后一帧，盖一层说明
+        Rectangle {
+            visible: RemoteControlStore.reconnecting
+            anchors.fill: parent
+            color: "#99000000"
+            Text {
+                anchors.centerIn: parent
+                text: I18n.t("rc.reconnecting")
+                font.family: "PingFang HK"
+                font.pixelSize: 16
+                color: "#FFFFFF"
+            }
+        }
+
         // 现在操作不了对方时，明说原因
         Rectangle {
-            visible: RemoteControlStore.videoWidth > 0 && !inputArea.active
+            visible: RemoteControlStore.videoWidth > 0 && !inputArea.active && !RemoteControlStore.reconnecting
             anchors.top: parent.top
             anchors.topMargin: 10
             anchors.horizontalCenter: parent.horizontalCenter

@@ -35,6 +35,7 @@ QtObject {
     readonly property int stateConnecting: 1
     readonly property int stateConnected: 2
     readonly property int sessionState: RcBackend.sessionState
+    readonly property bool reconnecting: RcBackend.reconnecting    // 已连上后画面断了，正在自动重连（不用再输密码）
     readonly property string peerId: RcBackend.peerId
     readonly property string peerName: RcBackend.peerName
     readonly property string connectError: RcBackend.connectError   // I18n 词条 key；空 = 没有错误

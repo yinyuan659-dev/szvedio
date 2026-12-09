@@ -42,6 +42,8 @@ class RcBackend : public QObject
     Q_PROPERTY(int incomingSeconds READ incomingSeconds NOTIFY incomingSecondsChanged)
     // 主控（本机去控制别人）：0 空闲 / 1 连接中 / 2 已连上
     Q_PROPERTY(int sessionState READ sessionState NOTIFY sessionChanged)
+    // 已连上之后画面断了、正在自动重连（会话还在，不用再输密码）
+    Q_PROPERTY(bool reconnecting READ reconnecting NOTIFY sessionChanged)
     Q_PROPERTY(QString peerId READ peerId NOTIFY sessionChanged)
     Q_PROPERTY(QString peerName READ peerName NOTIFY sessionChanged)
     Q_PROPERTY(QString connectError READ connectError NOTIFY connectErrorChanged)   // I18n 词条 key
@@ -76,6 +78,7 @@ public:
     QString incomingPeerName() const { return m_incomingPeerName; }
     int incomingSeconds() const { return m_incomingSeconds; }
     int sessionState() const { return m_sessionState; }
+    bool reconnecting() const { return m_reconnecting; }
     QString peerId() const { return m_peerId; }
     QString peerName() const { return m_peerName; }
     QString connectError() const { return m_connectError; }
@@ -157,6 +160,14 @@ private:
     void stopHost(bool notifyPeer);
     void startViewer(const QJsonArray &iceServers);
     void stopViewer(bool notifyPeer, const QString &errorKey = QString());
+    // 断线重连（P5）：会话不变，只重建两台电脑之间的连接
+    void buildHostPeer(const QString &why);
+    void destroyHostPeer();
+    void hostMediaDown(const QString &why, bool rebuildNow);
+    void buildViewerPeer(int gen);
+    void destroyViewerPeer();
+    void viewerMediaUp(int gen);
+    void viewerMediaDown(const QString &why, bool askNow);
     void setSessionState(int state);
     void setConnectError(const QString &key);
     void setOnline(bool online);
@@ -180,6 +191,13 @@ private:
     QString m_incomingPeerName;
     int m_incomingSeconds = 0;
     QTimer m_incomingClock;
+    QJsonArray m_hostIce;            // 这次会话的打洞 / 中转节点（重连时还用它）
+    int m_hostGen = 0;               // 第几次建连接；带在 offer / ice 里
+    bool m_hostLinkLogged = false;
+    bool m_hostEverUp = false;       // 这次被控有没有连通过
+    qint64 m_hostDownSinceMs = 0;    // 画面这条路从什么时候断的；0 = 没断
+    qint64 m_hostLastBuildMs = 0;
+    QTimer m_hostRecoverTimer;
 
     // 主控
     RcPeer *m_viewer = nullptr;
@@ -190,6 +208,14 @@ private:
     QString m_peerName;
     QString m_connectError;
     QList<QJsonObject> m_earlySignals;   // connect 的回包还没到，对方的 offer / ice 先到了
+    QJsonArray m_viewerIce;
+    QString m_viewerStun;
+    bool m_viewerReady = false;      // 打洞节点探测完了，可以按对方的 offer 建连接
+    int m_viewerGen = 0;             // 当前这条连接对应对方第几次的 offer
+    int m_viewerUpGen = -1;          // 已经报过「通了」的那一轮
+    bool m_reconnecting = false;
+    qint64 m_viewerDownSinceMs = 0;
+    QTimer m_viewerRecoverTimer;
     QTimer m_connectTimeout;
     QPointer<QVideoSink> m_sink;
     int m_fps = 0;
