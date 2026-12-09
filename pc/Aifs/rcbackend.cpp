@@ -153,6 +153,12 @@ RcBackend::RcBackend(QObject *parent)
         if (!m_viewerSession.isEmpty()) sendSignal(m_viewerSession, QStringLiteral("ping"));
         if (m_hostSession.isEmpty() && m_viewerSession.isEmpty()) m_pingTimer.stop();
     });
+    // 鼠标移动限速：16ms 内的多次移动只发最后一个位置
+    m_moveTimer.setInterval(16);
+    connect(&m_moveTimer, &QTimer::timeout, this, [this]() {
+        if (m_movePending) flushMouseMove();
+        else m_moveTimer.stop();
+    });
     m_connectTimeout.setSingleShot(true);
     m_connectTimeout.setInterval(25000);
     connect(&m_connectTimeout, &QTimer::timeout, this, [this]() {
@@ -330,6 +336,14 @@ void RcBackend::startHost(const QString &sid, const QJsonArray &iceServers)
                     if (state == QLatin1String("failed")) stopHost(true);
                 });
                 connect(m_host, &RcPeer::error, this, [this](const QString &) { stopHost(true); });
+                // 控制端发来的键鼠事件 → 注入本机。只在「允许」开着、这次被控还在进行时才动
+                connect(m_host, &RcPeer::dataMessage, this, [this](const QString &event) {
+                    if (m_allow && !m_hostSession.isEmpty()) m_injector.inject(event);
+                });
+                connect(m_host, &RcPeer::dataChannelOpenChanged, this, [this](bool open) {
+                    qInfo() << "[RC] 被控端键鼠通道:" << (open ? "已打开" : "已关闭");
+                    if (!open) m_injector.releaseAll();
+                });
                 if (m_host && m_host->start(o)) {
                     qInfo() << "[RC] 被控端采集已启动，编码器" << m_host->encoderName() << o.width << "x" << o.height
                             << "STUN" << (stun.isEmpty() ? QStringLiteral("无") : stun);
@@ -343,6 +357,7 @@ void RcBackend::stopHost(bool notifyPeer)
 {
     if (m_hostSession.isEmpty() && !m_host) return;
     if (notifyPeer && !m_hostSession.isEmpty()) sendSignal(m_hostSession, QStringLiteral("bye"));
+    m_injector.releaseAll();   // 对方按着没松的键 / 鼠标键，在本机松开
     if (m_host) {
         m_host->disconnect(this);
         m_host->stop();
@@ -448,6 +463,10 @@ void RcBackend::startViewer(const QJsonArray &iceServers)
             emit statsChanged();
         });
         connect(m_viewer, &RcPeer::error, this, [this](const QString &) { stopViewer(true, QStringLiteral("rc.err_failed")); });
+        connect(m_viewer, &RcPeer::dataChannelOpenChanged, this, [this](bool open) {
+            qInfo() << "[RC] 控制端键鼠通道:" << (open ? "已打开" : "已关闭");
+            if (m_inputAvailable != open) { m_inputAvailable = open; emit inputChanged(); }
+        });
         if (!m_viewer->start(o)) return;   // start 失败会发 error → 上面已收场
         qInfo() << "[RC] 控制端已就绪 session=" << sid.left(8) << "STUN" << (stun.isEmpty() ? QStringLiteral("无") : stun);
         // connect 的回包还在路上时，对方的 offer / ice 可能已经先到了
@@ -471,6 +490,13 @@ void RcBackend::stopViewer(bool notifyPeer, const QString &errorKey)
     }
     ++m_connectEpoch;
     m_connectTimeout.stop();
+    m_moveTimer.stop();
+    m_movePending = false;
+    if (m_inputAvailable || !m_inputEnabled) {
+        m_inputAvailable = false;
+        m_inputEnabled = true;   // 下次连接默认开着
+        emit inputChanged();
+    }
     m_viewerSession.clear();
     m_earlySignals.clear();
     if (m_fps || m_videoWidth || m_videoHeight) {
@@ -501,6 +527,40 @@ void RcBackend::setVideoSink(QObject *sink)
 {
     m_sink = qobject_cast<QVideoSink *>(sink);
     if (m_viewer) m_viewer->setVideoSink(m_sink);
+}
+
+// ==================== 键鼠（控制端） ====================
+
+void RcBackend::setInputEnabled(bool enabled)
+{
+    if (m_inputEnabled == enabled) return;
+    m_inputEnabled = enabled;
+    emit inputChanged();
+}
+
+void RcBackend::sendInput(const QString &event)
+{
+    if (!m_viewer) return;
+    if (m_movePending) flushMouseMove();   // 先把攒着的位置发掉：点击要落在最新的位置上
+    m_viewer->sendData(event);
+}
+
+void RcBackend::sendMouseMove(double nx, double ny)
+{
+    if (!m_viewer) return;
+    m_moveX = nx;
+    m_moveY = ny;
+    m_movePending = true;
+    if (!m_moveTimer.isActive()) {
+        flushMouseMove();
+        m_moveTimer.start();
+    }
+}
+
+void RcBackend::flushMouseMove()
+{
+    m_movePending = false;
+    if (m_viewer) m_viewer->sendData(RcInput::mouseMove(m_moveX, m_moveY));
 }
 
 void RcBackend::setSessionState(int state)

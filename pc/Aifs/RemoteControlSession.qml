@@ -1,14 +1,18 @@
 import QtQuick
 import QtQuick.Layouts
 import QtMultimedia
+import Aifs.Components 1.0
 
 // 远程控制：控制对方中的画面（工具条 + 对方桌面）。
-//   P2（现在）：对方的真实画面，只能看；工具条上除了「断开」都还没接，点了给说明。
-//   P3 接键鼠回传，P4 接画质 / 全屏 / 传文件 / 多屏。
-// 只读写 RemoteControlStore，不碰 MainPage。
+//   P3（现在）：对方的真实画面 + 鼠标键盘控制（RcInputArea 盖在画面上收事件）。
+//   画质 / 全屏 / 传文件 / Ctrl+Alt+Del 还没接（P4），点了给说明。
+// 状态只读写 RemoteControlStore，不碰 MainPage。
 Rectangle {
     id: session
     color: "#0C0D0F"
+
+    // 把键盘焦点交给画面（RemoteControlHost 在进入控制画面 / 焦点跑掉时调）
+    function focusInput() { inputArea.forceActiveFocus() }
 
     function showLaterHint() {
         laterHint.opacity = 1
@@ -79,7 +83,7 @@ Rectangle {
 
             Item { implicitWidth: 4; implicitHeight: 1 }
 
-            // 画质三档 / 键鼠控制 / 全屏 / 传文件 / Ctrl+Alt+Del：这一期（P2）还没接，点了给说明
+            // 画质三档 / 全屏 / 传文件 / Ctrl+Alt+Del：还没接（P4），点了给说明
             Text {
                 text: I18n.t("rc.quality")
                 font.family: "PingFang HK"
@@ -103,7 +107,10 @@ Rectangle {
             ToolButton {
                 label: RemoteControlStore.inputEnabled ? I18n.t("rc.input_on") : I18n.t("rc.input_off")
                 active: RemoteControlStore.inputEnabled
-                onClicked: session.showLaterHint()
+                onClicked: {
+                    RemoteControlStore.setInputEnabled(!RemoteControlStore.inputEnabled)
+                    session.focusInput()
+                }
             }
             ToolButton { label: I18n.t("rc.fullscreen"); onClicked: session.showLaterHint() }
             ToolButton { label: I18n.t("rc.send_file"); onClicked: session.showLaterHint() }
@@ -153,9 +160,17 @@ Rectangle {
             color: "#607D8B"
         }
 
-        // 现在只能看、不能操作，明说
+        // 鼠标 / 键盘 → 对方。盖在画面上，按画面实际占的矩形（去掉黑边）换算位置
+        RcInputArea {
+            id: inputArea
+            anchors.fill: remoteVideo
+            contentRect: remoteVideo.contentRect
+            active: RemoteControlStore.inputEnabled && RemoteControlStore.inputAvailable
+        }
+
+        // 现在操作不了对方时，明说原因
         Rectangle {
-            visible: !RemoteControlStore.inputEnabled
+            visible: RemoteControlStore.videoWidth > 0 && !inputArea.active
             anchors.top: parent.top
             anchors.topMargin: 10
             anchors.horizontalCenter: parent.horizontalCenter
@@ -166,7 +181,7 @@ Rectangle {
             Text {
                 id: viewOnlyText
                 anchors.centerIn: parent
-                text: I18n.t("rc.view_only")
+                text: RemoteControlStore.inputAvailable ? I18n.t("rc.view_only") : I18n.t("rc.input_wait")
                 font.family: "PingFang HK"
                 font.pixelSize: 12
                 color: "#FFFFFF"

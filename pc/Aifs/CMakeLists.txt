@@ -114,6 +114,10 @@ qt_add_executable(Phoenix
     rcpeer.h
     rcbackend.cpp        # 远程控制：后端接口 + 信令 + 管两条 RcPeer（QML 里的 RcBackend）
     rcbackend.h
+    rcinput.cpp          # 远程控制：键鼠事件格式 + 被控端 SendInput 注入
+    rcinput.h
+    rcinputarea.cpp      # 远程控制：控制端盖在画面上收键鼠的 QML 元素
+    rcinputarea.h
     shortcutstore.cpp
     shortcutstore.h
     qrcodegenerator.cpp
@@ -382,7 +386,7 @@ install(TARGETS Phoenix
 #     $env:PATH = "<GSTREAMER_ROOT>\bin;<Qt>\bin;$env:PATH"
 #     $env:GST_PLUGIN_PATH = "<GSTREAMER_ROOT>\lib\gstreamer-1.0"
 #     .\rc_loopback_test.exe            # 末尾打印 RESULT PASS / FAIL
-qt_add_executable(rc_loopback_test rc_loopback_test.cpp rcpeer.cpp rcpeer.h)
+qt_add_executable(rc_loopback_test rc_loopback_test.cpp rcpeer.cpp rcpeer.h rcinput.cpp rcinput.h)
 set_target_properties(rc_loopback_test PROPERTIES EXCLUDE_FROM_ALL TRUE WIN32_EXECUTABLE FALSE)
 target_include_directories(rc_loopback_test PRIVATE
     "${GSTREAMER_ROOT}/include/gstreamer-1.0"

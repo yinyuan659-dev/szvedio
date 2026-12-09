@@ -8,6 +8,8 @@
 #include <QTimer>
 #include <functional>
 
+#include "rcinput.h"
+
 class QNetworkAccessManager;
 class QVideoSink;
 class RcPeer;
@@ -42,6 +44,9 @@ class RcBackend : public QObject
     Q_PROPERTY(int fps READ fps NOTIFY statsChanged)
     Q_PROPERTY(int videoWidth READ videoWidth NOTIFY statsChanged)
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY statsChanged)
+    // 键鼠控制（P3）：inputAvailable = 和对方的数据通道已打开；inputEnabled = 工具条上的开关
+    Q_PROPERTY(bool inputAvailable READ inputAvailable NOTIFY inputChanged)
+    Q_PROPERTY(bool inputEnabled READ inputEnabled WRITE setInputEnabled NOTIFY inputChanged)
 
 public:
     static RcBackend *instance();
@@ -61,6 +66,14 @@ public:
     int fps() const { return m_fps; }
     int videoWidth() const { return m_videoWidth; }
     int videoHeight() const { return m_videoHeight; }
+    bool inputAvailable() const { return m_inputAvailable; }
+    bool inputEnabled() const { return m_inputEnabled; }
+    void setInputEnabled(bool enabled);
+
+    /** 控制端：发一条键鼠事件给对方（RcInputArea 调）。通道没开就丢掉，不排队 */
+    void sendInput(const QString &event);
+    /** 控制端：鼠标移动。最多约 60 次 / 秒，中间的位置直接丢，只发最新的 */
+    void sendMouseMove(double nx, double ny);
 
     /** 进主界面后调一次：订阅信令、向后端登记。allow = 本地记住的「允许」开关 */
     Q_INVOKABLE void start(bool allow);
@@ -86,6 +99,7 @@ signals:
     void sessionChanged();
     void connectErrorChanged();
     void statsChanged();
+    void inputChanged();
     /** 一次控制成功连上（给界面记「最近连接」用） */
     void connected(const QString &peerId, const QString &peerName);
 
@@ -145,6 +159,16 @@ private:
     int m_fps = 0;
     int m_videoWidth = 0;
     int m_videoHeight = 0;
+
+    // 键鼠
+    RcInput m_injector;              // 被控端：注入本机
+    bool m_inputAvailable = false;   // 控制端：数据通道已打开
+    bool m_inputEnabled = true;      // 控制端：工具条开关
+    bool m_movePending = false;
+    double m_moveX = 0;
+    double m_moveY = 0;
+    QTimer m_moveTimer;
+    void flushMouseMove();
 
     QTimer m_pingTimer;
     QString m_stunCache;

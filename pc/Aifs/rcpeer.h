@@ -58,6 +58,13 @@ public:
     /** Viewer：画面交给谁显示（可随时换，传 nullptr = 不显示） */
     void setVideoSink(QVideoSink *sink);
 
+    /**
+     * 数据通道（P3 键鼠回传用，可靠有序）：Host 建、Viewer 自动收到，两边都能发。
+     * 通道没打开时 sendData 返回 false，不排队。
+     */
+    bool sendData(const QString &text);
+    bool dataChannelOpen() const { return m_channelOpen; }
+
     /** Host：实际选中的编码器（start 成功后有值） */
     QString encoderName() const { return m_encoderName; }
     /** Viewer：实际选中的解码器（收到画面轨道后有值） */
@@ -75,6 +82,8 @@ signals:
     void videoSizeChanged(int width, int height);
     /** Viewer：最近一秒实际显示的帧数 */
     void fpsChanged(int fps);
+    void dataChannelOpenChanged(bool open);
+    void dataMessage(const QString &text);
     void error(const QString &message);
 
 private:
@@ -87,7 +96,13 @@ private:
     static void onRemoteOfferSet(GstPromise *promise, void *user);
     static void onAnswerCreated(GstPromise *promise, void *user);
     static int onNewSample(GstElement *sink, void *user);
+    static void onDataChannel(GstElement *webrtc, void *channel, void *user);
+    static void onChannelOpen(void *channel, void *user);
+    static void onChannelClose(void *channel, void *user);
+    static void onChannelMessage(void *channel, char *text, void *user);
 
+    void attachChannel(void *channel);   // 接管一个引用
+    void setChannelOpen(bool open);
     void applyIceServers(const Options &options);
     void deliverFrame(const QVideoFrame &frame, int width, int height);
     void flushFrame();
@@ -102,6 +117,8 @@ private:
     QString m_decoderName;
     QList<QPair<int, QString>> m_pendingIce;   // 远端描述还没设时先攒着
     bool m_remoteSet = false;
+    void *m_channel = nullptr;                 // GstWebRTCDataChannel*，只在主线程读写
+    bool m_channelOpen = false;
 
     // Viewer 画面
     QPointer<QVideoSink> m_sink;

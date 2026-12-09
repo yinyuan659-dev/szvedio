@@ -42,8 +42,10 @@ QtObject {
     readonly property int videoWidth: RcBackend.videoWidth
     readonly property int videoHeight: RcBackend.videoHeight
 
-    // 这一期（P2）只能看对方画面：键鼠回传是 P3，画质 / 多屏是 P4。先留着给界面占位。
-    readonly property bool inputEnabled: false
+    // 键鼠控制：inputAvailable = 和对方的键鼠通道已打开；inputEnabled = 工具条上的开关（每次连接默认开）
+    readonly property bool inputAvailable: RcBackend.inputAvailable
+    readonly property bool inputEnabled: RcBackend.inputEnabled
+    // 画质 / 多屏是 P4，先留着给界面占位
     readonly property int quality: 1
     readonly property int screenIndex: 0
     readonly property int screenCount: 1
@@ -90,6 +92,7 @@ QtObject {
     function cancelConnect() { RcBackend.cancelConnect() }
     function disconnect() { RcBackend.disconnectSession() }
     function clearError() { RcBackend.clearConnectError() }
+    function setInputEnabled(on) { RcBackend.inputEnabled = on }
     // 对方画面显示到哪个 VideoOutput（RemoteControlSession 调）
     function setVideoSink(sink) { RcBackend.setVideoSink(sink) }
 

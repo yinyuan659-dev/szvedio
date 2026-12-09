@@ -203,9 +203,19 @@ bool RcPeer::start(const Options &o)
         }
     } else {
         g_signal_connect(m_webrtc, "pad-added", G_CALLBACK(onPadAdded), this);
+        g_signal_connect(m_webrtc, "on-data-channel", G_CALLBACK(onDataChannel), this);
         m_frameCount = 0;
         m_videoWidth = m_videoHeight = 0;
         m_fpsTimer.start();
+    }
+
+    if (m_role == Host) {
+        // 数据通道要在 webrtcbin 到 READY 之后、协商之前建，offer 里才带得上
+        gst_element_set_state(m_pipeline, GST_STATE_READY);
+        GObject *channel = nullptr;
+        g_signal_emit_by_name(m_webrtc, "create-data-channel", "rc-input", nullptr, &channel);
+        if (channel) attachChannel(channel);
+        else qWarning() << "[RC] 数据通道建不出来（缺 sctp 插件？），这次连接只能看不能控制";
     }
 
     if (gst_element_set_state(m_pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
@@ -222,7 +232,13 @@ void RcPeer::stop()
     m_fpsTimer.stop();
     if (!m_pipeline) return;
     if (m_webrtc) g_signal_handlers_disconnect_by_data(m_webrtc, this);
+    if (m_channel) g_signal_handlers_disconnect_by_data(m_channel, this);
     gst_element_set_state(m_pipeline, GST_STATE_NULL);   // 同步：返回时流线程都已退出
+    if (m_channel) {
+        g_object_unref(m_channel);
+        m_channel = nullptr;
+    }
+    m_channelOpen = false;
     if (m_webrtc) gst_object_unref(m_webrtc);
     gst_object_unref(m_pipeline);
     m_webrtc = nullptr;
@@ -284,6 +300,72 @@ void RcPeer::addRemoteIce(int mlineIndex, const QString &candidate)
         return;
     }
     g_signal_emit_by_name(m_webrtc, "add-ice-candidate", guint(mlineIndex), candidate.toUtf8().constData());
+}
+
+// ==================== 数据通道 ====================
+
+bool RcPeer::sendData(const QString &text)
+{
+    if (!m_channel || !m_channelOpen || m_stopping) return false;
+    g_signal_emit_by_name(m_channel, "send-string", text.toUtf8().constData());
+    return true;
+}
+
+void RcPeer::attachChannel(void *channel)
+{
+    if (m_channel) {
+        g_signal_handlers_disconnect_by_data(m_channel, this);
+        g_object_unref(m_channel);
+    }
+    m_channel = channel;
+    g_signal_connect(m_channel, "on-open", G_CALLBACK(onChannelOpen), this);
+    g_signal_connect(m_channel, "on-close", G_CALLBACK(onChannelClose), this);
+    g_signal_connect(m_channel, "on-message-string", G_CALLBACK(onChannelMessage), this);
+    // 接上回调之前它可能已经开了
+    GstWebRTCDataChannelState state = GST_WEBRTC_DATA_CHANNEL_STATE_CONNECTING;
+    g_object_get(m_channel, "ready-state", &state, nullptr);
+    setChannelOpen(state == GST_WEBRTC_DATA_CHANNEL_STATE_OPEN);
+}
+
+void RcPeer::setChannelOpen(bool open)
+{
+    if (m_channelOpen == open) return;
+    m_channelOpen = open;
+    emit dataChannelOpenChanged(open);
+}
+
+// Viewer：对方建的通道到了
+void RcPeer::onDataChannel(GstElement *, void *channel, void *user)
+{
+    auto *self = static_cast<RcPeer *>(user);
+    if (self->m_stopping || !channel) return;
+    g_object_ref(channel);
+    postToMain(self, [self, channel]() {
+        if (self->m_stopping || !self->m_pipeline) { g_object_unref(channel); return; }
+        self->attachChannel(channel);
+    });
+}
+
+void RcPeer::onChannelOpen(void *, void *user)
+{
+    auto *self = static_cast<RcPeer *>(user);
+    if (self->m_stopping) return;
+    postToMain(self, [self]() { if (!self->m_stopping) self->setChannelOpen(true); });
+}
+
+void RcPeer::onChannelClose(void *, void *user)
+{
+    auto *self = static_cast<RcPeer *>(user);
+    if (self->m_stopping) return;
+    postToMain(self, [self]() { if (!self->m_stopping) self->setChannelOpen(false); });
+}
+
+void RcPeer::onChannelMessage(void *, char *text, void *user)
+{
+    auto *self = static_cast<RcPeer *>(user);
+    if (self->m_stopping || !text) return;
+    const QString s = QString::fromUtf8(text);
+    postToMain(self, [self, s]() { if (!self->m_stopping) emit self->dataMessage(s); });
 }
 
 void RcPeer::setVideoSink(QVideoSink *sink)

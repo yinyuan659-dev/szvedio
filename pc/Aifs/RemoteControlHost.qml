@@ -29,7 +29,7 @@ FocusScope {
 
     function syncFocus() {
         if (pageOpen) {
-            if (inSession) page.forceActiveFocus()
+            if (inSession) session.focusInput()     // 控制画面：键盘直接给对方
             else home.focusFirstInput()
         } else if (parent && activeFocus) {
             parent.forceActiveFocus()               // 关页面：焦点还给主界面
@@ -47,8 +47,10 @@ FocusScope {
         return false                               // 弹框里
     }
     function reclaimFocus() {
-        if (pageOpen && focusStrayedToMainUi(Window.activeFocusItem))
-            page.forceActiveFocus()
+        if (pageOpen && focusStrayedToMainUi(Window.activeFocusItem)) {
+            if (inSession) session.focusInput()
+            else page.forceActiveFocus()
+        }
     }
 
     // 进主界面（= 已登录）：向后端登记本机、订阅信令。
@@ -71,7 +73,7 @@ FocusScope {
             anchors.fill: parent
             hoverEnabled: true
             acceptedButtons: Qt.AllButtons
-            onPressed: page.forceActiveFocus()
+            onPressed: host.inSession ? session.focusInput() : page.forceActiveFocus()
             onWheel: function(wheel) { wheel.accepted = true }
         }
 
@@ -81,6 +83,7 @@ FocusScope {
             visible: !host.inSession
         }
         RemoteControlSession {
+            id: session
             anchors.fill: parent
             visible: host.inSession
         }
