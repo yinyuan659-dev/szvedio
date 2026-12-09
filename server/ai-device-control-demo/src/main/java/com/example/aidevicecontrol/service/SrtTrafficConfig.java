@@ -34,6 +34,11 @@ public class SrtTrafficConfig {
     public static final String DAILY_CARD_GIFT_KEY = "srt.traffic.daily_card_gift_gb";
     /** PC 的 P 键弹框：true = 谁都能打开（默认）；false = PC 账号开通 PC原画质，且手机账号开通 SRT全码或第 5 级（原画质）会员才能打开 */
     public static final String P_PANEL_FREE_KEY = "srt.p_panel.free";
+    /**
+     * P 键弹框设成「要原画质」时，手机账号正在用日卡（日试用码、没到期）的要不要 PC 账号也开通 PC原画质（12-09）：
+     * true = 要（原来的逻辑）；false = 不要，日卡账号 PC 不拦（默认）。总后台「PC设置」里改。
+     */
+    public static final String P_PANEL_DAILY_CARD_NEED_PC_KEY = "srt.p_panel.daily_card_need_pc_original";
     public static final long MB_PER_GB = 1024;
 
     /** 档位顺序与 PC / 总后台档位表一致 */
@@ -58,6 +63,7 @@ public class SrtTrafficConfig {
     private volatile double cachedDailyCardGiftGb = DEFAULT_DAILY_CARD_GIFT_GB;
     private volatile int cachedMinPct;
     private volatile boolean cachedPPanelFree = true;
+    private volatile boolean cachedDailyCardNeedPc = false;
     private volatile long cachedAt;
 
     public static boolean isFullCodeProfile(String profile) {
@@ -113,6 +119,18 @@ public class SrtTrafficConfig {
     public void savePPanelFree(boolean free) {
         systemConfigService.set(P_PANEL_FREE_KEY, String.valueOf(free),
                 "PC P键弹框：true=谁都能打开；false=PC账号开通PC原画质，且手机账号开通SRT全码或第5级会员才能打开");
+        cachedRates = null;
+    }
+
+    /** 日卡账号要不要 PC 账号也开通 PC原画质才能用 P 键（只在 P 键弹框设成「要原画质」时有意义）；缺省 false = 不要 */
+    public boolean dailyCardNeedPcOriginal() {
+        refresh();
+        return cachedDailyCardNeedPc;
+    }
+
+    public void saveDailyCardNeedPcOriginal(boolean need) {
+        systemConfigService.set(P_PANEL_DAILY_CARD_NEED_PC_KEY, String.valueOf(need),
+                "P键弹框要原画质时，手机在用日卡的账号：true=PC账号也要开通PC原画质（原逻辑）；false=日卡不拦");
         cachedRates = null;
     }
 
@@ -172,6 +190,10 @@ public class SrtTrafficConfig {
         try {
             pFree = systemConfigService.getBoolean(P_PANEL_FREE_KEY, true);
         } catch (Exception ignored) { }
+        boolean dailyNeedPc = false;
+        try {
+            dailyNeedPc = systemConfigService.getBoolean(P_PANEL_DAILY_CARD_NEED_PC_KEY, false);
+        } catch (Exception ignored) { }
         double gift = DEFAULT_LEVEL5_GIFT_GB;
         try {
             String s = systemConfigService.get(LEVEL5_GIFT_KEY, null);
@@ -188,6 +210,7 @@ public class SrtTrafficConfig {
         cachedDailyCardGiftGb = dailyGift;
         cachedMinPct = minPct;
         cachedPPanelFree = pFree;
+        cachedDailyCardNeedPc = dailyNeedPc;
         cachedAt = now;
     }
 

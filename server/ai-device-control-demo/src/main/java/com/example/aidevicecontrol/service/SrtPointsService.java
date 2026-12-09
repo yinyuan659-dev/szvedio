@@ -81,7 +81,28 @@ public class SrtPointsService {
     // 自注入：tickSrtBilling 内部调用 @Transactional 的扣费方法，必须走代理才能让事务/行锁生效（避免自调用失效）。
     @Autowired @Lazy private SrtPointsService self;
 
+    // 激活码 id → 码类型。码的类型不会变，缓存下来，心跳里判断日卡不用每次查库
+    private final Map<Long, Integer> codeTypes = new java.util.concurrent.ConcurrentHashMap<>();
+
     // ==================== 查询 ====================
+
+    /** 账号正在用日卡：会员没到期，且当前激活码是日试用码（1~5 级都算；邀请领的体验日卡没有激活码，不算） */
+    public boolean isOnDailyCard(User user) {
+        if (user == null || !user.isActivationValid() || user.getActivationCodeId() == null) return false;
+        Integer type = codeTypes.computeIfAbsent(user.getActivationCodeId(), id -> activationCodeRepository.findById(id)
+                .map(c -> c.getCodeType() == null ? 0 : c.getCodeType()).orElse(0));
+        return type == ActivationCode.CODE_TYPE_DAILY_TRIAL;
+    }
+
+    /**
+     * PC 的 P 键弹框对这个手机账号放不放开（下发给 PC 的 srtPPanelFree）：
+     * 总后台「PC P键弹框」是「不限」→ 放开；是「要原画质」时，手机在用日卡、且总后台「PC设置 → 日卡也要 PC原画质」关着 → 也放开
+     * （12-09：日卡是给客户试原画质的，不再要求 PC 账号另外开通 PC原画质）；其余按原逻辑由 PC 判断 PC原画质 + 手机原画质。
+     */
+    public boolean pPanelFreeFor(User user) {
+        if (trafficConfig.pPanelFree()) return true;
+        return !trafficConfig.dailyCardNeedPcOriginal() && isOnDailyCard(user);
+    }
 
     /** SRT全码是否当前有效：已开通且未过期（expireAt=NULL 表示永久）。 */
     public boolean isSrtFullActive(User user) {
@@ -181,7 +202,7 @@ public class SrtPointsService {
         m.put("srtDailyFreeGb", trafficConfig.dailyFreeGb());
         m.put("srtTrafficRates", ratesFor(user));
         m.put("srtTrafficMinPct", trafficConfig.minPct());
-        m.put("srtPPanelFree", trafficConfig.pPanelFree());
+        m.put("srtPPanelFree", pPanelFreeFor(user));                       // 日卡账号按「PC设置」开关可单独放开
         m.put("srtHighDisabled", user != null && user.srtHighBlocked());   // PC：SRT码档整组不显示
         return m;
     }

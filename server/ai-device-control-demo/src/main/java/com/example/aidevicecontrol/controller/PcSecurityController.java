@@ -36,7 +36,9 @@ import java.util.Map;
  *   PUT    /api/admin/pc-account-devices/{userId}        {pcDeviceId, remark?, hidden?, banned?}
  *   DELETE /api/admin/pc-account-devices/{userId}?pcDeviceId=
  *   POST   /api/admin/pc-account-devices/{userId}/secondary {action: reset|disable}
- *   GET / PUT /api/admin/pc-settings  {maxDevices, secondaryName, secondaryDefault}
+ *   GET / PUT /api/admin/pc-settings  {maxDevices, secondaryName, secondaryDefault, dailyCardNeedPcOriginal}
+ *     dailyCardNeedPcOriginal（12-09）：P 键弹框「要原画质」时，手机在用日卡的账号要不要 PC 账号也开通 PC原画质；
+ *     pPanelFree 只读，给页面显示「PC P键弹框」总开关现在的状态
  */
 @RestController
 public class PcSecurityController {
@@ -46,6 +48,7 @@ public class PcSecurityController {
     @Autowired private JwtUtil jwtUtil;
     @Autowired private LoginGuardService loginGuardService;
     @Autowired private CaptchaService captchaService;
+    @Autowired private com.example.aidevicecontrol.service.SrtTrafficConfig srtTrafficConfig;
 
     // ==================== PC 端 ====================
 
@@ -208,18 +211,31 @@ public class PcSecurityController {
 
     @GetMapping("/api/admin/pc-settings")
     public ResponseEntity<?> getSettings() {
-        return ResponseEntity.ok(pcSecurityService.settings());
+        return ResponseEntity.ok(settingsWithPPanel());
     }
 
     @PutMapping("/api/admin/pc-settings")
     public ResponseEntity<?> saveSettings(@RequestBody Map<String, Object> body) {
         return run(() -> {
+            Object need = body.get("dailyCardNeedPcOriginal");
+            if (need != null && !(need instanceof Boolean)) {
+                throw new IllegalArgumentException("dailyCardNeedPcOriginal 必须是 true / false");
+            }
             Integer max = body.get("maxDevices") == null ? null : Integer.parseInt(String.valueOf(body.get("maxDevices")));
             pcSecurityService.saveSettings(max, str(body.get("secondaryName")), str(body.get("secondaryDefault")));
-            Map<String, Object> m = new LinkedHashMap<>(pcSecurityService.settings());
+            // 老页面不带这个键 = 不动
+            if (need != null) srtTrafficConfig.saveDailyCardNeedPcOriginal((Boolean) need);
+            Map<String, Object> m = settingsWithPPanel();
             m.put("message", "保存成功");
             return m;
         });
+    }
+
+    private Map<String, Object> settingsWithPPanel() {
+        Map<String, Object> m = new LinkedHashMap<>(pcSecurityService.settings());
+        m.put("dailyCardNeedPcOriginal", srtTrafficConfig.dailyCardNeedPcOriginal());
+        m.put("pPanelFree", srtTrafficConfig.pPanelFree());
+        return m;
     }
 
     // ==================== 工具 ====================
