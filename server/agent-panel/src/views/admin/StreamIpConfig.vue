@@ -165,6 +165,8 @@
       </el-table>
     </el-card>
 
+    <TodeskTurnCard />
+
     <el-dialog v-model="expireVisible" title="修改到期时间" width="460px">
       <div v-if="expireRow" style="margin-bottom: 10px;">账号：{{ expireRow.username }}　节点：{{ expireRow.nodeIp || ('#' + expireRow.streamIpId) }}</div>
       <NodeExpireInput v-if="expireRow" v-model="expireHours" :fetch-member="() => fetchMemberHours(expireRow.username)" />
@@ -237,6 +239,7 @@ import {
   getSrsMemberHours
 } from '@/api/admin'
 import NodeExpireInput from '@/components/NodeExpireInput.vue'
+import TodeskTurnCard from '@/components/TodeskTurnCard.vue'
 import { expireLabel, initHours } from '@/utils/nodeExpire'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { QuestionFilled } from '@element-plus/icons-vue'

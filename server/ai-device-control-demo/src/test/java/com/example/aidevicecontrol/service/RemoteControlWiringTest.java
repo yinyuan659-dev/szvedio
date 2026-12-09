@@ -51,8 +51,10 @@ class RemoteControlWiringTest {
             bf.registerSingleton("userRepository", mock(UserRepository.class));
             bf.registerSingleton("jwtUtil", mock(JwtUtil.class));
             bf.registerSingleton("tokenRevocationService", mock(TokenRevocationService.class));
-            ctx.register(RedisRcStateStore.class, TodeskNodeService.class, RemoteControlService.class,
-                    RemoteControlWsController.class, RemoteControlController.class);
+            bf.registerSingleton("systemConfigService", mock(SystemConfigService.class));
+            ctx.register(RedisRcStateStore.class, TodeskNodeService.class, TodeskTurnService.class, RemoteControlService.class,
+                    RemoteControlWsController.class, RemoteControlController.class,
+                    com.example.aidevicecontrol.controller.TodeskAdminController.class);
             ctx.refresh();
 
             assertSame(ctx.getBean(RemoteControlWsController.class), ctx.getBean(RcNotifier.class));
@@ -63,7 +65,7 @@ class RemoteControlWiringTest {
             ctx.getBean(RemoteControlService.class).signal("u", "PC_Y", Map.of("sessionId", "nope", "type", "ping"));
             verify(template).convertAndSend(eq("/topic/pc/PC_Y/rc"), anyString());
             // 一台 ToDesk 节点都没勾时也有公共 STUN 兜底
-            List<Map<String, Object>> ice = ctx.getBean(RemoteControlService.class).iceServers();
+            List<Map<String, Object>> ice = ctx.getBean(RemoteControlService.class).iceServers("0123456789abcdef");
             assertSame(false, ice.isEmpty());
         }
     }

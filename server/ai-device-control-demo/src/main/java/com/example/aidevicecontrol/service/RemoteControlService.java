@@ -51,8 +51,8 @@ public class RemoteControlService {
     static final Duration SESSION_TTL = Duration.ofSeconds(90);
     static final Duration ALIVE_TTL = Duration.ofSeconds(60);
 
-    /** 可以互相转发的信令 */
-    private static final Set<String> RELAY_TYPES = Set.of("offer", "answer", "ice");
+    /** 可以互相转发的信令。restart = 控制端发现画面断了，请被控端重新建连接（会话不变、不用再输密码） */
+    private static final Set<String> RELAY_TYPES = Set.of("offer", "answer", "ice", "restart");
     /** 一条信令的大小上限（SDP 一般几 KB） */
     static final int MAX_SIGNAL_CHARS = 64 * 1024;
     public static final int MAX_SIGNAL_BYTES = 4 * MAX_SIGNAL_CHARS;
@@ -80,16 +80,19 @@ public class RemoteControlService {
     private final RcStateStore store;
     private final RcNotifier notifier;
     private final TodeskNodeService todeskNodes;
+    private final TodeskTurnService todeskTurn;
     private final ObjectMapper om = new ObjectMapper();
     private final SecureRandom random = new SecureRandom();
 
     public RemoteControlService(RemoteControlDeviceRepository repo, PcAccountDeviceRepository accountDevices,
-                                RcStateStore store, RcNotifier notifier, TodeskNodeService todeskNodes) {
+                                RcStateStore store, RcNotifier notifier, TodeskNodeService todeskNodes,
+                                TodeskTurnService todeskTurn) {
         this.repo = repo;
         this.accountDevices = accountDevices;
         this.store = store;
         this.notifier = notifier;
         this.todeskNodes = todeskNodes;
+        this.todeskTurn = todeskTurn;
     }
 
     // ==================== 被控端 ====================
@@ -201,7 +204,7 @@ public class RemoteControlService {
         store.set(aliveKey(sid, ROLE_HOST), "1", ALIVE_TTL);
         store.set(aliveKey(sid, ROLE_CTRL), "1", ALIVE_TTL);
 
-        List<Map<String, Object>> ice = iceServers();
+        List<Map<String, Object>> ice = iceServers(sid);
         Map<String, Object> req = new LinkedHashMap<>();
         req.put("type", "request");
         req.put("sessionId", sid);
@@ -386,11 +389,17 @@ public class RemoteControlService {
         return u.substring(0, 2) + "***" + u.substring(u.length() - 1);
     }
 
-    /** 打洞 / 中转节点：公共 STUN 兜底 + 总后台勾了 ToDesk 的节点（节点上的 coturn，3478）。中转账号后面再加 */
-    List<Map<String, Object>> iceServers() {
+    /**
+     * 打洞 / 中转节点。总后台勾了 ToDesk 的节点（节点上的 coturn，3478）每台给两条：打洞用的 stun，
+     * 和打不通时兜底的 turn（带这次会话专用、有时效的账号）；最后是公共 STUN 兜底。
+     * 两台电脑优先直连，直连不通才会真的走 turn。账号不写日志。
+     */
+    List<Map<String, Object>> iceServers(String sessionId) {
         List<Map<String, Object>> out = new ArrayList<>();
+        String tag = sessionId == null ? "rc" : sessionId.substring(0, Math.min(12, sessionId.length()));
         for (String host : todeskNodes.hosts()) {
-            out.add(Map.of("urls", List.of("stun:" + host + ":3478")));
+            out.add(Map.of("urls", List.of("stun:" + host + ":" + TodeskTurnService.PORT)));
+            out.add(todeskTurn.turnServer(host, tag));
         }
         out.add(Map.of("urls", List.of("stun:stun.qq.com:3478")));
         out.add(Map.of("urls", List.of("stun:stun.l.google.com:19302")));

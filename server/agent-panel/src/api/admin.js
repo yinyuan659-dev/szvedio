@@ -298,6 +298,8 @@ export const deleteSrtDirectUser = (username) => request.delete(`/admin/srt-dire
 export const getSrtNodes = () => request.get('/admin/srt/nodes')
 export const saveSrtNode = (data) => request.post('/admin/srt/nodes', data)
 export const deleteSrtNode = (id) => request.delete(`/admin/srt/nodes/${id}`)
+// PC 远程控制（ToDesk）节点的中转设置：{secret, port, hosts, ttlHours}，只有管理员能取
+export const getTodeskTurn = () => request.get('/admin/todesk/turn', { silent: true })
 export const getSrtAssignments = () => request.get('/admin/srt/assignments')
 // expireHours：0 = 不到期，undefined = 节点没变就保持原到期
 export const setSrtAssignment = (username, nodeId, expireHours) => request.post('/admin/srt/assignments', { username, nodeId, expireHours })

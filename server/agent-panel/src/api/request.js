@@ -39,6 +39,8 @@ request.interceptors.response.use(
         userStore.logout()
         router.push('/login')
         ElMessage.error('登录已过期，请重新登录')
+      } else if (error.config && error.config.silent) {
+        // 调用方自己处理失败（比如可有可无的信息块），不弹提示
       } else if (status === 403) {
         ElMessage.error('没有权限访问')
       } else {

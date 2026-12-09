@@ -98,7 +98,11 @@ class RemoteControlServiceTest {
         when(accountDevices.findByUserIdAndPcDeviceId(anyLong(), anyString())).thenReturn(Optional.empty());
         nodes = mock(TodeskNodeService.class);
         when(nodes.hosts()).thenReturn(List.of());
-        svc = new RemoteControlService(repo, accountDevices, store, (pc, msg) -> sent.add(new Sent(pc, msg)), nodes);
+        TodeskTurnService turn = mock(TodeskTurnService.class);
+        when(turn.turnServer(anyString(), anyString())).thenAnswer(inv -> Map.of(
+                "urls", List.of("turn:" + inv.getArgument(0) + ":3478?transport=udp"),
+                "username", "9999999999:" + inv.getArgument(1), "credential", "cred"));
+        svc = new RemoteControlService(repo, accountDevices, store, (pc, msg) -> sent.add(new Sent(pc, msg)), nodes, turn);
 
         hostUser = pcUser(1, "laowang888");
         ctrlUser = pcUser(2, "kefu01");
@@ -195,8 +199,12 @@ class RemoteControlServiceTest {
         assertEquals(h.get("code"), r.get("peerCode"));
         assertEquals("老王的电脑", r.get("peerName"));
         List<?> ice = (List<?>) r.get("iceServers");
-        assertEquals(Map.of("urls", List.of("stun:1.2.3.4:3478")), ice.get(0), "勾了 ToDesk 的节点排在最前");
-        assertTrue(ice.size() >= 2, "后面还有公共 STUN 兜底");
+        assertEquals(Map.of("urls", List.of("stun:1.2.3.4:3478")), ice.get(0), "勾了 ToDesk 的节点排在最前：先是打洞");
+        Map<?, ?> turnEntry = (Map<?, ?>) ice.get(1);
+        assertEquals(List.of("turn:1.2.3.4:3478?transport=udp"), turnEntry.get("urls"), "再是同一台节点的中转");
+        assertEquals("9999999999:" + sid.substring(0, 12), turnEntry.get("username"), "中转账号带这次会话的标识");
+        assertEquals("cred", turnEntry.get("credential"));
+        assertTrue(ice.size() >= 4, "后面还有公共 STUN 兜底");
 
         List<Map<String, Object>> req = sentTo(HOST_PC, "request");
         assertEquals(1, req.size());
@@ -320,6 +328,11 @@ class RemoteControlServiceTest {
         svc.signal("KEFU01", CTRL_PC, ice);
         assertEquals(HOST_PC, sent.get(1).pc());
         assertEquals("ctrl", sent.get(1).msg().get("from"));
+
+        // 控制端请求重连：也转给被控端（会话不变，不用再输密码）
+        svc.signal("kefu01", CTRL_PC, sig(sid, "restart"));
+        assertEquals(HOST_PC, sent.get(2).pc());
+        assertEquals("restart", sent.get(2).msg().get("type"));
 
         sent.clear();
         svc.signal("zhangsan", OTHER_PC, sig(sid, "offer"));
