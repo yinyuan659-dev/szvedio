@@ -1140,6 +1140,9 @@ Rectangle {
             RowLayout {
                 Layout.fillHeight: true
                 spacing: 36
+                // 远程控制页开着时，主界面的菜单项变灰不可点（它们管的东西此时被盖住了）
+                enabled: !RemoteControlStore.open
+                opacity: RemoteControlStore.open ? 0.45 : 1
                 
                 // 窗口布局下拉菜单
                 Text {
@@ -2073,8 +2076,22 @@ Rectangle {
                 }
             }
         }
+
+        // 远程控制入口（独立文件；自己定位在最左边的留白里，不占上面菜单栏的宽度）
+        RemoteControlNavItem {}
     }
     
+    // ============ 远程控制（独立文件 RemoteControl*.qml，状态在 RemoteControlStore）============
+    //   这里只挂载：铺在顶部导航栏下方，z 高于全屏查看 / 列预览（1000~1002）、低于 Toast（10000）。
+    //   页面没开时它不拦任何事件；界面和逻辑一律写在 RemoteControl*.qml 里，不要加到本文件。
+    RemoteControlHost {
+        anchors.top: topMenuBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        z: 1500
+    }
+
     // ============ 主布局 ============
     SplitView {
         id: mainSplitView

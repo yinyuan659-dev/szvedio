@@ -220,6 +220,13 @@ set(PHOENIX_QML_FILES
     PcKickPanel.qml          # 登录超电脑上限时的电脑列表（二级密码移除一台后重登）
     CaptchaPrompt.qml        # 登录图形验证码（文字点选，登录页 / 主界面共用）
     PwEye.qml                # 密码框明 / 密文切换眼睛（二级密码默认明文）
+    # 远程控制：全部独立成文件，MainPage.qml 只挂 NavItem / Host 两个组件
+    RemoteControlStore.qml   # 状态仓库（单例；P1 假数据，P2 起接真信令）
+    RemoteControlNavItem.qml # 顶部导航栏入口
+    RemoteControlHost.qml    # 挂载点：页面显隐 / 挡主界面快捷键 / 被控提示条
+    RemoteControlHome.qml    # 主界面：本机识别码+临时密码 / 连接对方
+    RemoteControlSession.qml # 控制对方中：工具条 + 对方桌面
+    RemoteControlBanner.qml  # 本机被控时的红色提示条
 )
 if(HAVE_KERNEL_TEST)
     list(APPEND PHOENIX_QML_FILES KernelTestView.qml)
@@ -229,6 +236,8 @@ endif()
 set_source_files_properties(CameraCapsStore.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # ⭐ 第一百零三章 I18n 同为 QML 单例，一并标记
 set_source_files_properties(I18n.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+# 远程控制状态仓库同为 QML 单例
+set_source_files_properties(RemoteControlStore.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(Phoenix
     URI Aifs
