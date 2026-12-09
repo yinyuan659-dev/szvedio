@@ -39,6 +39,12 @@
             <el-tag v-if="(row.nodeLevel || 1) & 4" size="small" type="success">非会员</el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="ToDesk" width="80">
+          <template #default="{ row }">
+            <el-tag v-if="row.todesk" size="small" type="danger">ToDesk</el-tag>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
         <el-table-column label="推流 / 上限" width="100">
           <template #default="{ row }">
             {{ row.live.online ? row.live.publishers : '-' }} / {{ row.maxStreams > 0 ? row.maxStreams : '不限' }}
@@ -151,6 +157,10 @@
           </el-checkbox-group>
           <div class="tip">可多选。先按会员 / 非会员分开，两组互不借用：非会员（试用、日试用、会员已到期）只分到勾了「非会员」的节点，没有或全满就提示节点繁忙；会员只分到会员节点，再按级别：级别1 = 只能用 1920 以下档位的会员（等级 1、2），级别2 = 能用 1920 及以上档位的会员（含超高清 1920×1080：等级 3 及以上，或 SRT全码有效）。三组互不借用：级别2 没有节点 / 全满都不会用级别1 的节点，反过来也一样，请按需手动调节点。OTG 专版不用 SRT 节点（在「SRS节点管理」的「OTG 分组」里单独分），账号指定节点不看分组。会员节点不要勾「非会员」</div>
         </el-form-item>
+        <el-form-item label="ToDesk">
+          <el-checkbox v-model="form.todesk">远程控制节点</el-checkbox>
+          <div class="tip">只管 PC 远程控制（ToDesk），和上面的会员分组分开：勾不勾都不影响 SRT 节点怎么分配。勾上 = 这台节点给远程控制当打洞 / 中转节点（节点上要装 coturn）；和「SRS节点管理」里勾的合在一起用，同一台机器两边都勾只算一次。停用的节点不算</div>
+        </el-form-item>
         <el-form-item label="备注"><el-input v-model="form.remark" type="textarea" :rows="2" maxlength="255" /></el-form-item>
       </el-form>
       <template #footer>
@@ -237,8 +247,8 @@ const openEdit = (row) => {
   Object.assign(form, row
     ? { id: row.id, name: row.name, host: row.host, port: row.port, enabled: row.enabled, priority: row.priority,
         maxStreams: row.maxStreams, bandwidthMbps: row.bandwidthMbps, pcJitterMs: row.pcJitterMs || 0,
-        nodeLevels: [1, 2, 4].filter(b => ((row.nodeLevel || 1) & b) !== 0), remark: row.remark || '' }
-    : { name: '', host: '', port: 8890, enabled: true, priority: 100, maxStreams: 0, bandwidthMbps: 0, pcJitterMs: 0, nodeLevels: [1], remark: '' })
+        nodeLevels: [1, 2, 4].filter(b => ((row.nodeLevel || 1) & b) !== 0), todesk: !!row.todesk, remark: row.remark || '' }
+    : { name: '', host: '', port: 8890, enabled: true, priority: 100, maxStreams: 0, bandwidthMbps: 0, pcJitterMs: 0, nodeLevels: [1], todesk: false, remark: '' })
   editVisible.value = true
 }
 

@@ -384,6 +384,7 @@ public class StreamIpConfigService {
             status.put("priority", node.getPriority());
             status.put("nodeLevel", node.getNodeLevel());
             status.put("otgGroup", node.getOtgGroup());
+            status.put("todesk", node.isTodesk());
             out.add(status);
             System.out.println(LOG_TAG + " STATUS node=" + node.getId() + " " + node.getIpAddress()
                     + " assigned=" + current + " streaming=" + streaming + " reconciled=" + removed);
@@ -607,6 +608,15 @@ public class StreamIpConfigService {
         StreamIpConfig config = streamIpConfigRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("配置不存在: " + id));
         config.setOtgGroup(mask);
+        return streamIpConfigRepository.save(config);
+    }
+
+    /** 设置 ToDesk 分组（true = 给 PC 远程控制当打洞 / 中转节点） */
+    @Transactional
+    public StreamIpConfig setTodesk(Long id, boolean on) {
+        StreamIpConfig config = streamIpConfigRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("配置不存在: " + id));
+        config.setTodesk(on);
         return streamIpConfigRepository.save(config);
     }
 

@@ -2702,6 +2702,9 @@ public class AdminController {
             if (request.get("otgGroup") != null) {
                 config = streamIpConfigService.setOtgGroup(config.getId(), ((Number) request.get("otgGroup")).intValue());
             }
+            if (request.get("todesk") != null) {
+                config = streamIpConfigService.setTodesk(config.getId(), Boolean.parseBoolean(String.valueOf(request.get("todesk"))));
+            }
             
             return ResponseEntity.ok(Map.of(
                 "success", true,
@@ -2736,6 +2739,9 @@ public class AdminController {
             }
             if (request.get("otgGroup") != null) {
                 config = streamIpConfigService.setOtgGroup(id, ((Number) request.get("otgGroup")).intValue());
+            }
+            if (request.get("todesk") != null) {
+                config = streamIpConfigService.setTodesk(id, Boolean.parseBoolean(String.valueOf(request.get("todesk"))));
             }
             
             return ResponseEntity.ok(Map.of(

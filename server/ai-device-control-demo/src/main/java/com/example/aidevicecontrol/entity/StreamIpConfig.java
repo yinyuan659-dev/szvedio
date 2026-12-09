@@ -80,6 +80,13 @@ public class StreamIpConfig {
     private Integer otgGroup;
 
     /**
+     * ToDesk 分组（PC 远程控制，和 node_level / otg_group 分开）：true = 这台节点给远程控制当打洞 / 中转节点
+     * （见 {@link com.example.aidevicecontrol.service.TodeskNodeService}）；NULL / false = 不给远程控制用
+     */
+    @Column(name = "todesk")
+    private Boolean todesk;
+
+    /**
      * 创建时间
      */
     @Column(name = "created_at")
@@ -138,6 +145,8 @@ public class StreamIpConfig {
     public void setNodeLevel(Integer nodeLevel) { this.nodeLevel = com.example.aidevicecontrol.util.NodeLevel.norm(nodeLevel); }
     public int getOtgGroup() { return com.example.aidevicecontrol.util.NodeLevel.normOtg(otgGroup); }
     public void setOtgGroup(Integer otgGroup) { this.otgGroup = com.example.aidevicecontrol.util.NodeLevel.normOtg(otgGroup); }
+    public boolean isTodesk() { return Boolean.TRUE.equals(todesk); }
+    public void setTodesk(Boolean todesk) { this.todesk = Boolean.TRUE.equals(todesk); }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

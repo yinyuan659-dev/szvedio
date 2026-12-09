@@ -84,6 +84,12 @@
             <span v-if="!row.otgGroup">-</span>
           </template>
         </el-table-column>
+        <el-table-column prop="todesk" label="ToDesk" width="90">
+          <template #default="{ row }">
+            <el-tag v-if="row.todesk" size="small" type="danger">ToDesk</el-tag>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="remark" label="备注" min-width="120">
           <template #default="{ row }">
             {{ row.remark || '-' }}
@@ -201,6 +207,10 @@
           </el-checkbox-group>
           <div class="form-tip">只管 OTG 专版（和安卓 / iOS 分开，只用 SRS 节点）。会员 / 非会员口径同上；OTG 会员只分到勾了「OTG会员」的节点，OTG 非会员只分到勾了「OTG非会员」的，两组互不借用，没有或全满都提示节点繁忙。都不勾 = 不给 OTG 用</div>
         </el-form-item>
+        <el-form-item label="ToDesk">
+          <el-checkbox v-model="form.todesk">远程控制节点</el-checkbox>
+          <div class="form-tip">只管 PC 远程控制（ToDesk），和上面的会员分组、OTG 分组分开：勾不勾都不影响推流节点怎么分配。勾上 = 这台节点给远程控制当打洞 / 中转节点（节点上要装 coturn）；和「SRT管理 → 节点管理」里勾的合在一起用，同一台机器两边都勾只算一次。停用的节点不算</div>
+        </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="form.remark" placeholder="如: SRS主节点" />
         </el-form-item>
@@ -251,6 +261,7 @@ const form = reactive({
   maxConnections: 50,
   nodeLevels: [1],
   otgGroups: [],
+  todesk: false,
   remark: ''
 })
 
@@ -401,6 +412,7 @@ const showAddDialog = () => {
   form.maxConnections = 50
   form.nodeLevels = [1]
   form.otgGroups = []
+  form.todesk = false
   form.remark = ''
   dialogVisible.value = true
 }
@@ -416,6 +428,7 @@ const showEditDialog = (row) => {
   form.maxConnections = row.maxConnections || 50
   form.nodeLevels = levelsOf(row.nodeLevel)
   form.otgGroups = otgOf(row.otgGroup)
+  form.todesk = !!row.todesk
   form.remark = row.remark || ''
   dialogVisible.value = true
 }

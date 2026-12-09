@@ -177,6 +177,7 @@ public class SrtAdminController {
         r.put("bandwidthMbps", n.getBandwidthMbps());
         r.put("pcJitterMs", n.getPcJitterMs());
         r.put("nodeLevel", n.getNodeLevel());
+        r.put("todesk", n.isTodesk());
         r.put("remark", n.getRemark());
         r.put("updatedAt", n.getUpdatedAt() == null ? null : n.getUpdatedAt().toString());
         return r;

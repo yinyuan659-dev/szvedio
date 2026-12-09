@@ -49,6 +49,13 @@ public class SrtNode {
     @Column(name = "node_level")
     private Integer nodeLevel = 1;
 
+    /**
+     * ToDesk 分组（PC 远程控制，和 node_level 分开）：true = 这台节点给远程控制当打洞 / 中转节点
+     * （见 {@link com.example.aidevicecontrol.service.TodeskNodeService}）；NULL / false = 不给远程控制用
+     */
+    @Column(name = "todesk")
+    private Boolean todesk;
+
     @Column(name = "remark", length = 255)
     private String remark;
 
@@ -89,6 +96,8 @@ public class SrtNode {
     public void setPcJitterMs(Integer pcJitterMs) { this.pcJitterMs = pcJitterMs; }
     public int getNodeLevel() { return com.example.aidevicecontrol.util.NodeLevel.norm(nodeLevel); }
     public void setNodeLevel(Integer nodeLevel) { this.nodeLevel = com.example.aidevicecontrol.util.NodeLevel.norm(nodeLevel); }
+    public boolean isTodesk() { return Boolean.TRUE.equals(todesk); }
+    public void setTodesk(Boolean todesk) { this.todesk = Boolean.TRUE.equals(todesk); }
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
     public LocalDateTime getCreatedAt() { return createdAt; }

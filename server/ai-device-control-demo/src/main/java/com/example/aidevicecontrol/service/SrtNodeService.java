@@ -93,6 +93,8 @@ public class SrtNodeService {
         int jitter = intOf(body.get("pcJitterMs"), 0);
         if (jitter < 0 || jitter > 1000) throw new IllegalArgumentException("PC拉流缓冲 0~1000ms（0=PC默认）");
         n.setPcJitterMs(jitter);
+        // ToDesk 分组：没带这个字段（老页面 / 只改启用状态）就保持原值
+        if (body.get("todesk") != null) n.setTodesk(Boolean.parseBoolean(String.valueOf(body.get("todesk"))));
         String remark = str(body.get("remark"));
         n.setRemark(remark.length() > 255 ? remark.substring(0, 255) : remark);
         SrtNode saved = repo.save(n);
