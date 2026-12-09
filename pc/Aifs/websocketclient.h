@@ -84,6 +84,9 @@ signals:
     // P2P WebRTC 信令消息
     void webrtcSignalingReceived(const QJsonObject &message); // /topic/device/{username}/webrtc
 
+    // 所有频道消息（带频道名）。新功能自己按频道名挑，不用再往下面的分发里加分支（远程控制 RcBackend 在用）
+    void messageReceived(const QString &destination, const QJsonObject &message);
+
 private slots:
     void onConnected();
     void onDisconnected();

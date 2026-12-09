@@ -525,6 +525,8 @@ void WebSocketClient::handleStompMessage(const QString &message)
         }
         
         QJsonObject json = doc.object();
+
+        emit messageReceived(destination, json);
         
         // 根据 destination 分发消息
         if (destination.contains("/queue/binding") || destination.endsWith("/queue/binding")) {

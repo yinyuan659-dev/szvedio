@@ -43,6 +43,7 @@
 #include "gstplayer.h"
 #include "httpclient.h"
 #include "websocketclient.h"
+#include "rcbackend.h"
 #include "netproxy.h"
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1175,6 +1176,9 @@ int main(int argc, char *argv[])
     
     // 注册 WebSocketClient 单例
     qmlRegisterSingletonInstance("Aifs.Components", 1, 0, "WebSocketClient", WebSocketClient::instance());
+
+    // 注册 RcBackend 单例（远程控制：后端接口 + 信令 + WebRTC 连接；QML 里只有 RemoteControlStore 用）
+    qmlRegisterSingletonInstance("Aifs.Components", 1, 0, "RcBackend", RcBackend::instance());
     
     // 注册 ShortcutStore 单例（快捷键管理）
     qmlRegisterSingletonInstance("Aifs.Components", 1, 0, "ShortcutStore", ShortcutStore::instance());

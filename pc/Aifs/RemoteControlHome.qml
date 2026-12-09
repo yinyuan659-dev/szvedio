@@ -114,7 +114,7 @@ Item {
             border.width: 1
             border.color: codeInput.activeFocus ? "#1565C0" : "#CFD8DC"
         }
-        onTextEdited: RemoteControlStore.connectError = ""
+        onTextEdited: RemoteControlStore.clearError()
     }
 
     // ---------- 页头 ----------
@@ -205,7 +205,8 @@ Item {
             border.width: 1
 
             readonly property bool allowed: RemoteControlStore.allowIncoming
-            readonly property color codeColor: allowed ? "#1F2D3D" : "#B0BEC5"
+            // 关了「允许」或还没连上服务器：识别码 / 密码变灰（此时别人连不进来）
+            readonly property color codeColor: allowed && RemoteControlStore.online ? "#1F2D3D" : "#B0BEC5"
 
             Column {
                 anchors.fill: parent
@@ -227,7 +228,7 @@ Item {
                     Text {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: RemoteControlStore.grouped(RemoteControlStore.localId)
+                        text: RemoteControlStore.localId !== "" ? RemoteControlStore.grouped(RemoteControlStore.localId) : "--- --- ---"
                         font.family: "Consolas"
                         font.pixelSize: 32
                         font.bold: true
@@ -252,7 +253,7 @@ Item {
                     Text {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: RemoteControlStore.grouped(RemoteControlStore.tempPassword)
+                        text: RemoteControlStore.tempPassword !== "" ? RemoteControlStore.grouped(RemoteControlStore.tempPassword) : "--- ---"
                         font.family: "Consolas"
                         font.pixelSize: 24
                         font.weight: Font.DemiBold
@@ -534,7 +535,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             peerIdInput.text = RemoteControlStore.grouped(recentRow.modelData.id)
-                            RemoteControlStore.connectError = ""
+                            RemoteControlStore.clearError()
                             peerPwInput.forceActiveFocus()
                         }
                     }
@@ -569,24 +570,6 @@ Item {
                 font.family: home.uiFont
                 font.pixelSize: 12
                 color: "#78909C"
-            }
-        }
-        // P1 假数据阶段的演示入口：看一眼「本机被控中」的红色提示条。P2 接真信令后删掉。
-        Text {
-            visible: RemoteControlStore.allowIncoming && !RemoteControlStore.incomingActive
-            anchors.right: parent.right
-            anchors.rightMargin: 22
-            anchors.verticalCenter: parent.verticalCenter
-            text: I18n.t("rc.demo_incoming")
-            font.family: home.uiFont
-            font.pixelSize: 12
-            font.underline: true
-            color: "#90A4AE"
-            MouseArea {
-                anchors.fill: parent
-                anchors.margins: -6
-                cursorShape: Qt.PointingHandCursor
-                onClicked: RemoteControlStore.simulateIncoming()
             }
         }
     }

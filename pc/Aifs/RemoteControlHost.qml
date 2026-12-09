@@ -51,8 +51,10 @@ FocusScope {
             page.forceActiveFocus()
     }
 
+    // 进主界面（= 已登录）：向后端登记本机、订阅信令。
     // 仓库是单例，比主界面活得久：退出登录（主界面销毁）时把远程控制收掉，
     // 否则换个账号登录进来页面还开着 / 还连着。
+    Component.onCompleted: RemoteControlStore.start()
     Component.onDestruction: RemoteControlStore.reset()
 
     // ----- 页面 -----

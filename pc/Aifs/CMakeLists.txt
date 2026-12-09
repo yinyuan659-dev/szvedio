@@ -112,6 +112,8 @@ qt_add_executable(Phoenix
     websocketclient.h
     rcpeer.cpp           # 远程控制：一条 WebRTC 连接（被控端采集编码发送 / 控制端接收解码），不依赖 GstPlayer
     rcpeer.h
+    rcbackend.cpp        # 远程控制：后端接口 + 信令 + 管两条 RcPeer（QML 里的 RcBackend）
+    rcbackend.h
     shortcutstore.cpp
     shortcutstore.h
     qrcodegenerator.cpp

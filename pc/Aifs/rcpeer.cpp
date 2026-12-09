@@ -100,6 +100,8 @@ QString RcPeer::pickEncoder(int bitrateKbps, int fps, QString *nameOut)
 {
     static QString cachedName;          // 探测一次要几百毫秒，按进程缓存
     static bool probed = false;
+    static QMutex mutex;                // 被控端在后台线程预热、主线程随后再取：串行化
+    QMutexLocker lock(&mutex);
 
     const int gop = qMax(15, fps * 2);
     // %1 = 码率（bps = true 的单位是 bit/s，其余是 kbit/s），%2 = 关键帧间隔（帧）

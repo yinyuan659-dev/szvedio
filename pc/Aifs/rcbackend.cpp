@@ -1,0 +1,628 @@
+#include "rcbackend.h"
+
+#include "httpclient.h"
+#include "netproxy.h"
+#include "rcpeer.h"
+#include "websocketclient.h"
+
+#include <QDateTime>
+#include <QDebug>
+#include <QGuiApplication>
+#include <QHostInfo>
+#include <QJsonDocument>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QRandomGenerator>
+#include <QScreen>
+#include <QThreadPool>
+#include <QUdpSocket>
+#include <QVideoSink>
+
+namespace {
+
+enum { StateIdle = 0, StateConnecting = 1, StateConnected = 2 };
+
+QString digitsOf(const QString &s)
+{
+    QString out;
+    for (const QChar c : s) if (c.isDigit()) out += c;
+    return out;
+}
+
+// 后端的 RC_xxx → 界面词条 key（I18n.qml 里的 rc.err_*）
+QString errorKeyFor(int httpStatus, const QString &code)
+{
+    static const QHash<QString, QString> map = {
+        {"RC_ID_FORMAT", "rc.err_id_format"}, {"RC_PW_FORMAT", "rc.err_pw_format"}, {"RC_SELF", "rc.err_self"},
+        {"RC_NO_SUCH", "rc.err_no_such"}, {"RC_OFFLINE", "rc.err_offline"}, {"RC_DISABLED", "rc.err_disabled"},
+        {"RC_BAD_PASSWORD", "rc.err_bad_password"}, {"RC_BUSY", "rc.err_busy"}, {"RC_TOO_MANY", "rc.err_too_many"},
+        {"RC_NOT_OWNER", "rc.err_not_owner"}, {"RC_NOT_PC", "rc.err_not_owner"}, {"RC_LOGIN", "rc.err_login"},
+    };
+    if (map.contains(code)) return map.value(code);
+    if (httpStatus == 0 || httpStatus == 404 || httpStatus >= 500) return QStringLiteral("rc.err_server");
+    return QStringLiteral("rc.err_failed");
+}
+
+QStringList stunServersOf(const QJsonArray &iceServers)
+{
+    QStringList out;
+    for (const QJsonValue &v : iceServers) {
+        const QJsonArray urls = v.toObject().value("urls").toArray();
+        for (const QJsonValue &u : urls) {
+            const QString s = u.toString();
+            if (s.startsWith(QLatin1String("stun:"))) out << s.mid(5);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+// webrtcbin 只能配一个 STUN。后端给的列表里排最前的是我们自己的节点，但节点可能没装 / 没开，
+// 所以先发一个 STUN Binding 请求挨个试，谁先回就用谁（每个最多等 700ms）。
+class RcStunProbe : public QObject
+{
+    Q_OBJECT
+public:
+    RcStunProbe(const QStringList &servers, QObject *parent) : QObject(parent), m_servers(servers)
+    {
+        m_timer.setSingleShot(true);
+        m_timer.setInterval(700);
+        connect(&m_timer, &QTimer::timeout, this, &RcStunProbe::next);
+        connect(&m_socket, &QUdpSocket::readyRead, this, &RcStunProbe::onReadyRead);
+        m_socket.bind(QHostAddress(QHostAddress::AnyIPv4), 0);
+    }
+
+    void next()
+    {
+        m_timer.stop();
+        if (m_servers.isEmpty()) {
+            emit finished(QString());
+            return;
+        }
+        m_current = m_servers.takeFirst();
+        const int colon = m_current.lastIndexOf(QLatin1Char(':'));
+        const QString host = colon > 0 ? m_current.left(colon) : m_current;
+        const quint16 port = colon > 0 ? m_current.mid(colon + 1).toUShort() : 3478;
+        const int round = ++m_round;
+        m_timer.start();   // 域名解析卡住也算在这 700ms 里
+        QHostInfo::lookupHost(host, this, [this, round, port](const QHostInfo &info) {
+            if (round != m_round) return;
+            for (const QHostAddress &a : info.addresses()) {
+                if (a.protocol() != QAbstractSocket::IPv4Protocol) continue;
+                // STUN Binding Request：类型 0x0001，长度 0，魔数 0x2112A442，12 字节事务号
+                QByteArray req(20, '\0');
+                req[1] = 0x01;
+                req[4] = 0x21; req[5] = 0x12; req[6] = char(0xA4); req[7] = 0x42;
+                for (int i = 8; i < 20; ++i) req[i] = char(QRandomGenerator::global()->bounded(256));
+                m_txid = req.mid(8, 12);
+                m_socket.writeDatagram(req, a, port);
+                return;
+            }
+            next();
+        });
+    }
+
+signals:
+    void finished(const QString &server);
+
+private:
+    void onReadyRead()
+    {
+        while (m_socket.hasPendingDatagrams()) {
+            QByteArray d(int(m_socket.pendingDatagramSize()), '\0');
+            m_socket.readDatagram(d.data(), d.size());
+            // Binding Success Response = 0x0101，事务号要对得上
+            if (d.size() >= 20 && uchar(d[0]) == 0x01 && uchar(d[1]) == 0x01 && d.mid(8, 12) == m_txid && !m_done) {
+                m_done = true;
+                m_timer.stop();
+                ++m_round;
+                emit finished(m_current);
+            }
+        }
+    }
+
+    QStringList m_servers;
+    QString m_current;
+    QByteArray m_txid;
+    QUdpSocket m_socket;
+    QTimer m_timer;
+    int m_round = 0;
+    bool m_done = false;
+};
+
+RcBackend *RcBackend::instance()
+{
+    static RcBackend inst;
+    return &inst;
+}
+
+RcBackend::RcBackend(QObject *parent)
+    : QObject(parent), m_nam(new QNetworkAccessManager(this))
+{
+    m_incomingClock.setInterval(1000);
+    connect(&m_incomingClock, &QTimer::timeout, this, [this]() {
+        ++m_incomingSeconds;
+        emit incomingSecondsChanged();
+    });
+    // 会话保活：后端 60 秒没收到一边的 ping 就判这边掉线
+    m_pingTimer.setInterval(20000);
+    connect(&m_pingTimer, &QTimer::timeout, this, [this]() {
+        if (!m_hostSession.isEmpty()) sendSignal(m_hostSession, QStringLiteral("ping"));
+        if (!m_viewerSession.isEmpty()) sendSignal(m_viewerSession, QStringLiteral("ping"));
+        if (m_hostSession.isEmpty() && m_viewerSession.isEmpty()) m_pingTimer.stop();
+    });
+    m_connectTimeout.setSingleShot(true);
+    m_connectTimeout.setInterval(25000);
+    connect(&m_connectTimeout, &QTimer::timeout, this, [this]() {
+        if (m_sessionState == StateConnecting) stopViewer(true, QStringLiteral("rc.err_timeout"));
+    });
+}
+
+// ==================== 生命周期 ====================
+
+void RcBackend::start(bool allow)
+{
+    m_allow = allow;
+    m_active = true;
+    WebSocketClient *ws = WebSocketClient::instance();
+    if (!m_started) {
+        m_started = true;
+        connect(ws, &WebSocketClient::stompConnected, this, &RcBackend::subscribeAndRegister);
+        connect(ws, &WebSocketClient::stompDisconnected, this, [this]() {
+            m_subscribed.clear();   // WebSocketClient 断开时也清了它自己的订阅表
+            setOnline(false);
+        });
+        connect(ws, &WebSocketClient::messageReceived, this, &RcBackend::onMessage);
+    }
+    emit localChanged();
+    if (ws->isConnected()) subscribeAndRegister();
+}
+
+void RcBackend::shutdown()
+{
+    if (!m_active) return;
+    stopViewer(true);
+    stopHost(true);
+    m_active = false;
+    if (!m_subscribed.isEmpty()) {
+        WebSocketClient::instance()->unsubscribe(m_subscribed);
+        m_subscribed.clear();
+    }
+    m_localId.clear();
+    m_tempPassword.clear();
+    m_connectError.clear();
+    emit localChanged();
+    emit connectErrorChanged();
+    setOnline(false);
+}
+
+void RcBackend::subscribeAndRegister()
+{
+    if (!m_active) return;
+    const QString pc = HttpClient::instance()->pcDeviceId();
+    if (pc.isEmpty()) return;
+    const QString dest = QStringLiteral("/topic/pc/%1/rc").arg(pc);
+    if (m_subscribed != dest) {
+        WebSocketClient::instance()->subscribe(dest);
+        m_subscribed = dest;
+    }
+    registerSelf(true);
+}
+
+void RcBackend::registerSelf(bool sendAllow)
+{
+    QJsonObject body;
+    if (sendAllow) body["allow"] = m_allow;
+    post(QStringLiteral("/api/binding/rc/register"), body, [this](int status, const QJsonObject &obj) {
+        if (!m_active) return;
+        if (status != 200 || !obj.contains("code")) {
+            qWarning() << "[RC] 登记失败 http=" << status << obj.value("code").toString();
+            setOnline(false);
+            return;
+        }
+        applyLocal(obj);
+        setOnline(true);
+        // 后端还记着一个被控会话，但本机没有对应的连接（比如程序重启过）→ 收掉，免得一直占着
+        const QString stale = obj.value("incoming").toObject().value("sessionId").toString();
+        if (!stale.isEmpty() && stale != m_hostSession) {
+            QJsonObject end;
+            end["sessionId"] = stale;
+            post(QStringLiteral("/api/binding/rc/end"), end, [](int, const QJsonObject &) {});
+        }
+    });
+}
+
+void RcBackend::applyLocal(const QJsonObject &obj)
+{
+    m_localId = obj.value("code").toString();
+    m_tempPassword = obj.value("password").toString();
+    m_allow = obj.value("allow").toBool();
+    emit localChanged();
+}
+
+void RcBackend::setOnline(bool online)
+{
+    if (m_online == online) return;
+    m_online = online;
+    emit onlineChanged();
+}
+
+// ==================== 本机（被控端） ====================
+
+void RcBackend::setAllowIncoming(bool allow)
+{
+    if (m_allow == allow) return;
+    m_allow = allow;
+    emit localChanged();
+    if (!m_active) return;
+    if (!allow) stopHost(true);
+    registerSelf(true);   // 关掉时后端也会把正在被控的会话收掉
+}
+
+void RcBackend::refreshPassword()
+{
+    if (!m_active) return;
+    post(QStringLiteral("/api/binding/rc/password"), QJsonObject(), [this](int status, const QJsonObject &obj) {
+        if (m_active && status == 200 && obj.contains("code")) applyLocal(obj);
+    });
+}
+
+void RcBackend::endIncoming()
+{
+    stopHost(true);
+}
+
+void RcBackend::onRequest(const QJsonObject &msg)
+{
+    const QString sid = msg.value("sessionId").toString();
+    if (sid.isEmpty()) return;
+    if (!m_allow) {
+        sendSignal(sid, QStringLiteral("bye"));
+        return;
+    }
+    stopHost(false);   // 正常不会有（后端保证同时只被一个人控制）
+    m_hostSession = sid;
+    m_incomingPeerId = msg.value("peerCode").toString();
+    m_incomingPeerName = msg.value("peerName").toString();
+    m_incomingSeconds = 0;
+    m_incomingClock.start();
+    m_pingTimer.start();
+    emit incomingChanged();
+    emit incomingSecondsChanged();
+    qInfo() << "[RC] 被控开始 session=" << sid.left(8);
+    startHost(sid, msg.value("iceServers").toArray());
+}
+
+void RcBackend::startHost(const QString &sid, const QJsonArray &iceServers)
+{
+    pickStun(iceServers, [this, sid](const QString &stun) {
+        if (m_hostSession != sid) return;
+        // 第一次要探测编码器（每个候选最多几秒），放到后台线程，界面不卡
+        QThreadPool::globalInstance()->start([this, sid, stun]() {
+            RcPeer::pickEncoder(4000, 30);
+            QMetaObject::invokeMethod(this, [this, sid, stun]() {
+                if (m_hostSession != sid || m_host) return;
+                RcPeer::Options o;
+                o.stunServer = stun;
+                if (const QScreen *s = QGuiApplication::primaryScreen()) {
+                    // 发出去的画面最大 1920×1080（屏幕更大就等比缩小），宽高取偶数
+                    const QSizeF native = QSizeF(s->size()) * s->devicePixelRatio();
+                    const double k = qMin(1.0, qMin(1920.0 / native.width(), 1080.0 / native.height()));
+                    o.width = int(native.width() * k) / 2 * 2;
+                    o.height = int(native.height() * k) / 2 * 2;
+                }
+                m_host = new RcPeer(RcPeer::Host, this);
+                connect(m_host, &RcPeer::localDescription, this, [this, sid](const QString &type, const QString &sdp) {
+                    QJsonObject e;
+                    e["sdp"] = sdp;
+                    sendSignal(sid, type, e);
+                });
+                connect(m_host, &RcPeer::localIce, this, [this, sid](int mline, const QString &cand) {
+                    QJsonObject e;
+                    e["mline"] = mline;
+                    e["candidate"] = cand;
+                    sendSignal(sid, QStringLiteral("ice"), e);
+                });
+                connect(m_host, &RcPeer::iceStateChanged, this, [this](const QString &state) {
+                    qInfo() << "[RC] 被控端 ICE:" << state;
+                    if (state == QLatin1String("failed")) stopHost(true);
+                });
+                connect(m_host, &RcPeer::error, this, [this](const QString &) { stopHost(true); });
+                if (m_host && m_host->start(o)) {
+                    qInfo() << "[RC] 被控端采集已启动，编码器" << m_host->encoderName() << o.width << "x" << o.height
+                            << "STUN" << (stun.isEmpty() ? QStringLiteral("无") : stun);
+                }
+            }, Qt::QueuedConnection);
+        });
+    });
+}
+
+void RcBackend::stopHost(bool notifyPeer)
+{
+    if (m_hostSession.isEmpty() && !m_host) return;
+    if (notifyPeer && !m_hostSession.isEmpty()) sendSignal(m_hostSession, QStringLiteral("bye"));
+    if (m_host) {
+        m_host->disconnect(this);
+        m_host->stop();
+        m_host->deleteLater();   // 可能正处在它自己发出的信号里，不能直接 delete
+        m_host = nullptr;
+    }
+    m_hostSession.clear();
+    m_incomingPeerId.clear();
+    m_incomingPeerName.clear();
+    m_incomingSeconds = 0;
+    m_incomingClock.stop();
+    emit incomingChanged();
+    emit incomingSecondsChanged();
+}
+
+// ==================== 主控（控制别人） ====================
+
+void RcBackend::connectTo(const QString &codeInput, const QString &passwordInput)
+{
+    if (m_sessionState != StateIdle) return;
+    const QString code = digitsOf(codeInput);
+    const QString password = digitsOf(passwordInput);
+    if (code.length() != 9) { setConnectError(QStringLiteral("rc.err_id_format")); return; }
+    if (password.length() != 6) { setConnectError(QStringLiteral("rc.err_pw_format")); return; }
+    if (!m_localId.isEmpty() && code == m_localId) { setConnectError(QStringLiteral("rc.err_self")); return; }
+    if (!m_active || !m_online) { setConnectError(QStringLiteral("rc.err_server")); return; }
+
+    setConnectError(QString());
+    m_peerId = code;
+    m_peerName.clear();
+    m_earlySignals.clear();
+    m_viewerSession.clear();
+    const int epoch = ++m_connectEpoch;
+    setSessionState(StateConnecting);
+    m_connectTimeout.start();
+
+    QJsonObject body;
+    body["code"] = code;
+    body["password"] = password;
+    post(QStringLiteral("/api/binding/rc/connect"), body, [this, epoch](int status, const QJsonObject &obj) {
+        const QString sid = obj.value("sessionId").toString();
+        if (epoch != m_connectEpoch || m_sessionState != StateConnecting) {
+            // 这一轮已经被取消：后端要是建了会话，收掉
+            if (status == 200 && !sid.isEmpty()) {
+                QJsonObject end;
+                end["sessionId"] = sid;
+                post(QStringLiteral("/api/binding/rc/end"), end, [](int, const QJsonObject &) {});
+            }
+            return;
+        }
+        if (status != 200 || sid.isEmpty()) {
+            m_connectTimeout.stop();
+            setSessionState(StateIdle);
+            setConnectError(errorKeyFor(status, obj.value("code").toString()));
+            return;
+        }
+        m_viewerSession = sid;
+        m_peerId = obj.value("peerCode").toString(m_peerId);
+        m_peerName = obj.value("peerName").toString();
+        m_pingTimer.start();
+        emit sessionChanged();
+        startViewer(obj.value("iceServers").toArray());
+    });
+}
+
+void RcBackend::startViewer(const QJsonArray &iceServers)
+{
+    const QString sid = m_viewerSession;
+    pickStun(iceServers, [this, sid](const QString &stun) {
+        if (m_viewerSession != sid || m_viewer) return;
+        RcPeer::Options o;
+        o.stunServer = stun;
+        m_viewer = new RcPeer(RcPeer::Viewer, this);
+        m_viewer->setVideoSink(m_sink);
+        connect(m_viewer, &RcPeer::localDescription, this, [this, sid](const QString &type, const QString &sdp) {
+            QJsonObject e;
+            e["sdp"] = sdp;
+            sendSignal(sid, type, e);
+        });
+        connect(m_viewer, &RcPeer::localIce, this, [this, sid](int mline, const QString &cand) {
+            QJsonObject e;
+            e["mline"] = mline;
+            e["candidate"] = cand;
+            sendSignal(sid, QStringLiteral("ice"), e);
+        });
+        connect(m_viewer, &RcPeer::iceStateChanged, this, [this](const QString &state) {
+            qInfo() << "[RC] 控制端 ICE:" << state;
+            if ((state == QLatin1String("connected") || state == QLatin1String("completed"))
+                && m_sessionState == StateConnecting) {
+                m_connectTimeout.stop();
+                setSessionState(StateConnected);
+                emit connected(m_peerId, m_peerName);
+            } else if (state == QLatin1String("failed")) {
+                stopViewer(true, QStringLiteral("rc.err_p2p_failed"));
+            }
+        });
+        connect(m_viewer, &RcPeer::fpsChanged, this, [this](int fps) {
+            if (m_fps != fps) { m_fps = fps; emit statsChanged(); }
+        });
+        connect(m_viewer, &RcPeer::videoSizeChanged, this, [this](int w, int h) {
+            m_videoWidth = w;
+            m_videoHeight = h;
+            emit statsChanged();
+        });
+        connect(m_viewer, &RcPeer::error, this, [this](const QString &) { stopViewer(true, QStringLiteral("rc.err_failed")); });
+        if (!m_viewer->start(o)) return;   // start 失败会发 error → 上面已收场
+        qInfo() << "[RC] 控制端已就绪 session=" << sid.left(8) << "STUN" << (stun.isEmpty() ? QStringLiteral("无") : stun);
+        // connect 的回包还在路上时，对方的 offer / ice 可能已经先到了
+        const QList<QJsonObject> early = m_earlySignals;
+        m_earlySignals.clear();
+        for (const QJsonObject &msg : early) {
+            if (msg.value("sessionId").toString() == sid) routeToPeer(msg);
+        }
+    });
+}
+
+void RcBackend::stopViewer(bool notifyPeer, const QString &errorKey)
+{
+    const bool had = m_sessionState != StateIdle || m_viewer || !m_viewerSession.isEmpty();
+    if (notifyPeer && !m_viewerSession.isEmpty()) sendSignal(m_viewerSession, QStringLiteral("bye"));
+    if (m_viewer) {
+        m_viewer->disconnect(this);
+        m_viewer->stop();
+        m_viewer->deleteLater();
+        m_viewer = nullptr;
+    }
+    ++m_connectEpoch;
+    m_connectTimeout.stop();
+    m_viewerSession.clear();
+    m_earlySignals.clear();
+    if (m_fps || m_videoWidth || m_videoHeight) {
+        m_fps = m_videoWidth = m_videoHeight = 0;
+        emit statsChanged();
+    }
+    if (m_sink) m_sink->setVideoFrame(QVideoFrame());   // 清掉最后一帧，别让对方桌面留在屏幕上
+    setSessionState(StateIdle);
+    if (had && !errorKey.isEmpty()) setConnectError(errorKey);
+}
+
+void RcBackend::cancelConnect()
+{
+    if (m_sessionState == StateConnecting) stopViewer(true);
+}
+
+void RcBackend::disconnectSession()
+{
+    stopViewer(true);
+}
+
+void RcBackend::clearConnectError()
+{
+    setConnectError(QString());
+}
+
+void RcBackend::setVideoSink(QObject *sink)
+{
+    m_sink = qobject_cast<QVideoSink *>(sink);
+    if (m_viewer) m_viewer->setVideoSink(m_sink);
+}
+
+void RcBackend::setSessionState(int state)
+{
+    if (m_sessionState == state) return;
+    m_sessionState = state;
+    emit sessionChanged();
+}
+
+void RcBackend::setConnectError(const QString &key)
+{
+    if (m_connectError == key) return;
+    m_connectError = key;
+    emit connectErrorChanged();
+}
+
+// ==================== 信令 ====================
+
+void RcBackend::onMessage(const QString &destination, const QJsonObject &msg)
+{
+    if (!m_active || destination != m_subscribed) return;
+    const QString type = msg.value("type").toString();
+    const QString sid = msg.value("sessionId").toString();
+    if (type == QLatin1String("request")) {
+        onRequest(msg);
+    } else if (type == QLatin1String("offer") || type == QLatin1String("answer") || type == QLatin1String("ice")) {
+        routeToPeer(msg);
+    } else if (type == QLatin1String("bye")) {
+        const QString reason = msg.value("reason").toString();
+        if (!sid.isEmpty() && sid == m_hostSession) {
+            qInfo() << "[RC] 被控结束:" << reason;
+            stopHost(false);
+        } else if (!sid.isEmpty() && sid == m_viewerSession) {
+            qInfo() << "[RC] 控制结束:" << reason;
+            QString key = QStringLiteral("rc.err_peer_ended");
+            if (reason == QLatin1String("host_disabled")) key = QStringLiteral("rc.err_disabled");
+            else if (reason == QLatin1String("peer_lost") || reason == QLatin1String("expired")) key = QStringLiteral("rc.err_lost");
+            else if (reason == QLatin1String("replaced")) key.clear();
+            stopViewer(false, key);
+        }
+    } else if (type == QLatin1String("password_changed")) {
+        registerSelf(false);   // 新密码不在推送里，自己带 token 去取
+    }
+}
+
+void RcBackend::routeToPeer(const QJsonObject &msg)
+{
+    const QString sid = msg.value("sessionId").toString();
+    const QString type = msg.value("type").toString();
+    RcPeer *peer = nullptr;
+    if (!sid.isEmpty() && sid == m_hostSession) peer = m_host;
+    else if (!sid.isEmpty() && sid == m_viewerSession) peer = m_viewer;
+
+    if (!peer) {
+        // 控制端：会话号还没拿到 / 连接对象还没建好，先攒着
+        if (m_sessionState == StateConnecting && sid != m_hostSession && m_earlySignals.size() < 200) m_earlySignals.append(msg);
+        return;
+    }
+    if (type == QLatin1String("ice")) {
+        peer->addRemoteIce(msg.value("mline").toInt(-1), msg.value("candidate").toString());
+    } else {
+        peer->setRemoteDescription(type, msg.value("sdp").toString());
+    }
+}
+
+void RcBackend::sendSignal(const QString &sessionId, const QString &type, QJsonObject extra)
+{
+    extra["sessionId"] = sessionId;
+    extra["type"] = type;
+    WebSocketClient *ws = WebSocketClient::instance();
+    if (ws->isConnected()) {
+        ws->sendMessage(QStringLiteral("/app/rc/signal"), extra);
+    } else if (type == QLatin1String("bye")) {
+        // WebSocket 正好断着：结束走 HTTP，别让对方干等到超时
+        QJsonObject end;
+        end["sessionId"] = sessionId;
+        post(QStringLiteral("/api/binding/rc/end"), end, [](int, const QJsonObject &) {});
+    }
+}
+
+// ==================== HTTP / STUN ====================
+
+void RcBackend::post(const QString &path, QJsonObject body, Reply done)
+{
+    HttpClient *http = HttpClient::instance();
+    body["pcDeviceId"] = http->pcDeviceId();
+    QNetworkRequest req(QUrl(http->baseUrl() + path));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json; charset=utf-8");
+    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("User-Agent", "Aifs/1.0 (Windows; Qt)");
+    req.setRawHeader("Authorization", "Bearer " + http->authToken().toUtf8());
+    req.setTransferTimeout(15000);
+    NetProxy::apply(m_nam, req.url());
+    // 不打印请求体 / 回包：里面有临时密码
+    QNetworkReply *reply = m_nam->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [reply, done]() {
+        reply->deleteLater();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        done(status, QJsonDocument::fromJson(reply->readAll()).object());
+    });
+}
+
+void RcBackend::pickStun(const QJsonArray &iceServers, std::function<void(QString)> done)
+{
+    const QStringList servers = stunServersOf(iceServers);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!m_stunCache.isEmpty() && now - m_stunCacheAtMs < 10 * 60 * 1000 && servers.contains(m_stunCache)) {
+        done(m_stunCache);
+        return;
+    }
+    auto *probe = new RcStunProbe(servers, this);
+    connect(probe, &RcStunProbe::finished, this, [this, probe, done](const QString &server) {
+        probe->deleteLater();
+        if (!server.isEmpty()) {
+            m_stunCache = server;
+            m_stunCacheAtMs = QDateTime::currentMSecsSinceEpoch();
+        } else {
+            qWarning() << "[RC] 没有可用的 STUN，只能局域网直连";
+        }
+        done(server);
+    });
+    probe->next();
+}
+
+#include "rcbackend.moc"
