@@ -110,6 +110,8 @@ qt_add_executable(Phoenix
     zjcinstaller.h
     websocketclient.cpp
     websocketclient.h
+    rcpeer.cpp           # 远程控制：一条 WebRTC 连接（被控端采集编码发送 / 控制端接收解码），不依赖 GstPlayer
+    rcpeer.h
     shortcutstore.cpp
     shortcutstore.h
     qrcodegenerator.cpp
@@ -370,4 +372,24 @@ install(TARGETS Phoenix
     BUNDLE DESTINATION .
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+
+# ===== 远程控制媒体链路的本机回环自测（不随默认目标构建，不打进安装包）=====
+#   构建：ninja rc_loopback_test
+#   运行（PowerShell，在构建目录）：
+#     $env:PATH = "<GSTREAMER_ROOT>\bin;<Qt>\bin;$env:PATH"
+#     $env:GST_PLUGIN_PATH = "<GSTREAMER_ROOT>\lib\gstreamer-1.0"
+#     .\rc_loopback_test.exe            # 末尾打印 RESULT PASS / FAIL
+qt_add_executable(rc_loopback_test rc_loopback_test.cpp rcpeer.cpp rcpeer.h)
+set_target_properties(rc_loopback_test PROPERTIES EXCLUDE_FROM_ALL TRUE WIN32_EXECUTABLE FALSE)
+target_include_directories(rc_loopback_test PRIVATE
+    "${GSTREAMER_ROOT}/include/gstreamer-1.0"
+    "${GSTREAMER_ROOT}/include/glib-2.0"
+    "${GSTREAMER_ROOT}/lib/glib-2.0/include"
+)
+target_compile_definitions(rc_loopback_test PRIVATE GST_USE_UNSTABLE_API)
+target_link_directories(rc_loopback_test PRIVATE ${GSTREAMER_LIB_DIR})
+target_link_libraries(rc_loopback_test PRIVATE
+    Qt6::Gui Qt6::Multimedia
+    gstreamer-1.0 gstapp-1.0 gstvideo-1.0 gstsdp-1.0 gstwebrtc-1.0 gobject-2.0 glib-2.0
 )
