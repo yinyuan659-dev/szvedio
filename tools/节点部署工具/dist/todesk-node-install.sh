@@ -14,14 +14,17 @@
 #   2. 写 /etc/turnserver.conf：
 #        - 账号 = 后端按次发的临时账号（use-auth-secret），密钥来自总后台「ToDesk 节点」卡片
 #        - 只中转 UDP，不许转发到本机回环 / 内网地址（防止有人借中转碰到本机只对内开放的接口）
-#        - 每个会话限速（默认 12Mbps，高清档 10Mbps 够用）+ 同时会话数上限
+#        - 每条中转地址限速（默认 12Mbps，高清档 10Mbps 够用）+ 中转地址数上限
+#        - 会话日志（verbose）写 /var/log/turnserver/turnserver.log，logrotate 每天轮转留 7 份
 #   3. systemd 开机自启；ufw 开着就放行端口（没开不动它）
-#   4. 自检：服务 / 监听 / 本机 STUN 应答 / 用临时账号申请一次中转地址
+#   4. 自检：服务 / 监听 / 本机 STUN 应答 / 用临时账号申请中转地址并真的「中转 → 中转」收发一次 / 错的、过期的账号被拒
+#
+# 不会重启本机别的服务（apt 的 needrestart 被按住了）。
 #
 # 用法：
 #   TURN_SECRET='总后台显示的中转密钥' bash todesk-node-install.sh          # 安装（没设 TURN_SECRET 会不回显地问一次）
 #   TURN_SECRET='...' PUBLIC_IP=1.2.3.4 bash todesk-node-install.sh        # 公网 IP 自动探测不准时手工指定
-#   TURN_SECRET='...' MAX_MBPS=20 MAX_SESSIONS=100 bash todesk-node-install.sh
+#   TURN_SECRET='...' MAX_MBPS=20 MAX_ALLOCS=400 bash todesk-node-install.sh
 #   TURN_SECRET='...' bash todesk-node-install.sh verify                   # 只自检，不改配置
 #   bash todesk-node-install.sh uninstall                                  # 停用 coturn（配置留着）
 #   FORCE_REINSTALL=1 ...                                                  # 本机 coturn 已有别的配置时强制覆盖（旧配置自动备份）
@@ -37,8 +40,14 @@ set -o pipefail
 TURN_PORT=3478
 MIN_PORT="${MIN_PORT:-49160}"
 MAX_PORT="${MAX_PORT:-49999}"
-MAX_MBPS="${MAX_MBPS:-12}"                 # 每个会话的限速（Mbps，上下行分开算）；0 = 不限
-MAX_SESSIONS="${MAX_SESSIONS:-200}"        # 同时中转的会话数上限（一次远程控制占 2 个）
+MAX_MBPS="${MAX_MBPS:-12}"                 # 每条中转地址的限速（Mbps，上下行分开算）；0 = 不限
+# 中转地址（allocation）的数量上限。注意它不等于「远程控制的次数」：
+#   - 一次远程控制，两台电脑拿到的是同一个临时账号（后端 RemoteControlService.iceServers）；
+#   - 每台电脑会对「udp 接入」「tcp 接入」各申请中转地址，有几块网卡（含虚拟网卡）还会各申请一遍，
+#     不管最后走不走中转都会先申请；断线重连时旧的还没释放、新的又来。
+# 所以每个账号给 4 条不够用（超了 coturn 回 486，表现为「明明装了中转却没有 relay 候选」）。
+USER_QUOTA="${USER_QUOTA:-40}"                         # 一个临时账号（= 一次远程控制）最多几条中转地址
+MAX_ALLOCS="${MAX_ALLOCS:-${MAX_SESSIONS:-800}}"       # 全机同时存在的中转地址上限（一条占一个中转端口，别超过端口数）
 REALM="${REALM:-jinfenghuang-todesk}"
 FORCE_REINSTALL="${FORCE_REINSTALL:-0}"
 CONF=/etc/turnserver.conf
@@ -101,21 +110,26 @@ if [ "$MODE" = install ]; then
   fi
   info "[1/4] 安装 coturn"
   export DEBIAN_FRONTEND=noninteractive
+  # Ubuntu 22.04+ 自带 needrestart：apt 装完会去重启「用着旧库」的服务（SRS / nginx / MediaMTX 跑久了都会被点名）。
+  # 节点正在推流，这里只装 coturn，别的服务一个都不许重启。
+  export NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l
   apt-get update -y >>$LOG 2>&1
   apt-get install -y coturn curl openssl >>$LOG 2>&1 || die "apt 安装 coturn 失败，看 $LOG"
   command -v turnserver >/dev/null 2>&1 || die "装完找不到 turnserver"
 
   # ---------- 2. 配置 ----------
   info "[2/4] 写配置 $CONF"
-  [ -f $CONF ] && cp -f $CONF "$CONF.bak.$(date +%Y%m%d%H%M%S)"
-  EXTERNAL="$PUBLIC_IP"
-  [ "$LOCAL_IP" != "$PUBLIC_IP" ] && EXTERNAL="$PUBLIC_IP/$LOCAL_IP"     # 云上常见：网卡是内网 IP，公网 IP 由云做映射
   umask 027
+  [ -f $CONF ] && cp -pf $CONF "$CONF.bak.$(date +%Y%m%d%H%M%S)"         # 备份里有密钥，权限跟原文件一样（640）
   {
     echo "# 金凤凰 ToDesk 节点（PC 远程控制打洞 / 中转）—— todesk-node-install.sh 生成于 $(date '+%F %T')"
     echo "listening-port=$TURN_PORT"
-    echo "listening-ip=0.0.0.0"
-    echo "external-ip=$EXTERNAL"
+    echo "# 监听 / 中转地址必须写网卡的真实 IP，不能写 0.0.0.0：写 0.0.0.0 时 coturn 把「对方 = 本机中转地址」"
+    echo "# 换算成 0.0.0.0 再拒掉（403 Forbidden IP），两台电脑都只能走中转时就连不上（12-10 在 110.42.9.179 上实测）"
+    echo "listening-ip=$LOCAL_IP"
+    echo "relay-ip=$LOCAL_IP"
+    # 云上常见：网卡是内网 IP，公网 IP 由云做映射 → 告诉 coturn 对外报公网 IP；网卡本身就是公网 IP 时不用写
+    [ "$LOCAL_IP" != "$PUBLIC_IP" ] && echo "external-ip=$PUBLIC_IP/$LOCAL_IP"
     echo "min-port=$MIN_PORT"
     echo "max-port=$MAX_PORT"
     echo "realm=$REALM"
@@ -148,8 +162,10 @@ if [ "$MODE" = install ]; then
     fi
     echo "# 限速 / 限量"
     [ "$MAX_MBPS" -gt 0 ] 2>/dev/null && echo "max-bps=$((MAX_MBPS * 125000))"
-    echo "total-quota=$MAX_SESSIONS"
-    echo "user-quota=4"
+    echo "total-quota=$MAX_ALLOCS"
+    echo "user-quota=$USER_QUOTA"
+    echo "# 日志：verbose 才会记每次会话（谁申请了中转地址、结束时收发了多少包 / 字节）；不开的话一行会话记录都没有。密码不进日志"
+    echo "verbose"
     echo "log-file=$LOGDIR/turnserver.log"
     echo "simple-log"
     echo "new-log-timestamp"
@@ -157,6 +173,20 @@ if [ "$MODE" = install ]; then
   umask 022
   chown root:turnserver $CONF 2>/dev/null || chmod 644 $CONF      # turnserver 用户要能读；没有这个组就退回 644
   mkdir -p $LOGDIR && chown turnserver:turnserver $LOGDIR 2>/dev/null
+  # 日志轮转：coturn 的包不带；3478 对公网开着，扫描的人每试一次就记几行，不轮转会一直涨
+  cat > /etc/logrotate.d/todesk-coturn <<EOF
+$LOGDIR/turnserver.log {
+    su turnserver turnserver
+    daily
+    rotate 7
+    maxsize 200M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}
+EOF
   [ -f /etc/default/coturn ] && sed -i 's/^#\?TURNSERVER_ENABLED=.*/TURNSERVER_ENABLED=1/' /etc/default/coturn
   touch $MARK
 
@@ -185,20 +215,34 @@ grep -q '^use-auth-secret' $CONF 2>/dev/null && grep -q '^static-auth-secret=' $
   && pass "密钥和这次给的一致" || nope "配置里的密钥和这次给的不一样（总后台的密钥变过？重新 install）"
 grep -q '^denied-peer-ip=127.0.0.0' $CONF 2>/dev/null && grep -q '^no-tcp-relay' $CONF 2>/dev/null \
   && pass "禁止转发到回环 / 内网，只中转 UDP" || nope "$CONF 里缺转发限制"
+grep -q "^listening-ip=$LOCAL_IP\$" $CONF 2>/dev/null && grep -q "^relay-ip=$LOCAL_IP\$" $CONF 2>/dev/null \
+  && pass "监听 / 中转地址 = 网卡 IP $LOCAL_IP" || nope "$CONF 里 listening-ip / relay-ip 不是网卡 IP $LOCAL_IP（写 0.0.0.0 时「中转 → 中转」会被拒，重新 install）"
 if command -v turnutils_stunclient >/dev/null 2>&1; then
-  turnutils_stunclient -p $TURN_PORT 127.0.0.1 2>&1 | grep -qi "reflexive" && pass "本机 STUN 有应答" || nope "本机 STUN 没应答"
+  # 只监听网卡 IP，所以连网卡 IP（连 127.0.0.1 没人应，而且这个工具自己不超时）
+  timeout 8 turnutils_stunclient -p $TURN_PORT "$LOCAL_IP" 2>&1 | grep -qi "reflexive" && pass "本机 STUN 有应答" || nope "本机 STUN 没应答"
 fi
 if command -v turnutils_uclient >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
-  # 和后端同一个算法现算一个 10 分钟有效的临时账号，申请一次中转地址（-x 不真的收发数据）
+  # 两个客户端各申请一条中转地址，互相经中转收发（-y）：这就是「两台电脑都只能走中转」时的那条路
+  uclient(){ timeout 25 turnutils_uclient -u "$1" -w "$2" -p $TURN_PORT -n 1 -m 1 -c -y "$LOCAL_IP" 2>&1; }
+  recv_of(){ echo "$1" | sed -n 's/.*tot_send_msgs=[0-9]*, tot_recv_msgs=\([0-9]*\).*/\1/p' | sort -n | tail -1; }   # 收到了几个包；没走到收发 = 空
+  cred(){ printf '%s' "$1" | openssl dgst -sha1 -hmac "$TURN_SECRET" -binary | base64; }                              # 和后端 TodeskTurnService.credential 同一个算法
   U="$(( $(date +%s) + 600 )):selftest"
-  P="$(printf '%s' "$U" | openssl dgst -sha1 -hmac "$TURN_SECRET" -binary | base64)"
-  OUT="$(timeout 20 turnutils_uclient -u "$U" -w "$P" -p $TURN_PORT -n 1 -m 1 -c -y "$LOCAL_IP" 2>&1)"
-  if echo "$OUT" | grep -qiE "allocate.*success|tot_send_msgs|Total transmit time"; then pass "用临时账号申请中转地址成功"
-  elif echo "$OUT" | grep -qiE "401|Unauthorized|error 401"; then nope "临时账号被拒（密钥不对，或本机时间不准：$(date '+%F %T')）"
-  else warn "中转地址申请的结果没看懂，不算通过也不算失败（请以 PC 端 rc.txt 里有没有 relay 候选为准）"; fi
-  WRONG="$(timeout 10 turnutils_uclient -u "$U" -w "wrong-password" -p $TURN_PORT -n 1 -m 1 -c -y "$LOCAL_IP" 2>&1)"
-  echo "$WRONG" | grep -qiE "allocate.*success" && nope "错的密码也能申请到中转地址（鉴权没生效！）"
+  OUT="$(uclient "$U" "$(cred "$U")")"; GOT="$(recv_of "$OUT")"
+  if [ "${GOT:-0}" -gt 0 ] 2>/dev/null; then pass "临时账号申请到中转地址，「中转 → 中转」收发正常（收到 $GOT 个包）"
+  elif echo "$OUT" | grep -qi "Forbidden IP"; then nope "中转地址申请到了，但「中转 → 中转」被拒（403 Forbidden IP）：两台电脑都只能走中转时会连不上"
+  elif echo "$OUT" | grep -qiE "Cannot complete Allocation|401|Unauthorized"; then nope "临时账号被拒（密钥不对，或本机时间不准：$(date '+%F %T')）"
+  else nope "中转自测没通过：$(echo "$OUT" | tail -3 | tr '\n' ' ' | cut -c1-200)"; fi
+  OUT="$(uclient "$U" "wrong-password")"
+  if [ "$(recv_of "$OUT")" -gt 0 ] 2>/dev/null; then nope "错的密码也能申请到中转地址（鉴权没生效！）"
+  elif echo "$OUT" | grep -qi "Cannot complete Allocation"; then pass "错的密码申请不到中转地址"
+  else warn "错密码那次的结果没看懂：$(echo "$OUT" | tail -2 | tr '\n' ' ' | cut -c1-160)"; fi
+  U0="$(( $(date +%s) - 60 )):selftest"
+  OUT="$(uclient "$U0" "$(cred "$U0")")"
+  if [ "$(recv_of "$OUT")" -gt 0 ] 2>/dev/null; then nope "过期的账号也能申请到中转地址（到期时间没生效！）"
+  elif echo "$OUT" | grep -qi "Cannot complete Allocation"; then pass "过期的账号申请不到中转地址"
+  else warn "过期账号那次的结果没看懂：$(echo "$OUT" | tail -2 | tr '\n' ' ' | cut -c1-160)"; fi
 fi
+[ -f /etc/logrotate.d/todesk-coturn ] && pass "日志轮转已配" || nope "没有 /etc/logrotate.d/todesk-coturn（日志会一直涨，重新 install）"
 date -u '+%s' >/dev/null && info "本机时间 $(date '+%F %T %Z')（临时账号按到期时间验证，本机时间差太多会全部被拒）"
 
 echo
