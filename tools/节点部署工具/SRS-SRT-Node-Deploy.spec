@@ -5,7 +5,7 @@ a = Analysis(
     ['srs_deploy_gui.py'],
     pathex=[],
     binaries=[],
-    datas=[('srs-node-deploy.ico', '.'), ('srs-node-install.sh', '.'), ('srt-node-install.sh', '.')],
+    datas=[('srs-node-deploy.ico', '.'), ('srs-node-install.sh', '.'), ('srt-node-install.sh', '.'), ('todesk-node-install.sh', '.')],
     hiddenimports=['paramiko'],
     hookspath=[],
     hooksconfig={},
