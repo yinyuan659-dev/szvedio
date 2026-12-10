@@ -1,6 +1,6 @@
 package com.example.aidevicecontrol.service;
 
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -8,9 +8,11 @@ import java.time.Duration;
 @Component
 public class RedisRcStateStore implements RcStateStore {
 
-    private final RedisTemplate<String, String> redis;
+    // 线上有两个 Redis 模板（redisTemplate / stringRedisTemplate），按 RedisTemplate<String,String> 要会撞，
+    // 所以指名要 StringRedisTemplate（只有一个）。
+    private final StringRedisTemplate redis;
 
-    public RedisRcStateStore(RedisTemplate<String, String> redis) {
+    public RedisRcStateStore(StringRedisTemplate redis) {
         this.redis = redis;
     }
 

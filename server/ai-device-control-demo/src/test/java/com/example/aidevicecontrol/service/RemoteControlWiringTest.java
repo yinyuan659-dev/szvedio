@@ -13,6 +13,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.core.ResolvableType;
 import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.util.List;
@@ -41,6 +42,13 @@ class RemoteControlWiringTest {
             RootBeanDefinition redis = new RootBeanDefinition(RedisTemplate.class, () -> redisMock);
             redis.setTargetType(ResolvableType.forClassWithGenerics(RedisTemplate.class, String.class, String.class));
             ctx.registerBeanDefinition("redisTemplate", redis);
+            // 线上同时有两个 Redis 模板：RedisConfig 的 redisTemplate 和 Spring Boot 自带的 stringRedisTemplate。
+            // 只按 RedisTemplate<String,String> 要会撞（12-10 部署时 green 起不来就是这个），所以这里两个都放。
+            StringRedisTemplate stringRedisMock = mock(StringRedisTemplate.class);
+            org.mockito.Mockito.doReturn(mock(org.springframework.data.redis.core.ValueOperations.class))
+                    .when(stringRedisMock).opsForValue();
+            ctx.registerBeanDefinition("stringRedisTemplate",
+                    new RootBeanDefinition(StringRedisTemplate.class, () -> stringRedisMock));
             // 外部依赖用现成的替身对象（registerSingleton：不再对替身做 @Value / @Autowired 注入）
             var bf = ctx.getBeanFactory();
             bf.registerSingleton("simpMessagingTemplate", template);
