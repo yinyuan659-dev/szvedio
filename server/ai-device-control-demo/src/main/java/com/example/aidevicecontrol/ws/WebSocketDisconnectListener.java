@@ -88,6 +88,24 @@ public class WebSocketDisconnectListener {
         }
     }
 
+    /**
+     * 这台电脑的这类客户端（main / subprocess）是不是已经有一条比本连接更新的连接。
+     * 握手时每条连接各记一个 connToken，最新那条的记在 pc:online:conn:{设备号}:{类型}（AuthHandshakeInterceptor）。
+     * 本连接没有 connToken（握手时没带设备号）或 Redis 里没有记录时算「没有更新的」，按原来的办法清标记。
+     */
+    private boolean hasNewerPcConnection(Map<String, Object> attrs, String clientType, String pcId) {
+        try {
+            Object mine = attrs != null ? attrs.get("connToken") : null;
+            if (mine == null) {
+                return false;
+            }
+            String latest = redisTemplate.opsForValue().get("pc:online:conn:" + pcId + ":" + clientType);
+            return latest != null && !latest.equals(mine.toString());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     @EventListener
     public void handleSessionDisconnect(SessionDisconnectEvent event) {
         String sessionId = event.getSessionId();
@@ -124,7 +142,11 @@ public class WebSocketDisconnectListener {
                     pcId = redisTemplate.opsForValue().get("pc:login:" + username);
                     System.out.println("[PC_ONLINE] pcDeviceId为空，通过pc:login:" + username + " 反查得到 pcId=" + pcId);
                 }
-                if (pcId != null && !pcId.isEmpty()) {
+                if (pcId != null && !pcId.isEmpty() && hasNewerPcConnection(attrs, clientType, pcId)) {
+                    // 这台电脑重连时常常是「新连接先握手，旧连接过几秒到一分钟才断」。旧连接断开时不能动在线标记：
+                    // 那是新连接刚写的，删了这台电脑明明连着却被当成不在线（远程控制报「对方不在线」，12-11 实测）。
+                    System.out.println("[PC_ONLINE] >>> " + pcId + " 已有更新的 " + clientType + " 连接，这条旧连接断开不清在线标记");
+                } else if (pcId != null && !pcId.isEmpty()) {
                     String currentOnline = redisTemplate.opsForValue().get("pc:online:" + pcId);
                     Long ttl = redisTemplate.getExpire("pc:online:" + pcId);
                     System.out.println("[PC_ONLINE] 断线方=" + clientType + ", Redis当前pc:online:" + pcId + "=" + currentOnline + ", TTL=" + ttl + "s");
