@@ -569,6 +569,7 @@ QtObject {
         "rc.q_smooth":           { "zh": "流畅",           "en": "Smooth",              "ru": "Плавно" },
         "rc.q_standard":         { "zh": "标准",           "en": "Standard",            "ru": "Стандарт" },
         "rc.q_hd":               { "zh": "高清",           "en": "HD",                  "ru": "HD" },
+        "rc.q_original":         { "zh": "原画",           "en": "Original",            "ru": "Оригинал" },
         "rc.input_on":           { "zh": "键鼠控制：开",   "en": "Input: on",           "ru": "Ввод: вкл" },
         "rc.input_off":          { "zh": "键鼠控制：关",   "en": "Input: off",          "ru": "Ввод: выкл" },
         "rc.view_only":          { "zh": "键鼠控制已关：只看，不操作", "en": "Input is off: view only", "ru": "Ввод выключен: только просмотр" },

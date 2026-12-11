@@ -46,7 +46,7 @@ QtObject {
     // 键鼠控制：inputAvailable = 和对方的键鼠通道已打开；inputEnabled = 工具条上的开关（每次连接默认开）
     readonly property bool inputAvailable: RcBackend.inputAvailable
     readonly property bool inputEnabled: RcBackend.inputEnabled
-    // 画质（0 流畅 / 1 标准 / 2 高清）和屏幕：以对方回报的为准
+    // 画质（0 流畅 / 1 标准 / 2 高清 / 3 原画）和屏幕：以对方回报的为准
     readonly property int quality: RcBackend.quality
     readonly property int screenIndex: RcBackend.screenIndex
     readonly property int screenCount: RcBackend.screenCount

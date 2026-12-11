@@ -52,7 +52,7 @@ class RcBackend : public QObject
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY statsChanged)
     Q_PROPERTY(bool relayed READ relayed NOTIFY statsChanged)                       // true = 走中转
     // 画质 / 屏幕（P4）：以被控端回报的为准
-    Q_PROPERTY(int quality READ quality NOTIFY viewChanged)                         // 0 流畅 / 1 标准 / 2 高清
+    Q_PROPERTY(int quality READ quality NOTIFY viewChanged)                         // 0 流畅 / 1 标准 / 2 高清 / 3 原画
     Q_PROPERTY(int screenIndex READ screenIndex NOTIFY viewChanged)
     Q_PROPERTY(int screenCount READ screenCount NOTIFY viewChanged)
     // 传文件（P4，控制端 → 被控端）
@@ -117,7 +117,7 @@ public:
     Q_INVOKABLE void cancelConnect();
     Q_INVOKABLE void disconnectSession();
     Q_INVOKABLE void clearConnectError();
-    /** 控制端：让对方换画质（0 流畅 / 1 标准 / 2 高清）、换下一块屏幕 */
+    /** 控制端：让对方换画质（0 流畅 / 1 标准 / 2 高清 / 3 原画）、换下一块屏幕 */
     Q_INVOKABLE void setQuality(int quality);
     Q_INVOKABLE void nextScreen();
     /** 控制端：弹系统的选文件框，选中的发给对方；或者直接给一批文件地址（拖进来的） */

@@ -14,7 +14,7 @@
 // 加参数 --dump-stats 在结束前把 webrtcbin 的统计信息原文打出来（排查用）。
 //
 // 坏网络模式（查花屏 / 黑屏用，不跑上面那些功能检查）：
-//   rc_loopback_test --impair <条件> [--tier 0|1|2] [--seconds N] [--jitter 毫秒]
+//   rc_loopback_test --impair <条件> [--tier 0|1|2|3] [--seconds N] [--jitter 毫秒]
 // 两端不直接连，中间插一个本机 UDP 转发，被控端 → 控制端这个方向（画面）按 <条件> 弄坏：
 //   rate=20000   限速 20000kbps，超过的排队等、不丢（像走 TCP 中转、慢链路）
 //   queue=200    配合 rate：排队超过 200ms 的丢掉（不写 = 一直排）
@@ -22,7 +22,7 @@
 //   loss=1       随机丢 1% 的包
 //   delay=20     单程固定延迟 20ms（两个方向都加）
 //   none         什么都不加（对照：经过转发本身不该缺包）
-// 多个条件用逗号连：--impair rate=20000,delay=20。--tier 是画质档（默认 2 高清）；
+// 多个条件用逗号连：--impair rate=20000,delay=20。--tier 是画质档（默认 2 高清；3 = 原画，屏幕多大发多大）；
 // --jitter 是控制端的抖动缓冲毫秒数（默认 0 = 和产品一样自动按线路调；给个数就固定用它，比如 60 是 12-11 之前的老行为）。
 // 和产品一样先按标准档启动、再换到要测的那一档；跑 --seconds 秒（默认 20），期间两端每 5 秒一行统计，最后打一份汇总：
 // 坏帧多少、画面可能花了多久、关键帧到了几个。它是量具，不判 PASS / FAIL。
@@ -272,12 +272,12 @@ static int runImpaired(QGuiApplication &app, QTextStream &out)
     bool specOk = false;
     const ImpairSpec spec = ImpairSpec::parse(argValue(args, QStringLiteral("--impair"), QStringLiteral("none")), &specOk);
     if (!specOk) { out << "bad --impair value (see the comment at the top of rc_loopback_test.cpp)" << Qt::endl; return 2; }
-    const int tier = qBound(0, argValue(args, QStringLiteral("--tier"), QStringLiteral("2")).toInt(), 2);
+    const int tier = qBound(0, argValue(args, QStringLiteral("--tier"), QStringLiteral("2")).toInt(), 3);
     const int seconds = qBound(5, argValue(args, QStringLiteral("--seconds"), QStringLiteral("20")).toInt(), 300);
     const int jitterMs = qBound(0, argValue(args, QStringLiteral("--jitter"), QStringLiteral("0")).toInt(), 2000);
     // 和 rcbackend.cpp 的 kTiers 保持一致
     struct Tier { int maxW, maxH, fps, kbps; };
-    const Tier tiers[3] = { { 1280, 720, 20, 1500 }, { 1920, 1080, 30, 4000 }, { 2560, 1440, 60, 10000 } };
+    const Tier tiers[4] = { { 1280, 720, 20, 1500 }, { 1920, 1080, 30, 4000 }, { 2560, 1440, 60, 10000 }, { 3840, 2160, 60, 20000 } };
 
     const QList<RcScreen> screens = rcScreens();
     if (screens.isEmpty()) { out << "no screen" << Qt::endl; return 2; }

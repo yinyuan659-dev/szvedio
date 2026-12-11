@@ -40,7 +40,7 @@ set -o pipefail
 TURN_PORT=3478
 MIN_PORT="${MIN_PORT:-49160}"
 MAX_PORT="${MAX_PORT:-49999}"
-MAX_MBPS="${MAX_MBPS:-12}"                 # 每条中转地址的限速（Mbps，上下行分开算）；0 = 不限
+MAX_MBPS="${MAX_MBPS:-25}"                 # 每条中转地址的限速（Mbps，上下行分开算）；0 = 不限。12-11 起 25：PC「原画」档码率上限 20 Mbps，要留出重传的余量
 # 中转地址（allocation）的数量上限。注意它不等于「远程控制的次数」：
 #   - 一次远程控制，两台电脑拿到的是同一个临时账号（后端 RemoteControlService.iceServers）；
 #   - 每台电脑会对「udp 接入」「tcp 接入」各申请中转地址，有几块网卡（含虚拟网卡）还会各申请一遍，

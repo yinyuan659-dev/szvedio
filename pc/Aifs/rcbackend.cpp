@@ -39,13 +39,18 @@ namespace {
 
 enum { StateIdle = 0, StateConnecting = 1, StateConnected = 2 };
 
-// 画质三档：发出去的画面不超过这个尺寸（屏幕更小就按屏幕，不放大）、帧率、码率
+// 画质四档：发出去的画面不超过这个尺寸（屏幕更小就按屏幕，不放大）、帧率、码率上限
+// （码率是上限不是定值：画面不动时编码器用不满，动得越多越接近上限）。
+// 原画（12-11 加）：屏幕多大发多大（到 4K 为止），屏幕超过 2560×1440 时文字才不会因为缩小而发虚；
+// 屏幕本来就不超过 2560×1440 的，它和高清的区别只有码率上限。老版本的被控端不认第 4 档，会回报它当前的档。
 struct RcTier { int maxW, maxH, fps, kbps; };
-const RcTier kTiers[3] = {
-    { 1280, 720, 20, 1500 },     // 流畅
-    { 1920, 1080, 30, 4000 },    // 标准
-    { 2560, 1440, 60, 10000 },   // 高清
+const RcTier kTiers[] = {
+    { 1280, 720, 20, 1500 },     // 0 流畅
+    { 1920, 1080, 30, 4000 },    // 1 标准
+    { 2560, 1440, 60, 10000 },   // 2 高清
+    { 3840, 2160, 60, 20000 },   // 3 原画
 };
+const int kTierCount = int(sizeof(kTiers) / sizeof(kTiers[0]));
 
 QString jsonLine(const QJsonObject &o)
 {
@@ -679,7 +684,7 @@ void RcBackend::buildViewerPeer(int gen)
         if (message.size() > 256) return;
         const QJsonObject o = QJsonDocument::fromJson(message.toUtf8()).object();
         if (o.value("t").toString() != QLatin1String("view")) return;
-        m_quality = qBound(0, o.value("q").toInt(1), 2);
+        m_quality = qBound(0, o.value("q").toInt(1), kTierCount - 1);
         m_screenCount = qBound(1, o.value("screens").toInt(1), 16);
         m_screenIndex = qBound(0, o.value("screen").toInt(0), m_screenCount - 1);
         RCLOG << "对方回报：画质档 " << m_quality << "，屏幕 " << (m_screenIndex + 1) << "/" << m_screenCount;
@@ -887,7 +892,7 @@ void RcBackend::applyHostView(int quality, int screen)
 {
     if (!m_host) return;
     const QList<RcScreen> screens = rcScreens();   // 每次重新取：屏幕可能刚插拔过
-    if (quality < 0 || quality > 2 || screen < 0 || screen >= screens.size()) {
+    if (quality < 0 || quality >= kTierCount || screen < 0 || screen >= screens.size()) {
         RCLOG << "对方要的画质 / 屏幕不存在，忽略：画质档 " << quality << " 屏幕 " << screen << "（本机 " << screens.size() << " 块）";
         m_hostScreens = screens;
         m_hostScreen = qBound(0, m_hostScreen, qMax(0, int(screens.size()) - 1));
@@ -922,7 +927,7 @@ void RcBackend::sendHostView()
 // 控制端：界面先跟着变，被控端回报后再以回报为准
 void RcBackend::setQuality(int quality)
 {
-    if (!m_viewer || quality < 0 || quality > 2 || quality == m_quality) return;
+    if (!m_viewer || quality < 0 || quality >= kTierCount || quality == m_quality) return;
     if (!m_viewer->sendData(jsonLine({ {"t", "q"}, {"q", quality} }))) return;
     RCLOG << "要求对方换画质档 " << quality;
     m_quality = quality;

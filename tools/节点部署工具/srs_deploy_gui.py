@@ -609,7 +609,7 @@ class App(tk.Tk):
         # ---- ToDesk 专属 ----
         self.f_td = ttk.LabelFrame(self, text=f"ToDesk 节点参数（coturn，TCP + UDP {TURN_PORT}，UDP {TURN_MIN_PORT}-{TURN_MAX_PORT}）")
         self.v_td_secret = tk.StringVar()
-        self.v_td_mbps = tk.StringVar(value="12")
+        self.v_td_mbps = tk.StringVar(value="25")
         self.v_td_tick = tk.BooleanVar(value=True)
         self.v_td_force = tk.BooleanVar(value=False)
         r = 0
@@ -784,7 +784,7 @@ class App(tk.Tk):
 
     def _td_env(self, mode: str) -> list[str]:
         """中转密钥那一行不在这里：密钥可能要到工作线程里才从主服务器读到，读到后再加（见 _worker）"""
-        env = [f"export MAX_MBPS={shlex.quote(self.v_td_mbps.get().strip() or '12')}"]
+        env = [f"export MAX_MBPS={shlex.quote(self.v_td_mbps.get().strip() or '25')}"]
         pub = self.v_pubip.get().strip()
         if pub:
             env.append(f"export PUBLIC_IP={shlex.quote(pub)}")
@@ -833,7 +833,7 @@ class App(tk.Tk):
                 messagebox.showwarning(APP_TITLE, "勾了「自动勾上 ToDesk」就要填主服务器 root 密码；\n"
                                                   "不想填就把那个勾去掉，装完自己到总后台勾。")
                 return
-            if not UINT_RE.fullmatch(self.v_td_mbps.get().strip() or "12"):
+            if not UINT_RE.fullmatch(self.v_td_mbps.get().strip() or "25"):
                 messagebox.showwarning(APP_TITLE, "每条中转限速 必须是非负整数")
                 return
             if mode == "install" and not messagebox.askyesno(

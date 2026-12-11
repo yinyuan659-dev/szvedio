@@ -4,7 +4,7 @@ import QtMultimedia
 import Aifs.Components 1.0
 
 // 远程控制：控制对方中的画面（工具条 + 对方桌面）。
-//   画面 + 鼠标键盘控制（RcInputArea 盖在画面上收事件）+ 画质三档 / 换屏幕 / 全屏 / 传文件。
+//   画面 + 鼠标键盘控制（RcInputArea 盖在画面上收事件）+ 画质四档 / 换屏幕 / 全屏 / 传文件。
 //   Ctrl+Alt+Del 发不到对方（Windows 的限制），点了给说明。
 // 状态只读写 RemoteControlStore，不碰 MainPage。全屏时窗口怎么变由 RemoteControlHost 管。
 Rectangle {
@@ -280,7 +280,7 @@ Rectangle {
 
             Item { implicitWidth: 4; implicitHeight: 1 }
 
-            // 画质三档：对方按档位改分辨率 / 帧率 / 码率，连接不断
+            // 画质四档：对方按档位改分辨率 / 帧率 / 码率，连接不断（原画 = 对方屏幕多大发多大，到 4K 为止）
             Text {
                 text: I18n.t("rc.quality")
                 font.family: "PingFang HK"
@@ -290,7 +290,7 @@ Rectangle {
             Row {
                 spacing: 4
                 Repeater {
-                    model: ["rc.q_smooth", "rc.q_standard", "rc.q_hd"]
+                    model: ["rc.q_smooth", "rc.q_standard", "rc.q_hd", "rc.q_original"]
                     delegate: ToolButton {
                         required property int index
                         required property string modelData
