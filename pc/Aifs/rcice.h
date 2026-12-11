@@ -48,6 +48,26 @@ inline QStringList rcTurnUris(const QJsonArray &iceServers)
     return out;
 }
 
+/**
+ * 同 rcTurnUris，但 udpOkServer（"host:port"，刚用 UDP 探测通了的那个打洞地址）所在的节点只留 UDP 的中转地址。
+ * 原因：同一个节点的 UDP、TCP 两种中转地址，两种都申请得到，但只会留下先回来的那个（12-11 实测 + 节点日志：
+ * 每轮只剩一条，剩哪条不固定）。剩下 TCP 的话画面要过 TCP，大关键帧到得晚，控制端就是黑底残影。
+ * 那个节点 UDP 既然通，就只要 UDP 的；UDP 探测不通的节点两种都留着（那种网络只有 TCP 能救）。
+ * 返回值里带账号密码，**不要写日志**。
+ */
+inline QStringList rcTurnUrisPreferUdp(const QJsonArray &iceServers, const QString &udpOkServer)
+{
+    QStringList out;
+    const QStringList all = rcTurnUris(iceServers);
+    for (const QString &uri : all) {
+        // turn://用户名:密码@host:port?transport=tcp（用户名、密码已做百分号编码，里面不会有 @ 和 ?）
+        const QString hostPort = uri.section(QLatin1Char('@'), -1).section(QLatin1Char('?'), 0, 0);
+        if (!udpOkServer.isEmpty() && hostPort == udpOkServer && uri.endsWith(QLatin1String("transport=tcp"))) continue;
+        out << uri;
+    }
+    return out;
+}
+
 /** 中转节点的地址（不带账号），给日志看 */
 inline QStringList rcTurnHosts(const QJsonArray &iceServers)
 {

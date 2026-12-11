@@ -405,6 +405,6 @@ target_include_directories(rc_loopback_test PRIVATE
 target_compile_definitions(rc_loopback_test PRIVATE GST_USE_UNSTABLE_API)
 target_link_directories(rc_loopback_test PRIVATE ${GSTREAMER_LIB_DIR})
 target_link_libraries(rc_loopback_test PRIVATE
-    Qt6::Gui Qt6::Multimedia
+    Qt6::Gui Qt6::Multimedia Qt6::Network
     gstreamer-1.0 gstapp-1.0 gstvideo-1.0 gstsdp-1.0 gstwebrtc-1.0 gobject-2.0 glib-2.0
 )

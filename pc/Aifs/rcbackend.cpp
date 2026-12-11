@@ -112,17 +112,19 @@ public:
         const quint16 port = colon > 0 ? m_current.mid(colon + 1).toUShort() : 3478;
         const int round = ++m_round;
         m_timer.start();   // 域名解析卡住也算在这 700ms 里
+        // 已经是 IP 的直接发。不能交给 lookupHost：它对 IP 做的是「反查域名」，常常超过 700ms，
+        // 结果排第一的自己节点（后端下发的就是 IP）每次都被判成「没回应」。
+        QHostAddress literal;
+        if (literal.setAddress(host)) {
+            if (literal.protocol() == QAbstractSocket::IPv4Protocol) sendRequest(literal, port);
+            else next();
+            return;
+        }
         QHostInfo::lookupHost(host, this, [this, round, port](const QHostInfo &info) {
             if (round != m_round) return;
             for (const QHostAddress &a : info.addresses()) {
                 if (a.protocol() != QAbstractSocket::IPv4Protocol) continue;
-                // STUN Binding Request：类型 0x0001，长度 0，魔数 0x2112A442，12 字节事务号
-                QByteArray req(20, '\0');
-                req[1] = 0x01;
-                req[4] = 0x21; req[5] = 0x12; req[6] = char(0xA4); req[7] = 0x42;
-                for (int i = 8; i < 20; ++i) req[i] = char(QRandomGenerator::global()->bounded(256));
-                m_txid = req.mid(8, 12);
-                m_socket.writeDatagram(req, a, port);
+                sendRequest(a, port);
                 return;
             }
             next();
@@ -133,6 +135,17 @@ signals:
     void finished(const QString &server);
 
 private:
+    void sendRequest(const QHostAddress &address, quint16 port)
+    {
+        // STUN Binding Request：类型 0x0001，长度 0，魔数 0x2112A442，12 字节事务号
+        QByteArray req(20, '\0');
+        req[1] = 0x01;
+        req[4] = 0x21; req[5] = 0x12; req[6] = char(0xA4); req[7] = 0x42;
+        for (int i = 8; i < 20; ++i) req[i] = char(QRandomGenerator::global()->bounded(256));
+        m_txid = req.mid(8, 12);
+        m_socket.writeDatagram(req, address, port);
+    }
+
     void onReadyRead()
     {
         while (m_socket.hasPendingDatagrams()) {
@@ -392,7 +405,8 @@ void RcBackend::buildHostPeer(const QString &why)
                 if (m_hostSession != sid || m_hostGen != gen || m_host) return;
                 RcPeer::Options o;
                 o.stunServer = stun;
-                o.turnUris = rcTurnUris(m_hostIce);
+                o.turnUris = rcTurnUrisPreferUdp(m_hostIce, stun);
+                if (o.turnUris.size() != rcTurnUris(m_hostIce).size()) RCLOG << "中转：节点 " << stun << " 的 UDP 是通的，只用它的 UDP 中转地址";
                 m_hostScreens = rcScreens();
                 m_hostScreen = qBound(0, m_hostScreen, qMax(0, int(m_hostScreens.size()) - 1));
                 const RcTier &tier = kTiers[m_hostQuality];
@@ -610,9 +624,16 @@ void RcBackend::buildViewerPeer(int gen)
     RCLOG << "控制端建连接 #" << gen;
     RcPeer::Options o;
     o.stunServer = m_viewerStun;
-    o.turnUris = rcTurnUris(m_viewerIce);
+    o.turnUris = rcTurnUrisPreferUdp(m_viewerIce, m_viewerStun);
+    if (o.turnUris.size() != rcTurnUris(m_viewerIce).size()) RCLOG << "中转：节点 " << m_viewerStun << " 的 UDP 是通的，只用它的 UDP 中转地址";
     m_viewer = new RcPeer(RcPeer::Viewer, this);
     m_viewer->setVideoSink(m_sink);
+    // 连上那一刻常常还取不到线路（见 viewerMediaUp 里那行「没取到」）：RcPeer 稍后从统计里取到了再报一次
+    connect(m_viewer, &RcPeer::linkKnown, this, [this, gen](bool relayed) {
+        if (gen != m_viewerGen || m_relayed == relayed) return;
+        m_relayed = relayed;
+        emit statsChanged();
+    });
     connect(m_viewer, &RcPeer::localDescription, this, [this, sid, gen](const QString &type, const QString &sdp) {
         QJsonObject e;
         e["sdp"] = sdp;

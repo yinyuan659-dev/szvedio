@@ -45,7 +45,9 @@ public:
         int fps = 30;
         int bitrateKbps = 4000;
         // 以下只有 Viewer 用
-        int jitterMs = 60;           // 抖动缓冲
+        // 抖动缓冲（毫秒）。0 = 自动：先按最保守的（中转）给，连上知道线路后再调——局域网 60 / 直连 120 / 中转 250，
+        // 之后还有包来晚被扔就再加大（最多 600）。缓冲小了，重传的包和大关键帧的尾巴赶不上，画面就坏。
+        int jitterMs = 0;
     };
 
     explicit RcPeer(Role role, QObject *parent = nullptr);
@@ -88,6 +90,27 @@ public:
     /** webrtcbin 的统计信息原文（排查用，同步调用，几毫秒） */
     QString statsDump() const;
 
+    /**
+     * 这条连接从 start() 到现在的累计数（只看不改，主线程调用）。
+     * 「坏帧」= 自己缺包，或者它参考的前一帧缺包的帧：解出来不可能是对的（花屏 / 黑底残影），
+     * 要到下一个完整的关键帧才恢复。这些帧在解包那一步就丢掉、不显示，画面停在上一帧。
+     * 按收到的 RTP 包算出来的，不依赖解码器报不报错。
+     */
+    struct Totals {
+        // 控制端
+        quint64 framesIn = 0;         // 收到的帧
+        quint64 framesShown = 0;      // 交给界面显示的帧
+        quint64 keyframesOk = 0;      // 完整收到的关键帧
+        quint64 badFrames = 0;        // 坏帧
+        quint64 brokenMs = 0;         // 参考链断着的总时长（= 画面因缺包停住的时长）
+        quint64 missingPackets = 0;   // 抖动缓冲之后还缺的包（重传没补回来，或来晚了被扔掉）
+        // 被控端
+        quint64 encFrames = 0;        // 编码器出的帧
+        quint64 encKeyframes = 0;     // 其中的关键帧
+        quint64 encBytes = 0;
+    };
+    Totals totals() const;
+
     /** 第一个可用的 H.264 编码器描述（带参数的管线片段）；都不可用返回空。结果按进程缓存 */
     static QString pickEncoder(int bitrateKbps, int fps, QString *nameOut = nullptr);
 
@@ -100,6 +123,10 @@ signals:
     void videoSizeChanged(int width, int height);
     /** Viewer：最近一秒实际显示的帧数 */
     void fpsChanged(int fps);
+    /** 运行统计：传画面期间每 5 秒一行（同一行也写进 rc.txt） */
+    void statsLine(const QString &line);
+    /** 实际选中的线路确定了 / 变了：relayed = 经中转 */
+    void linkKnown(bool relayed);
     void dataChannelOpenChanged(bool open);
     void dataMessage(const QString &text);
     void fileChannelOpenChanged(bool open);
@@ -109,6 +136,8 @@ signals:
 
 private:
     struct BusHook;                          // GStreamer 总线回调（.cpp 里定义）
+    struct Meter;                            // 运行统计用的计数器和探针（.cpp 里定义）
+    struct NetSample;                        // 一次 get-stats 里用得上的数（.cpp 里定义）
     struct ChannelCtx { RcPeer *self; int kind; };
 
     // GStreamer 回调（在 GStreamer 的线程里，只做最少的事，再转到主线程）
@@ -125,7 +154,12 @@ private:
     static void onChannelClose(void *channel, void *user);
     static void onChannelString(void *channel, char *text, void *user);
     static void onChannelBytes(void *channel, void *bytes, void *user);
+    static void onStatsReady(GstPromise *promise, void *user);
 
+    void requestStats();
+    void logStats(const NetSample &sample);
+    void checkKeyframe();
+    void applyJitter(int ms, const QString &why);
     void attachChannel(int kind, void *channel);   // 接管一个引用
     void setChannelOpen(int kind, bool open);
     bool setHostCaps(int width, int height, int fps);
@@ -162,6 +196,18 @@ private:
     int m_videoWidth = 0;
     int m_videoHeight = 0;
     QTimer m_fpsTimer;
+
+    // 运行统计
+    Meter *m_meter;
+    QTimer m_statsTimer;
+
+    // Viewer：缺关键帧时主动向对方要；抖动缓冲按线路调
+    GstPad *m_videoPad = nullptr;    // webrtcbin 出画面的那个口（持一个引用；m_frameMutex 保护）
+    QTimer m_keyTimer;
+    qint64 m_lastKeyRequestUs = 0;
+    int m_keyRequests = 0;
+    bool m_jitterAuto = false;
+    int m_jitterMs = 0;
 };
 
 #endif // RCPEER_H
