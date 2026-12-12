@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12-12 晚后端卡死：哈希强度 10 怎么就把 CPU 占满了</title>
+<style>
+  :root { --ink:#1f2d3d; --sub:#5b6b7b; --line:#dfe5ea; --bg:#f4f6f8; --card:#fff;
+          --blue:#1565c0; --orange:#ef6c00; --grey:#78909c; --red:#c62828; --green:#2e7d32; --purple:#6a1b9a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.65 "PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+  .wrap { max-width:1080px; margin:0 auto; padding:28px 20px 60px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  h2 { font-size:19px; margin:0 0 4px; }
+  .lead { color:var(--sub); margin:0 0 18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px 22px; margin:18px 0; }
+  .answer { border-left:5px solid var(--blue); }
+  .answer b { color:var(--blue); }
+  .note { color:var(--sub); font-size:13px; }
+  .tag { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; background:#fff3e0; color:#e65100; margin-left:6px; vertical-align:middle; }
+  .tag.ok { background:#e8f5e9; color:var(--green); }
+  canvas { display:block; width:100%; border-radius:8px; background:#fbfcfd; border:1px solid var(--line); }
+  button { font:inherit; padding:6px 14px; border-radius:8px; border:1px solid #cfd8dc; background:#fafbfc; color:var(--ink); cursor:pointer; }
+  button:hover { background:#eceff1; }
+  button.primary { background:var(--blue); border-color:var(--blue); color:#fff; }
+  button.primary:hover { background:#0d47a1; }
+  button.on { background:#e3f2fd; border-color:var(--blue); color:var(--blue); }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px 22px; margin:12px 0; }
+  .ctl label { display:flex; justify-content:space-between; font-size:13px; color:var(--sub); }
+  .ctl label b { color:var(--ink); }
+  .ctl input[type=range] { width:100%; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:12px 0 4px; }
+  .stat { background:#f7f9fa; border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+  .stat .k { font-size:12px; color:var(--sub); }
+  .stat .v { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .verdict { font-weight:600; padding:8px 12px; border-radius:8px; margin-top:10px; }
+  .verdict.run { background:#eceff1; color:var(--sub); }
+  .verdict.good { background:#e8f5e9; color:var(--green); }
+  .verdict.bad { background:#ffebee; color:var(--red); }
+  .legend { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13px; color:var(--sub); margin:8px 0; }
+  .legend i { display:inline-block; width:14px; height:4px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+  .caption { min-height:74px; background:#f7f9fa; border:1px solid var(--line); border-radius:8px; padding:10px 14px; margin-top:10px; }
+  .caption .t { font-weight:600; color:var(--blue); font-variant-numeric:tabular-nums; }
+  .events { margin:12px 0 0; padding:0; list-style:none; font-size:14px; columns:2; column-gap:26px; }
+  .events li { break-inside:avoid; padding:3px 8px; border-radius:6px; cursor:pointer; color:var(--sub); }
+  .events li b { font-variant-numeric:tabular-nums; margin-right:6px; color:var(--ink); }
+  .events li.now { background:#e3f2fd; color:var(--ink); }
+  .events li.done { color:var(--ink); }
+  @media (max-width:720px) { .events { columns:1; } }
+  .loop { position:relative; height:330px; }
+  .node { position:absolute; width:176px; padding:9px 10px; text-align:center; font-size:14px; border-radius:10px;
+          border:2px solid var(--line); background:#fff; transition:all .25s; }
+  .node.hot { border-color:var(--orange); background:#fff3e0; transform:scale(1.06); box-shadow:0 4px 14px rgba(239,108,0,.25); }
+  .node.cut { border-color:var(--green); background:#e8f5e9; }
+  .loop svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  table { border-collapse:collapse; width:100%; font-size:14px; margin-top:8px; }
+  th, td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; }
+  th { color:var(--sub); font-weight:500; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>哈希强度 10，怎么就把 CPU 占满了？</h1>
+<p class="lead">2026-12-12 晚后端约 22:01–22:27 不应答。这一页先回答这个问题，再按当晚量到的数字回放全过程。</p>
+
+<div class="card answer">
+  <h2>一句话</h2>
+  <p style="margin:6px 0 0">不是强度 10 太高。算一次密码哈希大约 0.1 秒，平时每分钟十几次登录，连一个核的十分之一都用不到。<br>
+  出事是因为<b>同一时刻要算的次数太多</b>：重启后约 240 个客户端一起重新登录，等不到结果就再登一次，实测每分钟约 1,190 次登录，每次算 2 遍哈希——<b>4 个核全拿来算密码也刚好只够</b>，别的事就没人干了，于是更慢，于是重试更多。</p>
+  <table>
+    <tr><th></th><th>每分钟登录</th><th>每次算几遍</th><th>要用掉的 CPU（按一遍 0.1 秒）</th></tr>
+    <tr><td>平时（当晚恢复后量的）</td><td class="n">约 15</td><td class="n">2</td><td class="n">0.05 个核</td></tr>
+    <tr><td>重启后的风暴（22:26 那一分钟）</td><td class="n">约 1,190</td><td class="n">2</td><td class="n">约 4 个核 = 全部</td></tr>
+  </table>
+  <p class="note">「一遍 0.1 秒」是强度 10 的常见值，那台服务器上没有实测。登录次数是 nginx 日志里数出来的。
+  「算 2 遍」是电脑子进程的登录（代码里确认过，当晚的登录大部分是它）；其他登录是 1 遍，这里统一按 2 遍粗算。</p>
+</div>
+
+<div class="card">
+  <h2>自己试：什么情况下会卡死 <span class="tag">示意模型，不是精确还原</span></h2>
+  <p class="note" style="margin:2px 0 8px">点「重启后端」：所有客户端同时掉线、同时重新登录。每个圆点是一个客户端：橙色 = 在等登录结果，绿色 = 登上了。
+  客户端等够「超时」还没结果就放弃这次、马上再登一次；它放弃的那次请求后端并不知道，照样会排到、照样把哈希算完（白算）。
+  中间的蓝条是每个 CPU 核正在算的那一次登录，右边的橙线是后端里排着队的登录数。</p>
+  <div class="row" id="presets">
+    <button data-p="normal">① 当晚的规模，机器按正常速度</button>
+    <button data-p="slow">② 同样规模，刚启动的后端慢 5 倍</button>
+    <button data-p="limit">③ 在 ② 的基础上加登录限流</button>
+    <button data-p="noretry">④ 在 ② 的基础上客户端不重试</button>
+    <button data-p="strength12">⑤ 把强度调到 12</button>
+  </div>
+  <div class="grid">
+    <div class="ctl"><label>客户端数 <b id="vN"></b></label><input type="range" id="pN" min="20" max="600" step="10"></div>
+    <div class="ctl"><label>CPU 核数 <b id="vC"></b></label><input type="range" id="pC" min="1" max="16" step="1"></div>
+    <div class="ctl"><label>哈希强度 <b id="vS"></b></label><input type="range" id="pS" min="6" max="13" step="1"></div>
+    <div class="ctl"><label>每次登录算几遍哈希 <b id="vH"></b></label><input type="range" id="pH" min="1" max="3" step="1"></div>
+    <div class="ctl"><label>机器比正常慢几倍 <b id="vK"></b></label><input type="range" id="pK" min="1" max="10" step="0.5"></div>
+    <div class="ctl"><label>客户端等多久算超时 <b id="vT"></b></label><input type="range" id="pT" min="2" max="30" step="1"></div>
+    <div class="ctl"><label>登录限流（每秒放进几个，0 = 不限） <b id="vR"></b></label><input type="range" id="pR" min="0" max="20" step="1"></div>
+    <div class="ctl"><label>超时后重试 <b id="vRetry"></b></label><input type="range" id="pRetry" min="0" max="1" step="1"></div>
+  </div>
+  <div class="row">
+    <button class="primary" id="simStart">重启后端</button>
+    <button id="simPause">暂停</button>
+    <span class="note" id="simCalc"></span>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="k">过了多久</div><div class="v" id="sT">0 秒</div></div>
+    <div class="stat"><div class="k">登上了</div><div class="v" id="sOk">0</div></div>
+    <div class="stat"><div class="k">后端里排队的登录</div><div class="v" id="sQ">0</div></div>
+    <div class="stat"><div class="k">已经发出的登录请求</div><div class="v" id="sReq">0</div></div>
+    <div class="stat"><div class="k">白算的哈希（客户端已放弃）</div><div class="v" id="sW">0%</div></div>
+    <div class="stat"><div class="k">被限流直接拒掉</div><div class="v" id="sRej">0</div></div>
+  </div>
+  <canvas id="sim" height="250"></canvas>
+  <div class="verdict run" id="simVerdict">调好参数，点「重启后端」。</div>
+  <p class="note">这个模型只有「登录排队 + 超时重试」这一件事，没有算重连握手、Redis、日志这些同样在抢 CPU 的工作，所以当晚的真实情况比 ① 糟。
+  ② 里的「慢 5 倍」是推测：刚启动的 Java 程序头几分钟本来就慢，而且几十个线程抢 4 个核时每个都更慢；具体慢多少当晚没量。</p>
+</div>
+
+<div class="card">
+  <h2>这个圈是怎么转起来、又是怎么断的</h2>
+  <div class="row" style="margin:6px 0 4px">
+    <button id="loopPlay" class="on">转起来</button>
+    <button id="loopCut">加上登录限流</button>
+    <span class="note" id="loopText"></span>
+  </div>
+  <div class="loop" id="loop">
+    <svg viewBox="0 0 1000 330" preserveAspectRatio="none">
+      <defs><marker id="ah" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#90a4ae"/></marker></defs>
+      <g stroke="#90a4ae" stroke-width="2" fill="none" marker-end="url(#ah)">
+        <!-- 方框宽度是固定像素、位置按百分比，窗口宽窄不同时方框占的横向范围不一样：箭头只画在两种情况下都空着的地方 -->
+        <path d="M312,50 L400,50"/><path d="M662,50 L750,50"/>
+        <path d="M865,92 L865,126"/><path d="M865,202 L865,240"/>
+        <path d="M748,276 L662,276"/><path d="M398,276 L312,276"/>
+        <path d="M165,240 L165,202"/><path id="backArrow" d="M312,146 L400,96"/>
+      </g>
+      <g id="cutMark" style="display:none"><line x1="338" y1="106" x2="374" y2="136" stroke="#c62828" stroke-width="5"/><line x1="374" y1="106" x2="338" y2="136" stroke="#c62828" stroke-width="5"/></g>
+    </svg>
+    <div class="node" style="left:6%;top:22px" data-i="0">高峰时重启后端<br><span class="note">350 多条连接全部断开</span></div>
+    <div class="node" style="left:41%;top:22px" data-i="1">所有客户端同时重连<br><span class="note">并且重新登录</span></div>
+    <div class="node" style="left:76%;top:22px" data-i="2">登录要算密码哈希<br><span class="note">子进程登录一次算 2 遍</span></div>
+    <div class="node" style="left:76%;top:132px" data-i="3">4 个核被哈希占满<br><span class="note">27 个线程同时在算</span></div>
+    <div class="node" style="left:76%;top:246px" data-i="4">别的请求排队<br><span class="note">健康检查 10 秒不回</span></div>
+    <div class="node" style="left:41%;top:246px" data-i="5">客户端等超时<br><span class="note">每台每分钟断开约 8 次</span></div>
+    <div class="node" style="left:6%;top:246px" data-i="6">断开、重连、再登录<br><span class="note">平均每个每分钟约 5 次</span></div>
+    <div class="node" style="left:6%;top:132px" data-i="7">登录请求更多<br><span class="note">每分钟约 1,190 次</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>当晚的全过程（实测数据回放）</h2>
+  <div class="row" style="margin:6px 0">
+    <button class="primary" id="tlPlay">播放</button>
+    <input type="range" id="tlSeek" min="0" max="1000" value="0" style="flex:1;min-width:200px">
+    <b id="tlClock" style="font-variant-numeric:tabular-nums;min-width:52px">21:55</b>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--blue)"></i>每分钟连接握手</span>
+    <span><i style="background:var(--orange)"></i>每分钟到达后端的登录</span>
+    <span><i style="background:var(--grey)"></i>每分钟断开</span>
+    <span><i style="background:var(--purple);height:10px"></i>每分钟被限流拒掉的登录</span>
+    <span><i style="background:var(--red)"></i>服务器负载（右边刻度，4 核）</span>
+    <span><i style="background:#ffcdd2;height:10px"></i>后端不应答</span>
+  </div>
+  <canvas id="tl" height="340"></canvas>
+  <div class="caption"><span class="t" id="capT"></span> <span id="capX"></span></div>
+  <ul class="events" id="evList"></ul>
+  <p class="note">数字来源：握手 / 登录 / 断开是后端日志按分钟数的，被拒的登录是 nginx 日志数的，负载是当时在服务器上读的（红点是每次读到的值）。
+  22:08–22:13 没有按分钟的数：那几分钟的后端日志随回滚时重建容器没了。22:03 是第一次测到不应答的时间，实际开始得可能更早。</p>
+</div>
+
+<div class="card">
+  <h2>所以要改的不是强度</h2>
+  <p style="margin:6px 0">把强度从 10 降到 8，一遍哈希便宜 4 倍，但密码被盗库后也更好破，而且重试的圈还在——人再多一些照样转起来。真正起作用的是不让这个圈转：</p>
+  <table>
+    <tr><th>做什么</th><th>效果</th></tr>
+    <tr><td>断线重连时用还没过期的登录凭证，不重新登录</td><td>重启后根本不用算哈希</td></tr>
+    <tr><td>重试加退避、随机错开</td><td>不会所有人同一秒一起冲</td></tr>
+    <tr><td>子进程登录从算 2 遍减到 1 遍</td><td>登录成本减半</td></tr>
+    <tr><td>登录限流长期保留（当晚就是靠它恢复的）</td><td>再出意外也只是慢，不会卡死</td></tr>
+    <tr><td>部署时慢慢断开连接、避开高峰</td><td>重连被摊开</td></tr>
+  </table>
+  <p class="note">完整方案见同目录的《后端扩容与稳定性方案.md》。以上都还没做。</p>
+</div>
+
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const dpr = Math.max(1, window.devicePixelRatio || 1);
+function fit(cv) {
+  // 画布的逻辑高度记在 data-h 里：下面会把 height 属性改成放大后的像素数，不能再从 height 属性读
+  if (!cv.dataset.h) { cv.dataset.h = cv.getAttribute("height"); cv.style.height = cv.dataset.h + "px"; }
+  const w = cv.clientWidth, h = +cv.dataset.h;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); return { g, w, h };
+}
+
+/* ================= 1. 模拟：登录排队 + 超时重试 ================= */
+const P = { N: 240, C: 4, S: 10, H: 2, K: 1, T: 7, R: 0, Retry: 1 };
+const PRESETS = {
+  normal:     { N: 240, C: 4, S: 10, H: 2, K: 1, T: 7, R: 0, Retry: 1 },
+  slow:       { N: 240, C: 4, S: 10, H: 2, K: 5, T: 7, R: 0, Retry: 1 },
+  limit:      { N: 240, C: 4, S: 10, H: 2, K: 5, T: 7, R: 2, Retry: 1 },
+  noretry:    { N: 240, C: 4, S: 10, H: 2, K: 5, T: 7, R: 0, Retry: 0 },
+  strength12: { N: 240, C: 4, S: 12, H: 2, K: 1, T: 7, R: 0, Retry: 1 },
+};
+const serviceSec = () => P.H * 0.1 * Math.pow(2, P.S - 10) * P.K;   // 一次登录占一个核多少秒
+function showParams() {
+  $("vN").textContent = P.N + " 个"; $("vC").textContent = P.C + " 核"; $("vS").textContent = P.S;
+  $("vH").textContent = P.H + " 遍"; $("vK").textContent = P.K + " 倍"; $("vT").textContent = P.T + " 秒";
+  $("vR").textContent = P.R ? "每秒 " + P.R + " 个" : "不限"; $("vRetry").textContent = P.Retry ? "会" : "不会";
+  for (const k of Object.keys(P)) $("p" + k).value = P[k];
+  const s = serviceSec(), cap = P.C / s;
+  $("simCalc").textContent = "一次登录占一个核 " + s.toFixed(2) + " 秒；" + P.C + " 核全算密码每秒最多 " + cap.toFixed(1)
+    + " 次；" + P.T + " 秒内最多处理 " + Math.floor(cap * P.T) + " 次（客户端有 " + P.N + " 个）";
+}
+for (const k of Object.keys(P)) $("p" + k).addEventListener("input", e => { P[k] = +e.target.value; markPreset(null); showParams(); });
+function markPreset(name) { for (const b of $("presets").children) b.classList.toggle("on", b.dataset.p === name); }
+$("presets").addEventListener("click", e => {
+  const name = e.target.dataset && e.target.dataset.p; if (!name) return;
+  Object.assign(P, PRESETS[name]); markPreset(name); showParams(); simReset(); simRun();
+});
+
+const SIM = { t: 0, running: false, paused: false, clients: [], queue: [], cores: [], sent: 0, wasted: 0, done: 0, rejected: 0,
+              tokens: 0, hist: [], verdict: "", limitSec: 180 };
+function simReset() {
+  SIM.t = 0; SIM.sent = 0; SIM.wasted = 0; SIM.done = 0; SIM.rejected = 0; SIM.hist = []; SIM.queue = []; SIM.verdict = "";
+  SIM.cores = Array.from({ length: P.C }, () => null);
+  SIM.clients = Array.from({ length: P.N }, () => ({ ok: false, req: 0, at: 0, next: 0 }));
+  SIM.tokens = P.R ? Math.max(4, P.R * 2) : 0;
+  SIM.running = false; SIM.paused = false; $("simPause").textContent = "暂停";
+}
+function sendLogin(c, i) {            // 客户端 i 发一次登录
+  c.req++; c.at = SIM.t; SIM.sent++;
+  if (P.R) {
+    if (SIM.tokens < 1) { SIM.rejected++; c.next = SIM.t + 3 + Math.random() * 2; c.req = -c.req; return; }   // 被限流：几秒后再来
+    SIM.tokens -= 1;
+  }
+  SIM.queue.push({ i, req: c.req });
+}
+function simStep(dt) {
+  SIM.t += dt;
+  if (P.R) SIM.tokens = Math.min(Math.max(4, P.R * 2), SIM.tokens + P.R * dt);
+  for (let i = 0; i < SIM.clients.length; i++) {
+    const c = SIM.clients[i]; if (c.ok) continue;
+    if (c.req === 0) { sendLogin(c, i); continue; }
+    if (c.req < 0) { if (SIM.t >= c.next) { c.req = -c.req; sendLogin(c, i); } continue; }      // 上次被限流拒了，到点重发
+    if (P.Retry && SIM.t - c.at > P.T) sendLogin(c, i);                                        // 等超时：放弃这次，再登一次
+  }
+  const s = serviceSec();
+  for (let k = 0; k < SIM.cores.length; k++) {
+    let job = SIM.cores[k];
+    if (job) {
+      job.left -= dt;
+      if (job.left <= 0) {
+        const c = SIM.clients[job.i]; SIM.done++;
+        if (!c.ok && c.req === job.req) c.ok = true; else SIM.wasted++;
+        job = SIM.cores[k] = null;
+      }
+    }
+    if (!job && SIM.queue.length) { const q = SIM.queue.shift(); SIM.cores[k] = { i: q.i, req: q.req, left: s, total: s }; }
+  }
+}
+function simRun() { if (!SIM.clients.length) simReset(); SIM.running = true; }
+$("simStart").addEventListener("click", () => { simReset(); simRun(); });
+$("simPause").addEventListener("click", () => { if (!SIM.running) return; SIM.paused = !SIM.paused; $("simPause").textContent = SIM.paused ? "继续" : "暂停"; });
+
+function simDraw() {
+  const { g, w, h } = fit($("sim")); g.clearRect(0, 0, w, h);
+  const ok = SIM.clients.reduce((n, c) => n + (c.ok ? 1 : 0), 0);
+  $("sT").textContent = SIM.t.toFixed(0) + " 秒"; $("sOk").textContent = ok + " / " + SIM.clients.length;
+  $("sQ").textContent = SIM.queue.length; $("sReq").textContent = SIM.sent;
+  $("sW").textContent = SIM.done ? Math.round(SIM.wasted * 100 / SIM.done) + "%" : "0%"; $("sRej").textContent = SIM.rejected;
+  // 左：客户端点阵
+  const leftW = Math.min(360, w * 0.36), n = SIM.clients.length;
+  const cols = Math.ceil(Math.sqrt(n * leftW / (h - 44))), rows = Math.ceil(n / cols);
+  const cell = Math.min((leftW - 16) / cols, (h - 44) / rows);
+  g.font = "12px sans-serif"; g.fillStyle = "#5b6b7b"; g.fillText("客户端", 10, 16);
+  for (let i = 0; i < n; i++) {
+    const c = SIM.clients[i], x = 10 + (i % cols) * cell + cell / 2, y = 28 + Math.floor(i / cols) * cell + cell / 2;
+    g.beginPath(); g.arc(x, y, Math.max(1.5, cell * 0.36), 0, 6.3);
+    g.fillStyle = c.ok ? "#43a047" : (c.req < 0 ? "#ce93d8" : "#fb8c00"); g.fill();
+  }
+  // 中：核
+  const mx = leftW + 20, coreW = Math.min(190, w * 0.2), ch = Math.min(26, (h - 50) / SIM.cores.length - 4);
+  g.fillStyle = "#5b6b7b"; g.fillText("CPU 核", mx, 16);
+  SIM.cores.forEach((job, k) => {
+    const y = 28 + k * (ch + 4);
+    g.fillStyle = "#eceff1"; g.fillRect(mx, y, coreW, ch);
+    if (job) { g.fillStyle = "#1565c0"; g.fillRect(mx, y, coreW * (1 - Math.max(0, job.left) / job.total), ch); }
+  });
+  // 右：排队长度曲线
+  const rx = mx + coreW + 30, rw = w - rx - 14, rh = h - 60, ry = 30;
+  g.fillStyle = "#5b6b7b"; g.fillText("排队的登录", rx, 16);
+  g.strokeStyle = "#dfe5ea"; g.strokeRect(rx, ry, rw, rh);
+  if (SIM.hist.length > 1) {
+    const maxQ = Math.max(50, ...SIM.hist.map(p => p[1])), maxT = Math.max(30, SIM.t);
+    g.beginPath();
+    SIM.hist.forEach((p, i) => { const x = rx + rw * p[0] / maxT, y = ry + rh - rh * p[1] / maxQ; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.strokeStyle = "#ef6c00"; g.lineWidth = 2; g.stroke(); g.lineWidth = 1;
+    g.fillStyle = "#5b6b7b"; g.fillText(String(maxQ), rx + 4, ry + 12); g.fillText("0", rx + 4, ry + rh - 4);
+    g.fillText(maxT.toFixed(0) + " 秒", rx + rw - 40, ry + rh + 14);
+  }
+  const v = $("simVerdict");
+  if (!SIM.clients.length || (!SIM.running && !SIM.verdict)) return;
+  if (SIM.verdict) { v.textContent = SIM.verdict; v.className = "verdict " + (SIM.verdict.startsWith("恢复") ? "good" : "bad"); }
+  else { v.textContent = "进行中……"; v.className = "verdict run"; }
+}
+let lastTs = 0;
+function frame(ts) {
+  const real = Math.min(0.05, (ts - lastTs) / 1000 || 0); lastTs = ts;
+  if (SIM.running && !SIM.paused) {
+    const speed = 6;                                   // 模拟时间比真实时间快 6 倍
+    let left = real * speed;
+    while (left > 0 && SIM.running) {
+      const dt = Math.min(0.02, left); left -= dt; simStep(dt);
+      if (!SIM.hist.length || SIM.t - SIM.hist[SIM.hist.length - 1][0] >= 0.25) SIM.hist.push([SIM.t, SIM.queue.length]);
+      const ok = SIM.clients.every(c => c.ok);
+      if (ok) { SIM.running = false; SIM.verdict = "恢复了：" + SIM.t.toFixed(0) + " 秒后所有客户端都登上了，一共发了 " + SIM.sent + " 次登录请求（" + SIM.clients.length + " 个客户端）。"; }
+      else if (SIM.t >= SIM.limitSec) {
+        SIM.running = false;
+        const n = SIM.clients.filter(c => c.ok).length;
+        SIM.verdict = "没恢复：" + SIM.limitSec + " 秒了还只有 " + n + " / " + SIM.clients.length + " 个登上，排队 " + SIM.queue.length + " 个、越排越长——后端一直在算客户端早就放弃的请求。";
+      }
+    }
+  }
+  simDraw(); tlTick(real); requestAnimationFrame(frame);
+}
+
+/* ================= 2. 圈 ================= */
+const LOOP = { i: 0, cut: false, play: true, acc: 0 };
+const loopNodes = [...document.querySelectorAll("#loop .node")];
+function loopShow() {
+  loopNodes.forEach(n => { const k = +n.dataset.i; n.classList.toggle("hot", k === LOOP.i && !(LOOP.cut && k === 1));
+                           n.classList.toggle("cut", LOOP.cut && (k === 7 || k === 1)); });
+  $("cutMark").style.display = LOOP.cut ? "" : "none";
+  $("loopText").textContent = LOOP.cut
+    ? "限流把多出来的登录直接挡在外面（回一句「太多了」），哈希不再占满 CPU，已连上的连接稳住，圈就断了。当晚 22:25:52 加上，22:27 恢复。"
+    : "没有东西挡着的时候，这个圈自己停不下来：当晚转了二十多分钟，回滚到旧包也一样。";
+}
+setInterval(() => {
+  if (!LOOP.play) return;
+  LOOP.i = LOOP.cut ? (LOOP.i >= 7 ? 7 : LOOP.i + 1) : (LOOP.i >= 7 ? 1 : LOOP.i + 1);
+  loopShow();
+}, 900);
+$("loopPlay").addEventListener("click", () => { LOOP.cut = false; LOOP.i = 0; LOOP.play = true; $("loopCut").classList.remove("on"); $("loopPlay").classList.add("on"); loopShow(); });
+$("loopCut").addEventListener("click", () => { LOOP.cut = true; LOOP.i = 4; $("loopCut").classList.add("on"); $("loopPlay").classList.remove("on"); loopShow(); });
+
+/* ================= 3. 时间线（实测数据）================= */
+const T0 = 21 * 60 + 55, T1 = 22 * 60 + 40;
+const mm = s => { const [h, m] = s.split(":"); return (+h) * 60 + (+m); };
+const WS = { "22:01":66,"22:02":183,"22:03":567,"22:04":803,"22:05":649,"22:06":644,"22:07":586,
+  "22:14":88,"22:15":220,"22:16":164,"22:17":350,"22:18":394,"22:19":427,"22:20":653,"22:21":802,"22:22":690,"22:23":798,"22:24":778,"22:25":729,"22:26":729,
+  "22:27":129,"22:28":112,"22:29":69,"22:30":63,"22:31":45,"22:32":42,"22:33":37,"22:34":31,"22:35":35,"22:36":32,"22:37":32 };
+const LOGIN = { "22:01":68,"22:02":204,"22:03":242,"22:04":202,"22:05":173,"22:06":238,"22:07":241,
+  "22:14":39,"22:15":177,"22:16":186,"22:17":216,"22:18":236,"22:19":256,"22:20":409,"22:21":476,"22:22":410,"22:23":498,"22:24":520,"22:25":537,"22:26":318,
+  "22:27":119,"22:28":97,"22:29":63,"22:30":24,"22:31":14,"22:32":20,"22:33":15,"22:34":7,"22:35":7,"22:36":10,"22:37":6 };
+const DISC = { "22:01":18,"22:02":119,"22:03":622,"22:04":765,"22:05":607,"22:06":581,"22:07":557,
+  "22:14":26,"22:15":222,"22:16":155,"22:17":319,"22:18":351,"22:19":402,"22:20":599,"22:21":728,"22:22":630,"22:23":726,"22:24":701,"22:25":649,"22:26":529,
+  "22:27":6,"22:28":10,"22:29":20,"22:30":18 };
+const R429 = { "22:25":53,"22:26":964,"22:27":603,"22:28":94,"22:29":0,"22:30":0,"22:31":0,"22:32":0,"22:33":0,"22:34":0,"22:35":0,"22:36":0,"22:37":0 };
+const LOAD = [[mm("22:05")+0.1,43.5],[mm("22:07")+0.1,47.9],[mm("22:08")+0.7,51.1],[mm("22:16")+0.15,65.2],[mm("22:16")+0.9,56.0],[mm("22:18")+0.8,51.9],
+  [mm("22:20")+0.5,51.2],[mm("22:21")+0.5,41.2],[mm("22:27")+0.1,35.8],[mm("22:28")+0.6,12.9],[mm("22:29")+0.5,6.4],[mm("22:34")+0.7,2.9],[mm("22:37")+0.5,2.6],[mm("22:38")+0.6,2.5]];
+const DOWN = [mm("22:03"), mm("22:27")];
+const EVENTS = [
+  ["21:55", "开始部署新后端。用的是「不停机」流程：先起一份新的，切过去，再换掉主的那份，再切回来。"],
+  ["21:57", "新包传到服务器，开始换包。"],
+  ["22:01", "换包过程中分两轮（各 40 秒）把 350 多条长连接全部断开。客户端开始一起重连、重新登录。"],
+  ["22:02", "部署脚本报告「完成，健康检查正常」。此时握手和登录已经在涨。"],
+  ["22:03", "部署后的核对：对后端的 8 个探测全部超时。后端活着，但 10 秒内不回任何请求。"],
+  ["22:04", "第一轮的峰值：每分钟 803 次握手、765 次断开。连上的几乎马上又断。"],
+  ["22:05", "服务器负载 43（4 核的机器，正常 2–3）。"],
+  ["22:08", "负载 51。握手数在缓慢回落，但后端仍不应答。"],
+  ["22:10", "决定：先回滚到上一版。"],
+  ["22:11", "开始回滚。回滚也是同一套换包流程，等于又重启一轮。"],
+  ["22:14", "旧包启动，开始接连接。"],
+  ["22:16", "回滚完成，线上是旧代码。负载到了最高的 65，仍然不应答——说明和新代码无关。"],
+  ["22:20", "让后端打印线程快照：200 个请求线程里 27 个同时在算登录密码的哈希，约 74 个在等 Redis，其余在排队。"],
+  ["22:21", "还在变坏：每分钟握手 802 次、登录 476 次。"],
+  ["22:25", "22:25:52 在 nginx 上给登录接口加限流：每秒只放 2 个进后端，多的立刻拒绝。"],
+  ["22:26", "这一分钟到 nginx 的登录请求约 1,190 次，其中 964 次被直接拒掉。CPU 开始空出来。"],
+  ["22:27", "后端恢复应答：健康检查 12 毫秒返回。每分钟断开从 600–700 次掉到 6 次。"],
+  ["22:28", "负载 12.9。被拒的登录只剩 94 次——客户端陆续登上，不再重试。"],
+  ["22:29", "负载 6.4。从这一分钟起，限流没有再挡过任何一次登录。"],
+  ["22:34", "负载 2.9，后端只占半个核左右。恢复正常。"],
+];
+const TL = { pos: T0, playing: false };
+const evList = $("evList");
+EVENTS.forEach((e, i) => { const li = document.createElement("li"); li.innerHTML = "<b>" + e[0] + "</b>" + e[1].split("。")[0] + "。";
+  li.addEventListener("click", () => { TL.pos = mm(e[0]) + 0.5; TL.playing = false; $("tlPlay").textContent = "播放"; }); evList.appendChild(li); });
+$("tlPlay").addEventListener("click", () => { if (TL.pos >= T1 - 0.01) TL.pos = T0; TL.playing = !TL.playing; $("tlPlay").textContent = TL.playing ? "暂停" : "播放"; });
+$("tlSeek").addEventListener("input", e => { TL.pos = T0 + (T1 - T0) * e.target.value / 1000; TL.playing = false; $("tlPlay").textContent = "播放"; });
+const fmt = t => { const m = Math.floor(t); return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+
+function tlTick(real) {
+  if (TL.playing) { TL.pos += real * 1.1; if (TL.pos >= T1) { TL.pos = T1; TL.playing = false; $("tlPlay").textContent = "重放"; } }   // 一分钟约 0.9 秒
+  $("tlSeek").value = Math.round((TL.pos - T0) / (T1 - T0) * 1000); $("tlClock").textContent = fmt(TL.pos);
+  let cur = -1; EVENTS.forEach((e, i) => { if (mm(e[0]) <= TL.pos) cur = i; });
+  [...evList.children].forEach((li, i) => { li.classList.toggle("now", i === cur); li.classList.toggle("done", i < cur); });
+  $("capT").textContent = cur >= 0 ? EVENTS[cur][0] : fmt(T0); $("capX").textContent = cur >= 0 ? EVENTS[cur][1] : "部署之前。按「播放」。";
+  tlDraw();
+}
+function tlDraw() {
+  const { g, w, h } = fit($("tl")); g.clearRect(0, 0, w, h);
+  const L = 46, R = 44, Tp = 14, B = 30, pw = w - L - R, ph = h - Tp - B;
+  const X = t => L + pw * (t - T0) / (T1 - T0), Y = v => Tp + ph - ph * v / 1250, YL = v => Tp + ph - ph * v / 70;
+  g.font = "12px sans-serif"; g.textBaseline = "middle";
+  // 不应答的时段
+  const dx0 = X(DOWN[0]), dx1 = X(Math.min(DOWN[1], Math.max(DOWN[0], TL.pos)));
+  if (TL.pos > DOWN[0]) { g.fillStyle = "#ffebee"; g.fillRect(dx0, Tp, dx1 - dx0, ph); }
+  // 网格和刻度
+  g.strokeStyle = "#e6ebef"; g.fillStyle = "#78909c";
+  for (let v = 0; v <= 1250; v += 250) { const y = Y(v); g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); g.textAlign = "right"; g.fillText(String(v), L - 6, y); }
+  g.fillStyle = "#c62828"; g.textAlign = "left"; for (let v = 0; v <= 70; v += 14) g.fillText(String(v), L + pw + 6, YL(v));
+  g.fillStyle = "#78909c"; g.textAlign = "center"; g.textBaseline = "top";
+  for (let t = T0; t <= T1; t += 5) { const x = X(t); g.fillText(fmt(t), x, Tp + ph + 8); g.beginPath(); g.moveTo(x, Tp + ph); g.lineTo(x, Tp + ph + 4); g.stroke(); }
+  g.textBaseline = "middle";
+  // 没有数据的那几分钟
+  g.fillStyle = "#f1f3f5"; g.fillRect(X(mm("22:08")), Tp, X(mm("22:14")) - X(mm("22:08")), ph);
+  g.fillStyle = "#90a4ae"; g.textAlign = "center"; g.fillText("这几分钟的日志没了", (X(mm("22:08")) + X(mm("22:14"))) / 2, Tp + 12);
+  // 被拒的登录（柱）
+  for (const k of Object.keys(R429)) { const t = mm(k); if (t + 1 > TL.pos || !R429[k]) continue;
+    g.fillStyle = "rgba(106,27,154,.55)"; g.fillRect(X(t) + 2, Y(R429[k]), X(t + 1) - X(t) - 4, Y(0) - Y(R429[k])); }
+  // 折线：值画在这一分钟的中点，只画到播放位置；中间断档的地方断开
+  function series(data, color) {
+    const keys = Object.keys(data).sort(); g.strokeStyle = color; g.lineWidth = 2; g.beginPath(); let prev = -99, open = false;
+    for (const k of keys) { const t = mm(k); if (t + 1 > TL.pos) break;
+      const x = X(t + 0.5), y = Y(data[k]); if (t - prev > 1.5 || !open) { g.moveTo(x, y); open = true; } else g.lineTo(x, y); prev = t; }
+    g.stroke(); g.lineWidth = 1;
+  }
+  series(DISC, "#78909c"); series(WS, "#1565c0"); series(LOGIN, "#ef6c00");
+  // 负载：读到的点 + 连线
+  g.strokeStyle = "#c62828"; g.fillStyle = "#c62828"; g.lineWidth = 1.5; g.setLineDash([5, 4]); g.beginPath(); let first = true;
+  for (const [t, v] of LOAD) { if (t > TL.pos) break; first ? g.moveTo(X(t), YL(v)) : g.lineTo(X(t), YL(v)); first = false; }
+  g.stroke(); g.setLineDash([]); g.lineWidth = 1;
+  for (const [t, v] of LOAD) { if (t > TL.pos) break; g.beginPath(); g.arc(X(t), YL(v), 3.5, 0, 6.3); g.fill(); }
+  // 事件竖线
+  g.textAlign = "left";
+  for (const [k, text] of [["22:01", "断开全部连接"], ["22:11", "回滚"], ["22:25", "加限流"]]) { const t = mm(k) + (k === "22:25" ? 0.87 : 0);
+    if (t > TL.pos) continue; g.strokeStyle = "#455a64"; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(X(t), Tp); g.lineTo(X(t), Tp + ph); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#455a64"; g.fillText(text, X(t) + 4, Tp + 30); }
+  // 播放位置
+  g.strokeStyle = "#1f2d3d"; g.beginPath(); g.moveTo(X(TL.pos), Tp); g.lineTo(X(TL.pos), Tp + ph); g.stroke();
+  g.strokeStyle = "#cfd8dc"; g.strokeRect(L, Tp, pw, ph);
+}
+
+showParams(); markPreset("normal"); loopShow(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
