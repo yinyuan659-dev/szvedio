@@ -348,6 +348,7 @@ Rectangle {
                 visible: RemoteControlStore.videoWidth > 0
                 text: RemoteControlStore.fps + " fps · " + RemoteControlStore.videoWidth + "×" + RemoteControlStore.videoHeight
                       + " · " + (RemoteControlStore.relayed ? I18n.t("rc.link_relay") : I18n.t("rc.link_p2p"))
+                      + " · " + I18n.t("rc.net") + RemoteControlStore.rttText
                 font.family: "Consolas"
                 font.pixelSize: 12
                 color: RemoteControlStore.relayed ? "#FFB74D" : "#81C784"

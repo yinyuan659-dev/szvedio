@@ -95,6 +95,10 @@ RcBackend::RcBackend(QObject *parent)
         if (m_movePending) flushMouseMove();
         else m_moveTimer.stop();
     });
+    // 网络来回时间：键鼠通道开着时每 2 秒量一次
+    m_rttClock.start();
+    m_rttTimer.setInterval(2000);
+    connect(&m_rttTimer, &QTimer::timeout, this, &RcBackend::sendRttPing);
     // 断线恢复（见 viewerMediaDown）
     m_viewerRecoverTimer.setInterval(8000);
     connect(&m_viewerRecoverTimer, &QTimer::timeout, this, [this]() {
@@ -186,8 +190,8 @@ void RcBackend::connectTo(const QString &codeInput, const QString &passwordInput
 {
     if (m_sessionState != StateIdle) return;
     const QString code = digitsOf(codeInput);
-    // Empty password = "I bound this PC" (the backend checks). Otherwise the temporary password (6 digits, the UI
-    // may group them with a space) or the permanent one (6–20 letters / digits); the other side then has to accept.
+    // Empty password = "I bound this PC" (the backend checks). Otherwise the other PC's connection password
+    // (6–20 letters / digits; spaces typed by habit are dropped); the other side then has to accept.
     QString password = passwordInput;
     password.remove(QLatin1Char(' '));
     if (code.length() != 9) { setConnectError(QStringLiteral("rc.err_id_format")); return; }
@@ -325,12 +329,21 @@ void RcBackend::buildViewerPeer(int gen)
     });
     connect(m_viewer, &RcPeer::dataChannelOpenChanged, this, [this](bool open) {
         if (m_inputAvailable != open) { m_inputAvailable = open; emit inputChanged(); }
+        resetRtt();
+        if (open) {
+            sendRttPing();
+            m_rttTimer.start();
+        } else {
+            m_rttTimer.stop();
+        }
     });
-    // 被控端回报：现在是哪一档画质、第几块屏、一共几块
+    // 被控端发来的：pong = 回应量网络来回时间的 ping；view = 现在是哪一档画质、第几块屏、一共几块
     connect(m_viewer, &RcPeer::dataMessage, this, [this](const QString &message) {
         if (message.size() > 256) return;
         const QJsonObject o = QJsonDocument::fromJson(message.toUtf8()).object();
-        if (o.value("t").toString() != QLatin1String("view")) return;
+        const QString t = o.value("t").toString();
+        if (t == QLatin1String("pong")) { onRttPong(o.value("id").toInt()); return; }
+        if (t != QLatin1String("view")) return;
         m_quality = qBound(0, o.value("q").toInt(1), kRcTierCount - 1);
         m_screenCount = qBound(1, o.value("screens").toInt(1), 16);
         m_screenIndex = qBound(0, o.value("screen").toInt(0), m_screenCount - 1);
@@ -367,6 +380,54 @@ void RcBackend::destroyViewerPeer()
     if (m_inputAvailable) {
         m_inputAvailable = false;
         emit inputChanged();
+    }
+    m_rttTimer.stop();
+    resetRtt();
+}
+
+// ==================== 网络来回时间 ====================
+
+void RcBackend::sendRttPing()
+{
+    if (!m_viewer || !m_inputAvailable) { m_rttTimer.stop(); return; }
+    // 连着 3 个（6 秒）没回应：不再挂着旧数。对方是不认 ping 的老版本时一直走这里，界面显示「--」
+    if (m_rttSeq - m_rttAnswered >= 3 && m_rttMs >= 0) {
+        m_rttMs = -1;
+        emit statsChanged();
+    }
+    ++m_rttSeq;
+    m_rttSentAt[m_rttSeq % kRttSlots] = m_rttClock.elapsed();
+    m_viewer->sendData(QStringLiteral("{\"t\":\"ping\",\"id\":%1}").arg(m_rttSeq));
+}
+
+void RcBackend::onRttPong(int id)
+{
+    // 只认还记着发出时刻的、比上一个回应新的（重连前那条连接上的、重复的都不算）
+    if (id <= m_rttAnswered || id > m_rttSeq || id <= m_rttSeq - kRttSlots) return;
+    m_rttAnswered = id;
+    const int ms = int(qBound(qint64(0), m_rttClock.elapsed() - m_rttSentAt[id % kRttSlots], qint64(60000)));
+    if (m_rttLogCount == 0) { m_rttLogMin = ms; m_rttLogMax = ms; }
+    m_rttLogMin = qMin(m_rttLogMin, ms);
+    m_rttLogMax = qMax(m_rttLogMax, ms);
+    if (++m_rttLogCount >= 30) {   // 约一分钟一行，排查「卡」的时候能对上当时的网络
+        RCLOG << "网络来回时间：最近 " << m_rttLogCount << " 次 最小 " << m_rttLogMin << " / 最大 " << m_rttLogMax << " ms"
+              << (m_relayed ? "（中转）" : "（直连）");
+        m_rttLogCount = 0;
+    }
+    if (m_rttMs != ms) {
+        m_rttMs = ms;
+        emit statsChanged();
+    }
+}
+
+// 换了一条连接 / 键鼠通道关了：之前发的都不作数
+void RcBackend::resetRtt()
+{
+    m_rttAnswered = m_rttSeq;
+    m_rttLogCount = 0;
+    if (m_rttMs != -1) {
+        m_rttMs = -1;
+        emit statsChanged();
     }
 }
 
@@ -628,7 +689,7 @@ void RcBackend::onMessage(const QString &destination, const QJsonObject &msg)
     const QString sid = msg.value("sessionId").toString();
     // This PC's controlled side (RcHostService) listens on the same channel with its own connection:
     // requests to control this PC and anything about a session where this PC is the host are not for us.
-    if (type == QLatin1String("request") || type == QLatin1String("password_changed") || type == QLatin1String("answer")) return;
+    if (type == QLatin1String("request") || type == QLatin1String("answer")) return;
     const bool ours = !sid.isEmpty() && sid == m_viewerSession;
     if (type != QLatin1String("ice") && (ours || m_sessionState == StateConnecting)) {
         RCLOG << "收信令 " << type << " session=" << sid.left(8)
@@ -711,13 +772,13 @@ void RcBackend::post(const QString &path, QJsonObject body, Reply done)
     req.setRawHeader("Authorization", "Bearer " + http->authToken().toUtf8());
     req.setTransferTimeout(15000);
     NetProxy::apply(m_nam, req.url());
-    // 不打印请求体 / 回包：里面有临时密码
+    // 不打印请求体 / 回包：里面有连接密码、安全码
     QNetworkReply *reply = m_nam->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
     connect(reply, &QNetworkReply::finished, this, [reply, done, path]() {
         reply->deleteLater();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
-        if (status != 200) {   // 只记状态和错误码，不记回包（里面可能有临时密码）
+        if (status != 200) {   // 只记状态和错误码，不记回包
             RCLOG << "接口 " << path << " 失败 http=" << status << " " << obj.value("code").toString()
                   << (status == 0 ? QStringLiteral(" ") + reply->errorString() : QString());
         }

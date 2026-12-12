@@ -3,7 +3,9 @@ import QtQuick.Controls
 import Aifs.Components 1.0
 
 // Remote control: "this PC can be controlled" settings.
-//   ID + temporary password, permanent password, security code, the allow switch.
+//   ID, permanent (connection) password, security code, the allow switch.
+//   Neither the password nor the security code is ever shown: the backend only says whether each is still the
+//   default 888888. Changing either one needs the current security code.
 // Shown in two places with the same content: the login page (no login needed) and the remote-control page.
 // Talks to RcHost (C++ RcHostService) only. Put it on a light background; the parent sets the width.
 Item {
@@ -13,7 +15,7 @@ Item {
 
     readonly property string uiFont: "PingFang HK"
     readonly property bool allowed: RcHost.allowIncoming
-    // Switch off / not connected yet: ID and password are greyed out (nobody can connect right now)
+    // Switch off / not connected yet: the ID is greyed out (nobody can connect right now)
     readonly property color codeColor: allowed && RcHost.online ? "#1F2D3D" : "#B0BEC5"
     property bool editPerm: false
     property bool editSec: false
@@ -29,6 +31,7 @@ Item {
             if (RcHost.doneKey !== "") {
                 panel.editPerm = false
                 panel.editSec = false
+                permSecInput.text = ""
                 permInput.text = ""
                 secCurInput.text = ""
                 secNewInput.text = ""
@@ -161,43 +164,10 @@ Item {
             }
         }
         Item { width: 1; height: 10 }
-
-        // ---------- temporary password ----------
-        FieldLabel { text: I18n.t("rc.temp_pw") }
-        Item { width: 1; height: 2 }
-        Item {
-            width: parent.width
-            height: 32
-            Text {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: RcHost.tempPassword !== "" ? panel.grouped(RcHost.tempPassword) : "--- ---"
-                font.family: "Consolas"
-                font.pixelSize: 22
-                font.weight: Font.DemiBold
-                font.letterSpacing: 4
-                color: panel.codeColor
-            }
-            Row {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
-                MiniButton {
-                    label: I18n.t("rc.pw_new")
-                    onClicked: RcHost.refreshPassword()
-                }
-                MiniButton {
-                    label: I18n.t("btn.copy")
-                    doneLabel: I18n.t("rc.copied")
-                    onClicked: panel.copyText(RcHost.tempPassword)
-                }
-            }
-        }
-        Item { width: 1; height: 10 }
         Rectangle { width: parent.width; height: 1; color: "#ECEFF1" }
         Item { width: 1; height: 8 }
 
-        // ---------- permanent password ----------
+        // ---------- permanent password (what someone who is not bound types to connect; this PC still has to accept) ----------
         Item {
             width: parent.width
             height: 30
@@ -212,31 +182,22 @@ Item {
                     color: "#37474F"
                 }
                 Text {
-                    text: RcHost.hasPermPassword ? I18n.t("rc.perm_set") : I18n.t("rc.perm_unset")
+                    text: RcHost.permDefault ? I18n.t("rc.perm_default") : I18n.t("rc.perm_changed")
                     font.family: panel.uiFont
                     font.pixelSize: 12
-                    color: RcHost.hasPermPassword ? "#2E7D32" : "#90A4AE"
+                    color: RcHost.permDefault ? "#E65100" : "#2E7D32"
                 }
             }
-            Row {
+            MiniButton {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
                 visible: !panel.editPerm
-                MiniButton {
-                    visible: RcHost.hasPermPassword
-                    enabled: !RcHost.busy
-                    label: I18n.t("rc.btn_remove")
-                    onClicked: RcHost.setPermPassword("")
-                }
-                MiniButton {
-                    label: RcHost.hasPermPassword ? I18n.t("rc.btn_change") : I18n.t("rc.btn_set")
-                    onClicked: {
-                        RcHost.clearNotice()
-                        panel.editSec = false
-                        panel.editPerm = true
-                        permInput.forceActiveFocus()
-                    }
+                label: I18n.t("rc.btn_change")
+                onClicked: {
+                    RcHost.clearNotice()
+                    panel.editSec = false
+                    panel.editPerm = true
+                    permSecInput.forceActiveFocus()
                 }
             }
         }
@@ -244,16 +205,30 @@ Item {
             width: parent.width
             height: panel.editPerm ? 38 : 0
             visible: panel.editPerm
-            SmallInput {
-                id: permInput
+            Row {
                 anchors.left: parent.left
                 anchors.right: permButtons.left
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                maximumLength: 20
-                placeholderText: I18n.t("rc.perm_ph")
-                validator: RegularExpressionValidator { regularExpression: /[A-Za-z0-9]*/ }
-                onAccepted: RcHost.setPermPassword(text)
+                spacing: 8
+                SmallInput {
+                    id: permSecInput
+                    width: (parent.width - parent.spacing) / 2
+                    maximumLength: 6
+                    placeholderText: I18n.t("rc.sec_cur_ph")
+                    validator: RegularExpressionValidator { regularExpression: /[0-9]*/ }
+                    KeyNavigation.tab: permInput
+                    onAccepted: permInput.forceActiveFocus()
+                }
+                SmallInput {
+                    id: permInput
+                    width: (parent.width - parent.spacing) / 2
+                    maximumLength: 20
+                    placeholderText: I18n.t("rc.perm_ph")
+                    validator: RegularExpressionValidator { regularExpression: /[A-Za-z0-9]*/ }
+                    KeyNavigation.tab: permSecInput
+                    onAccepted: if (permSave.enabled) RcHost.setPermPassword(permSecInput.text, text)
+                }
             }
             Row {
                 id: permButtons
@@ -261,14 +236,15 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
                 MiniButton {
+                    id: permSave
                     primary: true
-                    enabled: !RcHost.busy && permInput.text.length >= 6
+                    enabled: !RcHost.busy && permSecInput.text.length === 6 && permInput.text.length >= 6
                     label: I18n.t("rc.btn_save")
-                    onClicked: RcHost.setPermPassword(permInput.text)
+                    onClicked: RcHost.setPermPassword(permSecInput.text, permInput.text)
                 }
                 MiniButton {
                     label: I18n.t("rc.btn_cancel")
-                    onClicked: { panel.editPerm = false; permInput.text = ""; RcHost.clearNotice() }
+                    onClicked: { panel.editPerm = false; permSecInput.text = ""; permInput.text = ""; RcHost.clearNotice() }
                 }
             }
         }

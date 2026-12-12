@@ -54,6 +54,9 @@ QtObject {
     readonly property int screenIndex: RcBackend.screenIndex
     readonly property int screenCount: RcBackend.screenCount
     readonly property bool relayed: RcBackend.relayed             // true = 走中转，false = 点对点直连
+    // 网络来回一趟的毫秒数；-1 = 还没量到（界面显示「--」）。是网络往返，不是画面延迟，界面上标「网络」
+    readonly property int rttMs: RcBackend.rttMs
+    readonly property string rttText: rttMs >= 0 ? rttMs + "ms" : "--"
     // 全屏看对方桌面（只是界面状态；窗口怎么变由 RemoteControlHost 管）
     property bool fullscreen: false
     // 传文件（本机 → 对方）：正在发的那个 + 刚结束那个的结果
@@ -106,7 +109,7 @@ QtObject {
     }
 
     // ===== 主控操作 =====
-    // password 留空 = 连已绑定的电脑；否则是对方的临时密码 / 永久密码（要对方同意）
+    // password 留空 = 连已绑定的电脑；否则是对方的永久密码（要对方同意）
     function connectTo(id, password) { RcBackend.connectTo(id, password) }
     function cancelConnect() { RcBackend.cancelConnect() }
     function disconnect() { RcBackend.disconnectSession() }

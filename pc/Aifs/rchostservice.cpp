@@ -195,8 +195,7 @@ void RcHostService::registerSelf(bool sendAllow)
 void RcHostService::applyLocal(const QJsonObject &obj)
 {
     m_localId = obj.value("code").toString();
-    m_tempPassword = obj.value("password").toString();
-    m_hasPerm = obj.value("hasPermPassword").toBool();
+    m_permDefault = obj.value("permDefault").toBool(true);
     m_securityDefault = obj.value("securityDefault").toBool(true);
     emit localChanged();
 }
@@ -226,7 +225,7 @@ void RcHostService::connectSignalling()
             m_helloTimer.start();
             RCLOG << "被控端：信令连接已连上";
             emit onlineChanged();
-            registerSelf(false);   // the temporary password may have changed while the connection was down
+            registerSelf(false);   // catch up on what happened while the connection was down (e.g. a session the backend still remembers)
         });
         connect(m_ws, &WebSocketClient::stompDisconnected, this, [this]() {
             m_subscribed.clear();
@@ -277,26 +276,19 @@ void RcHostService::setAllowIncoming(bool allow)
     registerSelf(true);   // turning it off also makes the backend end a session in progress; turning it on connects
 }
 
-void RcHostService::refreshPassword()
-{
-    post(QStringLiteral("/api/binding/rc/host/password"), QJsonObject(), [this](int status, const QJsonObject &obj) {
-        if (status == 200 && obj.contains("code")) applyLocal(obj);
-        else setNotice(errorKeyFor(status, obj.value("code").toString()), QString());
-    });
-}
-
-void RcHostService::setPermPassword(const QString &password)
+void RcHostService::setPermPassword(const QString &securityCode, const QString &password)
 {
     if (m_busy) return;
-    const QString pw = password.trimmed();
     m_busy = true;
     setNotice(QString(), QString());
-    post(QStringLiteral("/api/binding/rc/host/perm-password"), QJsonObject{{"password", pw}}, [this, pw](int status, const QJsonObject &obj) {
+    post(QStringLiteral("/api/binding/rc/host/perm-password"),
+         QJsonObject{{"security", securityCode.trimmed()}, {"password", password.trimmed()}},
+         [this](int status, const QJsonObject &obj) {
         m_busy = false;
         if (status == 200 && obj.contains("code")) {
             applyLocal(obj);
-            RCLOG << "被控端：永久密码" << (pw.isEmpty() ? "已去掉" : "已设置");
-            setNotice(QString(), pw.isEmpty() ? QStringLiteral("rc.host_perm_cleared") : QStringLiteral("rc.host_perm_saved"));
+            RCLOG << "被控端：永久密码已修改" << (m_permDefault ? "（改回了默认的）" : "");
+            setNotice(QString(), QStringLiteral("rc.host_perm_saved"));
         } else {
             setNotice(errorKeyFor(status, obj.value("code").toString()), QString());
         }
@@ -330,7 +322,7 @@ void RcHostService::onMessage(const QString &destination, const QJsonObject &msg
     const QString sid = msg.value("sessionId").toString();
     const bool mine = !sid.isEmpty() && (sid == m_hostSession || sid == m_pendingSession);
     // The logged-in side of this same PC (RcBackend, controlling someone else) shares the channel: only log what is ours
-    if (type != QLatin1String("ice") && (mine || type == QLatin1String("request") || type == QLatin1String("password_changed"))) {
+    if (type != QLatin1String("ice") && (mine || type == QLatin1String("request"))) {
         RCLOG << "被控端收信令 " << type << " session=" << sid.left(8)
               << (msg.contains("reason") ? QStringLiteral(" reason=") + msg.value("reason").toString() : QString());
     }
@@ -351,8 +343,6 @@ void RcHostService::onMessage(const QString &destination, const QJsonObject &msg
                 buildHostPeer(QStringLiteral("对方要求重连"));
             }
         }
-    } else if (type == QLatin1String("password_changed")) {
-        registerSelf(false);   // the new password is not in the push: fetch it
     }
 }
 
@@ -637,14 +627,17 @@ void RcHostService::stopHost(bool notifyPeer)
     emit incomingSecondsChanged();
 }
 
-// 被控端：键鼠通道上来的消息。键鼠事件注入本机；q / screen 是换画质 / 换屏幕。
+// 被控端：键鼠通道上来的消息。键鼠事件注入本机；q / screen 是换画质 / 换屏幕；
+// ping 是控制端在量网络来回时间，原样回一个 pong（带同一个编号）。
 // 只在「允许」开着、这次被控还在进行时才理。
 void RcHostService::onHostControl(const QString &message)
 {
     if (!m_allow || m_hostSession.isEmpty() || message.size() > 256) return;
     const QJsonObject o = QJsonDocument::fromJson(message.toUtf8()).object();
     const QString t = o.value("t").toString();
-    if (t == QLatin1String("q")) applyHostView(o.value("q").toInt(-1), m_hostScreen);
+    if (t == QLatin1String("ping")) {
+        if (m_host) m_host->sendData(QStringLiteral("{\"t\":\"pong\",\"id\":%1}").arg(o.value("id").toInt()));
+    } else if (t == QLatin1String("q")) applyHostView(o.value("q").toInt(-1), m_hostScreen);
     else if (t == QLatin1String("screen")) applyHostView(m_hostQuality, o.value("i").toInt(-1));
     else m_injector.inject(o);
 }

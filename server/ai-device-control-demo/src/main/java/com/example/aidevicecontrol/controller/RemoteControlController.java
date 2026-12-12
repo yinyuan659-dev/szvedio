@@ -17,14 +17,14 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * PC 远程控制（PC 端带登录 token 调用；路径放在 /api/binding 下，token 在这里自己验）。
+ * PC 远程控制。路径放在 /api/binding 下；控制端的接口带登录 token（token 在这里自己验），
+ * 被控端的接口（/rc/host/*）不用登录，见下面。
  *
  * <pre>
- * POST /api/binding/rc/register  {pcDeviceId, allow?}          → {code, password, allow, incoming?}
- *      本机登记 / 取识别码和临时密码；allow = 「允许别人远程控制本机」，不传 = 不改
- * POST /api/binding/rc/password  {pcDeviceId}                  → {code, password, allow}   临时密码换一个
- * POST /api/binding/rc/connect   {pcDeviceId, code, password}  → {sessionId, peerCode, peerName, iceServers}
+ * POST /api/binding/rc/connect   {pcDeviceId, code, password}  → {sessionId, peerCode, peerName, iceServers, consent, bound}
+ *      password 留空 = 连已绑定的电脑；否则是对方的连接密码（对方要点同意）
  * POST /api/binding/rc/end       {pcDeviceId, sessionId}       → {message}
+ * POST /api/binding/rc/bind | unbind | bindings                → 见下
  * 失败：{error: 中文说明, code: RC_xxx}（PC 端按 code 换成本地语言）
  * </pre>
  * 信令走 WebSocket：发 /app/rc/signal，收 /topic/pc/{pcDeviceId}/rc（见 RemoteControlWsController）。
@@ -43,19 +43,6 @@ public class RemoteControlController {
         this.userRepository = userRepository;
         this.jwtUtil = jwtUtil;
         this.tokenRevocationService = tokenRevocationService;
-    }
-
-    @PostMapping("/api/binding/rc/register")
-    public ResponseEntity<?> register(@RequestHeader(value = "Authorization", required = false) String auth,
-                                      @RequestBody Map<String, Object> body) {
-        return run(auth, pc -> service.register(pc, str(body.get("pcDeviceId")),
-                body.get("allow") == null ? null : Boolean.parseBoolean(String.valueOf(body.get("allow")))));
-    }
-
-    @PostMapping("/api/binding/rc/password")
-    public ResponseEntity<?> password(@RequestHeader(value = "Authorization", required = false) String auth,
-                                      @RequestBody Map<String, Object> body) {
-        return run(auth, pc -> service.refreshPassword(pc, str(body.get("pcDeviceId"))));
     }
 
     @PostMapping("/api/binding/rc/connect")
@@ -97,9 +84,8 @@ public class RemoteControlController {
     }
 
     // ----- Host side (no login: the PC identifies itself with pcDeviceId + hostKey, see RemoteControlService) -----
-    //   POST /api/binding/rc/host/register       {pcDeviceId, hostKey, name?, allow?} → {code, password, allow, hasPermPassword, securityDefault, incoming?}
-    //   POST /api/binding/rc/host/password       {pcDeviceId, hostKey}                → same (new temporary password)
-    //   POST /api/binding/rc/host/perm-password  {pcDeviceId, hostKey, password}      → same ("" removes the permanent password)
+    //   POST /api/binding/rc/host/register       {pcDeviceId, hostKey, name?, allow?} → {code, allow, permDefault, securityDefault, incoming?}
+    //   POST /api/binding/rc/host/perm-password  {pcDeviceId, hostKey, security, password} → same (security = the current security code)
     //   POST /api/binding/rc/host/security       {pcDeviceId, hostKey, current, next} → same (existing bindings become invalid)
     //   POST /api/binding/rc/host/end            {pcDeviceId, hostKey, sessionId}     → {message}
 
@@ -109,14 +95,10 @@ public class RemoteControlController {
                 body.get("allow") == null ? null : Boolean.parseBoolean(String.valueOf(body.get("allow"))), clientIp(request)));
     }
 
-    @PostMapping("/api/binding/rc/host/password")
-    public ResponseEntity<?> hostPassword(@RequestBody Map<String, Object> body) {
-        return runHost(() -> service.hostRefreshPassword(str(body.get("pcDeviceId")), str(body.get("hostKey"))));
-    }
-
     @PostMapping("/api/binding/rc/host/perm-password")
     public ResponseEntity<?> hostPermPassword(@RequestBody Map<String, Object> body) {
-        return runHost(() -> service.hostSetPermPassword(str(body.get("pcDeviceId")), str(body.get("hostKey")), str(body.get("password"))));
+        return runHost(() -> service.hostSetPermPassword(str(body.get("pcDeviceId")), str(body.get("hostKey")),
+                str(body.get("security")), str(body.get("password"))));
     }
 
     @PostMapping("/api/binding/rc/host/security")

@@ -26,47 +26,45 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * PC 远程控制（ToDesk 式）：识别码 + 临时密码 + 连接许可 + 信令转发。画面和键鼠走两台电脑之间的 WebRTC，不经过这里。
+ * PC 远程控制（ToDesk 式）：识别码 + 安全码绑定 / 连接密码 + 连接许可 + 信令转发。画面和键鼠走两台电脑之间的 WebRTC，不经过这里。
  *
  * <pre>
- * 被控端（host）  register → 拿到 识别码 + 临时密码；allow = 「允许别人远程控制本机」
- * 控制端（ctrl）  connect(对方识别码, 临时密码) → 校验通过建会话，给 host 推 request，两边各拿到 sessionId + iceServers
+ * 被控端（host）  不用账号：pcDeviceId + 设备密钥（hostKey，只存哈希，第一次用时记下）。hostRegister → 拿到识别码；
+ *                allow = 「允许别人远程控制本机」。自己的一条 WebSocket（clientType=rchost）连着并定时 hello = 在线。
+ * 控制端（ctrl）  要登录。connect(对方识别码, 连接密码或留空) → 校验通过建会话，给 host 推 request，
+ *                两边各拿到 sessionId + iceServers
  * 两边           /app/rc/signal {sessionId, type: offer / answer / ice} 互相转发；ping 保活；bye 结束
  * </pre>
  *
  * 规则：
  * <ul>
+ *   <li>每台被控电脑有一个安全码（默认 {@value #DEFAULT_SECURITY_CODE}）。控制端账号输对「识别码 + 安全码」就和它
+ *       <i>绑定</i>，之后连它不用密码、对方不会被询问。改安全码后，之前的绑定全部失效。</li>
+ *   <li>没绑定的要输对方的连接密码（默认 {@value #DEFAULT_PERM_PASSWORD}，本机可改成 6–20 位字母数字，
+ *       改的时候要输对当前安全码），并且<b>对方那台要有人点「同意」</b>（request 里 consent=true）。
+ *       默认密码人人都知道，所以「同意」是没绑定的人唯一的一道门，不能去掉。</li>
  *   <li>一台电脑同一时间只能被一个人控制；控制端再连别人，先结束自己上一个会话。</li>
- *   <li>临时密码连续输错 {@value #HOST_MAX_FAILS} 次（10 分钟内）自动换新；被控结束也换新。新密码不走推送，
- *       只推一条 password_changed，被控端自己用 token 来取。</li>
- *   <li>一台电脑 10 分钟内输错 / 输了不存在的识别码 {@value #CTRL_MAX_FAILS} 次，10 分钟内不能再连（防挨个试）。</li>
+ *   <li>一台被控电脑 10 分钟内被输错连接密码 {@value #HOST_PW_MAX_FAILS} 次、或被输错安全码 {@value #SEC_MAX_FAILS} 次，
+ *       这 10 分钟内对应的操作一律拒绝（密码对了也要等）。</li>
+ *   <li>一台控制端 10 分钟内输错 / 输了不存在的识别码 {@value #CTRL_MAX_FAILS} 次，10 分钟内不能再连（防挨个试）。</li>
  *   <li>会话靠两边各自 20 秒一次的 ping 保活：一边 {@link #ALIVE_TTL} 没 ping，另一边下次 ping 时会话结束；
  *       两边都没了就等 {@link #SESSION_TTL} 自己过期。</li>
- *   <li>发信令的人必须是会话里登记的那台电脑 + 那个账号，其余一律丢弃。</li>
+ *   <li>发信令的人必须是会话里登记的那台电脑 + 那个身份，其余一律丢弃；被控端只能从密钥验证过的那条连接说话。</li>
  * </ul>
  *
- * <p><b>Standalone host program (2026-12-12).</b> The controlled side is now a separate program (PhoenixHost.exe)
- * that needs no account: it identifies itself with pcDeviceId + a device key (hostKey, stored hashed, trusted on
- * first use). Rules for such a host:</p>
- * <ul>
- *   <li>Every host has a security code (default {@value #DEFAULT_SECURITY_CODE}). A controller account that enters
- *       the host's ID + security code is <i>bound</i> to it and from then on connects with no password and
- *       no consent. Changing the security code invalidates all existing bindings.</li>
- *   <li>A controller that is not bound needs the temporary password or the permanent password, and the person
- *       at the host has to accept the request (the host program asks; "consent" in the request tells it to).</li>
- *   <li>A host is online while its own WebSocket (clientType=rchost) is connected and saying hello.</li>
- * </ul>
- * A PC that never ran the host program still follows the old rules above (old 8.9.1 test builds).
+ * <p>2026-12-12 去掉了临时密码，以及「主程序登录后当被控端、只认临时密码、不用同意」的老规则（8.9.1 没发过版）。
+ * 表里的 temp_password 列不再读写。</p>
  */
 @Service
 public class RemoteControlService {
 
-    public static final int HOST_MAX_FAILS = 5;
     public static final int CTRL_MAX_FAILS = 10;
     /** Wrong security codes / wrong connection passwords against one host within the window before it locks. */
     public static final int SEC_MAX_FAILS = 5;
     public static final int HOST_PW_MAX_FAILS = 10;
     public static final String DEFAULT_SECURITY_CODE = "888888";
+    /** Connection password of a host that has not set its own. */
+    public static final String DEFAULT_PERM_PASSWORD = "888888";
     /** WebSocket "username" of a standalone host: this prefix + pcDeviceId (not a real account). */
     public static final String HOST_USER_PREFIX = "rchost:";
     public static final String CLIENT_HOST = "rchost";
@@ -126,44 +124,12 @@ public class RemoteControlService {
 
     // ==================== 被控端 ====================
 
-    /**
-     * 本机登记 / 取当前识别码和临时密码。allow 传 null = 不改开关（第一次登记默认关）。
-     * 关掉开关时，正在被控的会话立刻结束。
-     */
-    public Map<String, Object> register(User pc, String pcDeviceId, Boolean allow) {
-        RemoteControlDevice dev = ensureDevice(pc, pcDeviceId);
-        boolean changed = false;
-        if (dev.getTempPassword() == null || dev.getTempPassword().length() != 6) {
-            dev.setTempPassword(newPassword());
-            changed = true;
-        }
-        if (allow != null && allow != dev.isAllowIncoming()) {
-            dev.setAllowIncoming(allow);
-            changed = true;
-        }
-        if (changed) dev = repo.save(dev);
-        if (!dev.isAllowIncoming()) {
-            String sid = store.get(hostKey(dev.getPcDeviceId()));
-            if (sid != null) endSession(sid, "host_disabled");
-            dev = repo.findByPcDeviceId(dev.getPcDeviceId()).orElse(dev);   // 结束会话会换密码
-        }
-        return hostView(dev);
-    }
-
-    /** 本机点「换一个」 */
-    public Map<String, Object> refreshPassword(User pc, String pcDeviceId) {
-        RemoteControlDevice dev = ensureDevice(pc, pcDeviceId);
-        dev.setTempPassword(newPassword());
-        store.delete(failHostKey(dev.getCode()));
-        return hostView(repo.save(dev));
-    }
-
+    /** What the host itself is shown. The connection password and the security code are never sent back, only whether they are still the default. */
     private Map<String, Object> hostView(RemoteControlDevice dev) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("code", dev.getCode());
-        m.put("password", dev.getTempPassword());
         m.put("allow", dev.isAllowIncoming());
-        m.put("hasPermPassword", dev.getPermPasswordHash() != null);
+        m.put("permDefault", dev.getPermPasswordHash() == null);
         m.put("securityDefault", dev.getSecurityCodeHash() == null);
         String sid = store.get(hostKey(dev.getPcDeviceId()));
         Map<String, String> s = sid == null ? null : loadSession(sid);
@@ -176,9 +142,9 @@ public class RemoteControlService {
     // ==================== Standalone host (no account: pcDeviceId + device key) ====================
 
     /**
-     * The host program registers / fetches its ID and temporary password. First call for a PC stores the key
-     * (trust on first use); later calls must present the same key. allow null = leave the switch as it is
-     * (a PC registering as a host for the first time starts with the switch on).
+     * The host registers / fetches its ID. First call for a PC stores the key (trust on first use); later calls
+     * must present the same key. allow null = leave the switch as it is (a PC registering as a host for the
+     * first time starts with the switch on). Turning the switch off ends a session in progress.
      */
     public Map<String, Object> hostRegister(String pcDeviceId, String hostKey, String name, Boolean allow, String clientIp) {
         String id = pcDeviceId == null ? "" : pcDeviceId.trim();
@@ -196,7 +162,6 @@ public class RemoteControlService {
             dev = new RemoteControlDevice();
             dev.setPcDeviceId(id);
             dev.setAllowIncoming(allow == null || allow);
-            dev.setTempPassword(newPassword());
             dev.setHostKeyHash(keyHash);
             dev.setHostName(hostName);
             dev.setSecurityVersion(1);
@@ -207,10 +172,6 @@ public class RemoteControlService {
             changed = true;
         } else if (!sameText(keyHash, dev.getHostKeyHash())) {
             throw new RcException(403, "RC_HOST_AUTH", "这台电脑的被控端密钥对不上");
-        }
-        if (dev.getTempPassword() == null || dev.getTempPassword().length() != 6) {
-            dev.setTempPassword(newPassword());
-            changed = true;
         }
         if (allow != null && allow != dev.isAllowIncoming()) {
             dev.setAllowIncoming(allow);
@@ -224,29 +185,29 @@ public class RemoteControlService {
         if (!dev.isAllowIncoming()) {
             String sid = store.get(hostKey(dev.getPcDeviceId()));
             if (sid != null) endSession(sid, "host_disabled");
-            dev = repo.findByPcDeviceId(dev.getPcDeviceId()).orElse(dev);
         }
         return hostView(dev);
     }
 
-    public Map<String, Object> hostRefreshPassword(String pcDeviceId, String hostKey) {
+    /**
+     * Change the connection password (6–20 letters / digits). The current security code must be given; wrong
+     * codes count against the same lock as binding and changing the security code. A host always has a
+     * connection password: it cannot be removed, only set back to the default.
+     */
+    public Map<String, Object> hostSetPermPassword(String pcDeviceId, String hostKey, String security, String password) {
         RemoteControlDevice dev = hostDevice(pcDeviceId, hostKey);
-        dev.setTempPassword(newPassword());
-        store.delete(failHostKey(dev.getCode()));
-        return hostView(repo.save(dev));
-    }
-
-    /** Set the permanent connection password (6–20 letters / digits); empty = remove it. */
-    public Map<String, Object> hostSetPermPassword(String pcDeviceId, String hostKey, String password) {
-        RemoteControlDevice dev = hostDevice(pcDeviceId, hostKey);
-        String pw = password == null ? "" : password.trim();
-        if (pw.isEmpty()) {
-            dev.setPermPasswordHash(null);
-        } else {
-            if (!pw.matches("[A-Za-z0-9]{6,20}")) throw bad("RC_PERM_FORMAT", "永久密码要 6–20 位字母或数字");
-            dev.setPermPasswordHash(encoder.encode(pw));
+        if (count(secFailKey(dev.getCode())) >= SEC_MAX_FAILS) {
+            throw new RcException(429, "RC_SEC_LOCKED", "安全码输错次数太多，请 10 分钟后再试");
         }
+        String pw = password == null ? "" : password.trim();
+        if (!pw.matches("[A-Za-z0-9]{6,20}")) throw bad("RC_PERM_FORMAT", "连接密码要 6–20 位字母或数字");
+        if (!securityMatches(dev, digits(security))) {
+            store.incr(secFailKey(dev.getCode()), FAIL_WINDOW);
+            throw bad("RC_SEC_BAD", "当前安全码不对");
+        }
+        dev.setPermPasswordHash(DEFAULT_PERM_PASSWORD.equals(pw) ? null : encoder.encode(pw));
         store.delete(hostPwFailKey(dev.getCode()));
+        System.out.println("🖥️ [远程控制] " + dev.getCode() + " 改了连接密码");
         return hostView(repo.save(dev));
     }
 
@@ -335,6 +296,11 @@ public class RemoteControlService {
         return dev.getSecurityCodeHash() == null ? sameText(code, DEFAULT_SECURITY_CODE) : encoder.matches(code, dev.getSecurityCodeHash());
     }
 
+    private boolean permPasswordMatches(RemoteControlDevice dev, String password) {
+        if (password == null || password.isEmpty()) return false;
+        return dev.getPermPasswordHash() == null ? sameText(password, DEFAULT_PERM_PASSWORD) : encoder.matches(password, dev.getPermPasswordHash());
+    }
+
     // ==================== Binding (controller account ↔ host) ====================
 
     /** Bind this controller account to a host: host's ID + host's security code. */
@@ -414,10 +380,13 @@ public class RemoteControlService {
 
     // ==================== 控制端 ====================
 
-    /** 输对方识别码 + 临时密码发起连接。成功返回 {sessionId, peerCode, peerName, iceServers}，同时给被控端推 request */
+    /**
+     * 发起连接：密码留空 = 连已绑定的电脑；否则是对方的连接密码（对方要点同意）。
+     * 成功返回 {sessionId, peerCode, peerName, iceServers, consent, bound}，同时给被控端推 request。
+     */
     public Map<String, Object> connect(User ctrl, String ctrlPcDeviceId, String codeInput, String passwordInput) {
         String code = digits(codeInput);
-        // Spaces are only how the UI groups the digits; a permanent password may contain letters, so keep everything else
+        // Spaces are only how the UI groups the digits; a connection password may contain letters, so keep everything else
         String password = passwordInput == null ? "" : passwordInput.replaceAll("\\s", "");
         if (code.length() != 9) throw bad("RC_ID_FORMAT", "识别码是 9 位数字，请检查后重输");
         if (password.length() > 64) throw bad("RC_PW_FORMAT", "连接密码太长");
@@ -433,46 +402,27 @@ public class RemoteControlService {
             store.incr(failCtrlKey(self.getPcDeviceId()), FAIL_WINDOW);
             throw bad("RC_NO_SUCH", "识别码不存在");
         }
-        final boolean service = isServiceHost(host);
-        boolean consent = false;   // the person at the host has to accept this request
-        boolean bound = false;
-        if (!service) {
-            // Old rules (a PC that never ran the host program): Phoenix main process is the host, temporary password only
-            if (!password.matches("\\d{6}")) throw bad("RC_PW_FORMAT", "临时密码是 6 位数字，请检查后重输");
-            if (store.get(onlineKey(host.getPcDeviceId())) == null) throw bad("RC_OFFLINE", "对方不在线");
-            if (!host.isAllowIncoming()) throw bad("RC_DISABLED", "对方已关闭远程控制");
-            if (!sameText(password, host.getTempPassword())) {
-                store.incr(failCtrlKey(self.getPcDeviceId()), FAIL_WINDOW);
-                if (store.incr(failHostKey(code), FAIL_WINDOW) >= HOST_MAX_FAILS) {
-                    rotatePassword(host, "too_many_failures");
-                }
-                throw bad("RC_BAD_PASSWORD", "临时密码不对");
+        // A PC that only ever logged in as a controller has a row (its own ID) but is not a host
+        if (!isServiceHost(host)) throw bad("RC_NO_HOST", "对方还没有开启远程被控");
+        if (store.get(hostOnlineKey(host.getPcDeviceId())) == null) throw bad("RC_OFFLINE", "对方不在线");
+        if (!host.isAllowIncoming()) throw bad("RC_DISABLED", "对方已关闭远程控制");
+        RemoteControlBinding binding = bindings.findByCtrlUsernameAndHostPcDeviceId(userKey(ctrl), host.getPcDeviceId()).orElse(null);
+        final boolean bound = binding != null && binding.getSecurityVersion() == host.getSecurityVersion();
+        // Not bound: the connection password, and the person at the host has to accept this request.
+        // The default password is public knowledge, so consent is the only real gate here: never skip it.
+        final boolean consent = !bound;
+        if (!bound) {
+            if (password.isEmpty()) {
+                if (binding != null) throw bad("RC_BIND_EXPIRED", "对方改了安全码，请重新绑定");
+                throw bad("RC_NOT_BOUND", "还没有绑定这台电脑：用对方的安全码绑定，或输入对方的连接密码");
             }
-        } else {
-            if (store.get(hostOnlineKey(host.getPcDeviceId())) == null) throw bad("RC_OFFLINE", "对方不在线");
-            if (!host.isAllowIncoming()) throw bad("RC_DISABLED", "对方已关闭远程控制");
-            RemoteControlBinding binding = bindings.findByCtrlUsernameAndHostPcDeviceId(userKey(ctrl), host.getPcDeviceId()).orElse(null);
-            bound = binding != null && binding.getSecurityVersion() == host.getSecurityVersion();
-            if (!bound) {
-                // Not bound: temporary or permanent password, and the host has to accept
-                if (password.isEmpty()) {
-                    if (binding != null) throw bad("RC_BIND_EXPIRED", "对方改了安全码，请重新绑定");
-                    throw bad("RC_NOT_BOUND", "还没有绑定这台电脑：用对方的安全码绑定，或输入对方的连接密码");
-                }
-                if (count(hostPwFailKey(code)) >= HOST_PW_MAX_FAILS) {
-                    throw new RcException(429, "RC_TOO_MANY", "这台电脑的密码被输错太多次，请 10 分钟后再试");
-                }
-                boolean ok = sameText(password, host.getTempPassword())
-                        || (host.getPermPasswordHash() != null && encoder.matches(password, host.getPermPasswordHash()));
-                if (!ok) {
-                    store.incr(failCtrlKey(self.getPcDeviceId()), FAIL_WINDOW);
-                    store.incr(hostPwFailKey(code), FAIL_WINDOW);
-                    if (store.incr(failHostKey(code), FAIL_WINDOW) >= HOST_MAX_FAILS) {
-                        rotatePassword(host, "too_many_failures");
-                    }
-                    throw bad("RC_BAD_PASSWORD", "连接密码不对");
-                }
-                consent = true;
+            if (count(hostPwFailKey(code)) >= HOST_PW_MAX_FAILS) {
+                throw new RcException(429, "RC_TOO_MANY", "这台电脑的密码被输错太多次，请 10 分钟后再试");
+            }
+            if (!permPasswordMatches(host, password)) {
+                store.incr(failCtrlKey(self.getPcDeviceId()), FAIL_WINDOW);
+                store.incr(hostPwFailKey(code), FAIL_WINDOW);
+                throw bad("RC_BAD_PASSWORD", "连接密码不对");
             }
         }
 
@@ -484,16 +434,14 @@ public class RemoteControlService {
         if (!store.setIfAbsent(hostKey(host.getPcDeviceId()), sid, SESSION_TTL)) {
             throw bad("RC_BUSY", "对方正在被别人控制");
         }
-        store.delete(failHostKey(code));
 
         Map<String, String> s = new LinkedHashMap<>();
         s.put("sessionId", sid);
         s.put("hostPc", host.getPcDeviceId());
         s.put("hostCode", host.getCode());
-        // A standalone host has no account: its WebSocket identity is HOST_USER_PREFIX + pcDeviceId
-        s.put("hostUser", service ? HOST_USER_PREFIX + host.getPcDeviceId() : nz(host.getUsername()));
-        s.put("hostName", service ? hostDisplay(host) : nz(host.getDisplayName()));
-        s.put("hostKind", service ? "service" : "main");
+        // A host has no account: its WebSocket identity is HOST_USER_PREFIX + pcDeviceId
+        s.put("hostUser", HOST_USER_PREFIX + host.getPcDeviceId());
+        s.put("hostName", hostDisplay(host));
         s.put("consent", consent ? "1" : "0");
         s.put("ctrlPc", self.getPcDeviceId());
         s.put("ctrlCode", self.getCode());
@@ -532,7 +480,7 @@ public class RemoteControlService {
         return out;
     }
 
-    /** 任一方主动结束（REST）。不是会话里的人调用无效 */
+    /** 控制端主动结束（REST；被控端用 hostEnd）。不是会话里的人调用无效 */
     public void end(User pc, String pcDeviceId, String sessionId) {
         Map<String, String> s = loadSession(sessionId);
         if (s == null) return;
@@ -552,7 +500,7 @@ public class RemoteControlService {
 
     /**
      * clientType = how the sender's WebSocket identified itself at the handshake ("main" = Phoenix logged in,
-     * {@value #CLIENT_HOST} = the standalone host, verified by its device key).
+     * {@value #CLIENT_HOST} = the host, verified by its device key).
      */
     public void signal(String username, String pcDeviceId, String clientType, Map<String, Object> msg) {
         if (pcDeviceId == null || pcDeviceId.isBlank() || msg == null) return;
@@ -570,10 +518,10 @@ public class RemoteControlService {
             System.out.println("🚫 [远程控制] 非参与方发信令，丢弃：session=" + sid + " user=" + username + " pc=" + pcDeviceId);
             return;
         }
-        // The host of a standalone-host session speaks only over the key-verified host connection, and that
-        // connection can only be the host (an account named like a host identity must not pass as one).
+        // The host speaks only over the key-verified host connection, and that connection can only be the host
+        // (an account named like a host identity must not pass as one).
         boolean hostConn = CLIENT_HOST.equals(clientType);
-        if (hostConn != (ROLE_HOST.equals(role) && "service".equals(s.get("hostKind")))) {
+        if (hostConn != ROLE_HOST.equals(role)) {
             System.out.println("🚫 [远程控制] 连接类型和角色对不上，丢弃：session=" + sid + " role=" + role + " clientType=" + clientType);
             return;
         }
@@ -606,7 +554,7 @@ public class RemoteControlService {
 
     // ==================== 内部 ====================
 
-    /** 结束会话：两边都通知；被控端的临时密码换新 */
+    /** 结束会话：两边都通知 */
     void endSession(String sid, String reason) {
         Map<String, String> s = loadSession(sid);
         if (s == null) return;
@@ -617,18 +565,7 @@ public class RemoteControlService {
         store.delete(aliveKey(sid, ROLE_CTRL));
         notifier.send(s.get("hostPc"), bye(sid, reason));
         notifier.send(s.get("ctrlPc"), bye(sid, reason));
-        repo.findByPcDeviceId(s.get("hostPc")).ifPresent(h -> rotatePassword(h, "session_ended"));
         System.out.println("🖥️ [远程控制] 会话结束 " + sid + "（" + reason + "）");
-    }
-
-    private void rotatePassword(RemoteControlDevice host, String reason) {
-        host.setTempPassword(newPassword());
-        repo.save(host);
-        store.delete(failHostKey(host.getCode()));
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("type", "password_changed");
-        m.put("reason", reason);
-        notifier.send(host.getPcDeviceId(), m);
     }
 
     private void touch(Map<String, String> s, String role) {
@@ -666,7 +603,8 @@ public class RemoteControlService {
     }
 
     /**
-     * 这台电脑的记录，没有就分配识别码。必须是 PC 账号，且这台电脑登记在这个账号的设备列表里
+     * 控制端这台电脑的记录，没有就分配识别码（给对方显示「谁在控制」用；光有这一行不算被控端）。
+     * 必须是 PC 账号，且这台电脑登记在这个账号的设备列表里
      * （登录时自动登记；被总后台禁止登录的不行）——防止拿别人的 pcDeviceId 来冒充。
      */
     private RemoteControlDevice ensureDevice(User pc, String pcDeviceId) {
@@ -683,7 +621,6 @@ public class RemoteControlService {
             dev = new RemoteControlDevice();
             dev.setPcDeviceId(id);
             dev.setAllowIncoming(false);
-            dev.setTempPassword(newPassword());
             dev.setUsername(pc.getUsername());
             dev.setDisplayName(display);
             return saveWithNewCode(dev, id);
@@ -756,10 +693,6 @@ public class RemoteControlService {
         return out;
     }
 
-    private String newPassword() {
-        return String.format("%06d", random.nextInt(1_000_000));
-    }
-
     private String newCode() {
         return String.valueOf(100_000_000 + random.nextInt(900_000_000));
     }
@@ -790,11 +723,8 @@ public class RemoteControlService {
     static String hostKey(String pc) { return "rc:host:" + pc; }
     static String ctrlKey(String pc) { return "rc:ctrl:" + pc; }
     static String aliveKey(String sid, String role) { return "rc:alive:" + sid + ":" + role; }
-    static String failHostKey(String code) { return "rc:fail:host:" + code; }
     static String failCtrlKey(String pc) { return "rc:fail:ctrl:" + pc; }
-    /** PC 主进程 WebSocket 在线标记（握手时写、断开时删，见 AuthHandshakeInterceptor） */
-    static String onlineKey(String pc) { return "pc:online:main:" + pc; }
-    /** Standalone host online mark (set at its handshake, refreshed by "hello", removed when its latest connection closes). */
+    /** Host online mark (set at its handshake, refreshed by "hello", removed when its latest connection closes). */
     static String hostOnlineKey(String pc) { return "rc:hostonline:" + pc; }
     static String hostConnKey(String pc) { return "rc:hostconn:" + pc; }
     static String secFailKey(String code) { return "rc:fail:sec:" + code; }

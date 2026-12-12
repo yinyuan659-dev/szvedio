@@ -1,6 +1,7 @@
 #ifndef RCBACKEND_H
 #define RCBACKEND_H
 
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
@@ -29,7 +30,7 @@ class RcFileSender;
  *
  * Two ways to connect (the backend decides):
  *   - the target is bound to this account (its ID + its security code): no password, nobody is asked;
- *   - otherwise the target's temporary or permanent password, and the person there has to accept (waitingConsent).
+ *   - otherwise the target's connection password, and the person there has to accept (waitingConsent).
  *
  * 和 GstPlayer / 实时流完全独立：一边在看手机画面，一边控制别人，互不影响。
  */
@@ -50,6 +51,9 @@ class RcBackend : public QObject
     Q_PROPERTY(int videoWidth READ videoWidth NOTIFY statsChanged)
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY statsChanged)
     Q_PROPERTY(bool relayed READ relayed NOTIFY statsChanged)                       // true = 走中转
+    // 网络来回一趟的时间（毫秒），在键鼠通道上自己量的。-1 = 还没量到（对方是不回应的老版本，或者刚连上 / 断着）。
+    // 这是网络往返，不是「画面晚多少」：画面延迟 ≈ 它的一半 + 抖动缓冲 + 编解码。界面上标「网络」。
+    Q_PROPERTY(int rttMs READ rttMs NOTIFY statsChanged)
     // 画质 / 屏幕（P4）：以被控端回报的为准
     Q_PROPERTY(int quality READ quality NOTIFY viewChanged)                         // 0 流畅 / 1 标准 / 2 高清 / 3 原画
     Q_PROPERTY(int screenIndex READ screenIndex NOTIFY viewChanged)
@@ -83,6 +87,7 @@ public:
     int videoWidth() const { return m_videoWidth; }
     int videoHeight() const { return m_videoHeight; }
     bool relayed() const { return m_relayed; }
+    int rttMs() const { return m_rttMs; }
     int quality() const { return m_quality; }
     int screenIndex() const { return m_screenIndex; }
     int screenCount() const { return m_screenCount; }
@@ -109,7 +114,7 @@ public:
     /** 退出登录：收掉会话，清空状态 */
     Q_INVOKABLE void shutdown();
 
-    /** password empty = connect to a bound PC; otherwise its temporary / permanent password (it then has to accept) */
+    /** password empty = connect to a bound PC; otherwise its connection password (it then has to accept) */
     Q_INVOKABLE void connectTo(const QString &code, const QString &password);
     Q_INVOKABLE void cancelConnect();
     Q_INVOKABLE void disconnectSession();
@@ -217,6 +222,23 @@ private:
     double m_moveY = 0;
     QTimer m_moveTimer;
     void flushMouseMove();
+
+    // 网络来回时间：每 2 秒在键鼠通道上发 {"t":"ping","id":n}，被控端原样回 {"t":"pong","id":n}。
+    // webrtcbin 的统计里拿不到稳定的往返时延（被控端那项一直是 0，控制端只有重传时才有），所以自己量。
+    // 键鼠通道是可靠有序的：丢包时这个数会偏大。
+    static constexpr int kRttSlots = 8;      // 记最近几个 ping 的发出时刻（回得再慢也能对上号）
+    void sendRttPing();
+    void onRttPong(int id);
+    void resetRtt();
+    QTimer m_rttTimer;
+    QElapsedTimer m_rttClock;
+    qint64 m_rttSentAt[kRttSlots] = {};
+    int m_rttSeq = 0;                        // 最近发出去的 ping 的编号
+    int m_rttAnswered = 0;                   // 最近收到回应的那个的编号
+    int m_rttMs = -1;
+    int m_rttLogMin = 0;                     // 写日志用：最近一段的最小 / 最大 / 次数
+    int m_rttLogMax = 0;
+    int m_rttLogCount = 0;
 
     // Binding
     QVariantList m_bindings;

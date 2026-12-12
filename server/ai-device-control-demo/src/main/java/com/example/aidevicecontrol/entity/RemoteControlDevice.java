@@ -6,9 +6,10 @@ import java.time.LocalDateTime;
 /**
  * PC 远程控制：一台电脑（pcDeviceId）一行。
  *
- * <p>识别码（9 位数字）第一次用远程控制时分配，之后固定不变；临时密码（6 位数字）每次被控结束、
- * 连续输错、或本机点「换一个」时换新；allow_incoming 是本机的「允许别人远程控制本机」总开关。
+ * <p>识别码（9 位数字）第一次用远程控制时分配，之后固定不变；allow_incoming 是本机的「允许别人远程控制本机」总开关。
  * 正在进行的会话、输错次数这些短期状态在 Redis（见 RemoteControlService）。</p>
+ *
+ * <p>表里还有一列 temp_password（临时密码，2026-12-12 去掉了）：不再读写，列留在库里没删。</p>
  */
 @Entity
 @Table(name = "remote_control_device",
@@ -29,10 +30,6 @@ public class RemoteControlDevice {
     @Column(name = "code", nullable = false, length = 9)
     private String code;
 
-    /** 临时密码：6 位数字 */
-    @Column(name = "temp_password", length = 6)
-    private String tempPassword;
-
     @Column(name = "allow_incoming")
     private Boolean allowIncoming;
 
@@ -44,9 +41,9 @@ public class RemoteControlDevice {
     @Column(name = "display_name", length = 100)
     private String displayName;
 
-    // ----- Standalone host program (PhoenixHost.exe, 2026-12-12). All null for a PC that never ran it. -----
+    // ----- Host side (being controlled needs no account, 2026-12-12). All null for a PC that was only ever a controller. -----
 
-    /** SHA-256 (hex) of the host program's device key. Not null = this PC runs the standalone host. */
+    /** SHA-256 (hex) of the host's device key. Not null = this PC has registered as a host. */
     @Column(name = "host_key_hash", length = 64)
     private String hostKeyHash;
 
@@ -54,7 +51,7 @@ public class RemoteControlDevice {
     @Column(name = "host_name", length = 100)
     private String hostName;
 
-    /** BCrypt of the permanent connection password; null = not set (only the temporary password works). */
+    /** BCrypt of the connection password; null = still the default 888888. */
     @Column(name = "perm_password_hash", length = 100)
     private String permPasswordHash;
 
@@ -88,8 +85,6 @@ public class RemoteControlDevice {
     public void setPcDeviceId(String pcDeviceId) { this.pcDeviceId = pcDeviceId; }
     public String getCode() { return code; }
     public void setCode(String code) { this.code = code; }
-    public String getTempPassword() { return tempPassword; }
-    public void setTempPassword(String tempPassword) { this.tempPassword = tempPassword; }
     public boolean isAllowIncoming() { return Boolean.TRUE.equals(allowIncoming); }
     public void setAllowIncoming(Boolean allowIncoming) { this.allowIncoming = Boolean.TRUE.equals(allowIncoming); }
     public String getUsername() { return username; }

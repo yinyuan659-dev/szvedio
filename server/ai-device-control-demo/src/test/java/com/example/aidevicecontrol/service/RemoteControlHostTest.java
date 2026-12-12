@@ -33,9 +33,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Standalone host (no account) rules: device key, security code, binding, permanent password, consent.
+ * Host (no account) rules: device key, security code, binding, connection password, consent.
  *   bound controller            → connects with no password, host is not asked
  *   not bound, right password   → request carries consent=true, the host decides (accept = start, reject = "rejected")
+ *   connection password         → 888888 until the host changes it; changing it needs the current security code
  *   host changes security code  → old bindings stop working
  */
 class RemoteControlHostTest {
@@ -44,6 +45,8 @@ class RemoteControlHostTest {
     static final String CTRL_PC = "PC_CTRL0001";
     static final String KEY = "k".repeat(40);
     static final String HOST_USER = RemoteControlService.HOST_USER_PREFIX + HOST_PC;
+    static final String PW = RemoteControlService.DEFAULT_PERM_PASSWORD;
+    static final String SEC = RemoteControlService.DEFAULT_SECURITY_CODE;
 
     MemStore store;
     List<Sent> sent;
@@ -114,17 +117,16 @@ class RemoteControlHostTest {
     void hostRegistersWithoutAccountAndKeyIsPinned() {
         Map<String, Object> h = hostUp();
         assertEquals(9, ((String) h.get("code")).length());
-        assertEquals(6, ((String) h.get("password")).length());
+        assertFalse(h.containsKey("password"), "no password is ever sent back to the host");
         assertEquals(true, h.get("allow"), "a new host starts with the switch on");
-        assertEquals(false, h.get("hasPermPassword"));
+        assertEquals(true, h.get("permDefault"));
         assertEquals(true, h.get("securityDefault"));
         // same key again: same ID
         assertEquals(h.get("code"), svc.hostRegister(HOST_PC, KEY, "OFFICE-PC", null, "1.2.3.4").get("code"));
         // another key for the same PC is refused, everywhere
         String other = "x".repeat(40);
         assertEquals("RC_HOST_AUTH", errCode(() -> svc.hostRegister(HOST_PC, other, "X", null, "1.2.3.4")));
-        assertEquals("RC_HOST_AUTH", errCode(() -> svc.hostRefreshPassword(HOST_PC, other)));
-        assertEquals("RC_HOST_AUTH", errCode(() -> svc.hostSetPermPassword(HOST_PC, other, "abc12345")));
+        assertEquals("RC_HOST_AUTH", errCode(() -> svc.hostSetPermPassword(HOST_PC, other, SEC, "abc12345")));
         assertEquals("RC_HOST_AUTH", errCode(() -> svc.hostChangeSecurity(HOST_PC, other, "888888", "123456")));
         assertFalse(svc.verifyHost(HOST_PC, other));
         assertFalse(svc.verifyHost("PC_NOBODY01", KEY));
@@ -151,10 +153,10 @@ class RemoteControlHostTest {
     }
 
     @Test
-    void temporaryPasswordNeedsTheHostsConsent() {
+    void defaultPasswordNeedsTheHostsConsent() {
         Map<String, Object> h = hostUp();
         String code = (String) h.get("code");
-        Map<String, Object> c = svc.connect(ctrlUser, CTRL_PC, code, (String) h.get("password"));
+        Map<String, Object> c = svc.connect(ctrlUser, CTRL_PC, code, PW);
         assertEquals(true, c.get("consent"));
         assertEquals(false, c.get("bound"));
         assertEquals("OFFICE-PC", c.get("peerName"));
@@ -168,8 +170,8 @@ class RemoteControlHostTest {
         assertEquals("rejected", sentTo(CTRL_PC, "bye").get(0).get("reason"));
         assertEquals("rejected", sentTo(HOST_PC, "bye").get(0).get("reason"));
 
-        // nobody at the host answered in time → the controller is told so (the temporary password changed after the first try)
-        String sid2 = (String) svc.connect(ctrlUser, CTRL_PC, code, rows.get(HOST_PC).getTempPassword()).get("sessionId");
+        // nobody at the host answered in time → the controller is told so (the same password still works for the next try)
+        String sid2 = (String) svc.connect(ctrlUser, CTRL_PC, code, PW).get("sessionId");
         sent.clear();
         svc.signal(HOST_USER, HOST_PC, RemoteControlService.CLIENT_HOST, Map.of("sessionId", sid2, "type", "reject", "why", "timeout"));
         assertEquals("no_answer", sentTo(CTRL_PC, "bye").get(0).get("reason"));
@@ -182,17 +184,24 @@ class RemoteControlHostTest {
         assertTrue(sent.stream().noneMatch(s -> "request".equals(s.msg().get("type"))));
         for (int i = 0; i < RemoteControlService.HOST_PW_MAX_FAILS; i++) store.incr(RemoteControlService.hostPwFailKey(code), null);
         store.delete(RemoteControlService.failCtrlKey(CTRL_PC));
-        String pw = rows.get(HOST_PC).getTempPassword();
-        assertEquals("RC_TOO_MANY", errCode(() -> svc.connect(ctrlUser, CTRL_PC, code, pw)), "even the right password waits out the lock");
+        assertEquals("RC_TOO_MANY", errCode(() -> svc.connect(ctrlUser, CTRL_PC, code, PW)), "even the right password waits out the lock");
     }
 
     @Test
-    void permanentPasswordWorksAndAlsoNeedsConsent() {
+    void changingTheConnectionPasswordNeedsTheSecurityCode() {
         String code = (String) hostUp().get("code");
-        assertEquals("RC_PERM_FORMAT", errCode(() -> svc.hostSetPermPassword(HOST_PC, KEY, "abc")));
-        assertEquals("RC_PERM_FORMAT", errCode(() -> svc.hostSetPermPassword(HOST_PC, KEY, "has space 1")));
-        assertEquals(true, svc.hostSetPermPassword(HOST_PC, KEY, "Office2026").get("hasPermPassword"));
+        assertEquals("RC_PERM_FORMAT", errCode(() -> svc.hostSetPermPassword(HOST_PC, KEY, SEC, "abc")));
+        assertEquals("RC_PERM_FORMAT", errCode(() -> svc.hostSetPermPassword(HOST_PC, KEY, SEC, "has space 1")));
+        assertEquals("RC_PERM_FORMAT", errCode(() -> svc.hostSetPermPassword(HOST_PC, KEY, SEC, "")), "it cannot be removed");
+        assertEquals("RC_SEC_BAD", errCode(() -> svc.hostSetPermPassword(HOST_PC, KEY, "000000", "Office2026")));
+        assertEquals("RC_SEC_BAD", errCode(() -> svc.hostSetPermPassword(HOST_PC, KEY, "", "Office2026")));
+        assertNull(rows.get(HOST_PC).getPermPasswordHash(), "a refused change changes nothing");
+        assertEquals(true, svc.connect(ctrlUser, CTRL_PC, code, PW).get("consent"), "still the default");
+        svc.hostEnd(HOST_PC, KEY, store.get(RemoteControlService.hostKey(HOST_PC)));
+
+        assertEquals(false, svc.hostSetPermPassword(HOST_PC, KEY, SEC, "Office2026").get("permDefault"));
         assertNotEquals("Office2026", rows.get(HOST_PC).getPermPasswordHash(), "stored hashed");
+        assertEquals("RC_BAD_PASSWORD", errCode(() -> svc.connect(ctrlUser, CTRL_PC, code, PW)), "the default stops working once it is changed");
 
         Map<String, Object> c = svc.connect(ctrlUser, CTRL_PC, code, "Office2026");
         assertEquals(true, c.get("consent"));
@@ -202,11 +211,20 @@ class RemoteControlHostTest {
         assertEquals("host", sentTo(CTRL_PC, "offer").get(0).get("from"));
         svc.hostEnd(HOST_PC, KEY, (String) c.get("sessionId"));
 
-        // the permanent password survives the session; removing it makes it stop working
+        // the password survives the session; setting it back to 888888 is the default again
         assertEquals(true, svc.connect(ctrlUser, CTRL_PC, code, "Office2026").get("consent"));
         svc.hostEnd(HOST_PC, KEY, store.get(RemoteControlService.hostKey(HOST_PC)));
-        assertEquals(false, svc.hostSetPermPassword(HOST_PC, KEY, "").get("hasPermPassword"));
+        assertEquals(true, svc.hostSetPermPassword(HOST_PC, KEY, SEC, PW).get("permDefault"));
+        assertNull(rows.get(HOST_PC).getPermPasswordHash());
         assertEquals("RC_BAD_PASSWORD", errCode(() -> svc.connect(ctrlUser, CTRL_PC, code, "Office2026")));
+    }
+
+    @Test
+    void connectionPasswordFollowsAChangedSecurityCode() {
+        hostUp();
+        svc.hostChangeSecurity(HOST_PC, KEY, SEC, "246810");
+        assertEquals("RC_SEC_BAD", errCode(() -> svc.hostSetPermPassword(HOST_PC, KEY, SEC, "Office2026")), "the old security code no longer opens it");
+        assertEquals(false, svc.hostSetPermPassword(HOST_PC, KEY, "246810", "Office2026").get("permDefault"));
     }
 
     @Test
@@ -255,6 +273,18 @@ class RemoteControlHostTest {
         }
         assertEquals("RC_SEC_LOCKED", errCode(() -> svc.bind(ctrlUser, CTRL_PC, code, "888888")));
         assertEquals("RC_SEC_LOCKED", errCode(() -> svc.hostChangeSecurity(HOST_PC, KEY, "888888", "246810")));
+        assertEquals("RC_SEC_LOCKED", errCode(() -> svc.hostSetPermPassword(HOST_PC, KEY, SEC, "Office2026")), "one lock for everything the security code guards");
+    }
+
+    @Test
+    void wrongSecurityCodesOnThePasswordFormLockToo() {
+        String code = (String) hostUp().get("code");
+        for (int i = 0; i < RemoteControlService.SEC_MAX_FAILS; i++) {
+            assertEquals("RC_SEC_BAD", errCode(() -> svc.hostSetPermPassword(HOST_PC, KEY, "000000", "Office2026")));
+        }
+        assertEquals("RC_SEC_LOCKED", errCode(() -> svc.hostSetPermPassword(HOST_PC, KEY, SEC, "Office2026")));
+        assertEquals("RC_SEC_LOCKED", errCode(() -> svc.bind(ctrlUser, CTRL_PC, code, SEC)));
+        assertNull(rows.get(HOST_PC).getPermPasswordHash());
     }
 
     @Test
@@ -297,7 +327,7 @@ class RemoteControlHostTest {
     @Test
     void onlyTheKeyVerifiedHostConnectionSpeaksAsHost() {
         Map<String, Object> h = hostUp();
-        String sid = (String) svc.connect(ctrlUser, CTRL_PC, (String) h.get("code"), (String) h.get("password")).get("sessionId");
+        String sid = (String) svc.connect(ctrlUser, CTRL_PC, (String) h.get("code"), PW).get("sessionId");
         sent.clear();
         // a logged-in account that named itself like the host identity and passed the host's pcDeviceId
         svc.signal(HOST_USER, HOST_PC, "main", Map.of("sessionId", sid, "type", "offer", "sdp", "evil"));
@@ -322,7 +352,6 @@ class RemoteControlHostTest {
         asCtrl.setPcDeviceId(HOST_PC);
         asCtrl.setCode("123456789");
         asCtrl.setAllowIncoming(false);
-        asCtrl.setTempPassword("111111");
         rows.put(HOST_PC, asCtrl);
         Map<String, Object> h = svc.hostRegister(HOST_PC, KEY, "OFFICE-PC", null, "1.2.3.4");
         assertEquals("123456789", h.get("code"));

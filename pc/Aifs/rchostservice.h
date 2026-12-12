@@ -27,8 +27,9 @@ class WebSocketClient;
  *
  * Who may connect (the backend decides, see RemoteControlService):
  *   - a controller that bound this PC with its ID + security code: connects directly, nobody is asked;
- *   - anyone else needs the temporary or permanent password, and the request arrives with consent=true:
- *     the person at this PC has to accept (pending* below) before anything is captured or sent.
+ *   - anyone else needs this PC's connection password (888888 until it is changed here; changing it needs the
+ *     current security code), and the request arrives with consent=true: the person at this PC has to accept
+ *     (pending* below) before anything is captured or sent.
  *
  * The media connection itself is RcPeer(Host); RcBackend is the controlling side and no longer hosts.
  */
@@ -37,9 +38,8 @@ class RcHostService : public QObject
     Q_OBJECT
     Q_PROPERTY(bool online READ online NOTIFY onlineChanged)                      // registered and the signalling connection is up
     Q_PROPERTY(QString localId READ localId NOTIFY localChanged)
-    Q_PROPERTY(QString tempPassword READ tempPassword NOTIFY localChanged)
     Q_PROPERTY(bool allowIncoming READ allowIncoming NOTIFY localChanged)
-    Q_PROPERTY(bool hasPermPassword READ hasPermPassword NOTIFY localChanged)
+    Q_PROPERTY(bool permDefault READ permDefault NOTIFY localChanged)             // connection password is still 888888
     Q_PROPERTY(bool securityDefault READ securityDefault NOTIFY localChanged)     // security code is still 888888
     // Result of the last settings operation: I18n keys, cleared after a few seconds
     Q_PROPERTY(QString errorKey READ errorKey NOTIFY noticeChanged)
@@ -61,9 +61,8 @@ public:
 
     bool online() const { return m_registered && m_wsUp; }
     QString localId() const { return m_localId; }
-    QString tempPassword() const { return m_tempPassword; }
     bool allowIncoming() const { return m_allow; }
-    bool hasPermPassword() const { return m_hasPerm; }
+    bool permDefault() const { return m_permDefault; }
     bool securityDefault() const { return m_securityDefault; }
     QString errorKey() const { return m_errorKey; }
     QString doneKey() const { return m_doneKey; }
@@ -80,9 +79,8 @@ public:
     /** Call once when the program starts (no login needed). */
     Q_INVOKABLE void start();
     Q_INVOKABLE void setAllowIncoming(bool allow);
-    Q_INVOKABLE void refreshPassword();
-    /** 6–20 letters / digits; empty removes the permanent password. */
-    Q_INVOKABLE void setPermPassword(const QString &password);
+    /** Change the connection password (6–20 letters / digits). The current security code has to be right. */
+    Q_INVOKABLE void setPermPassword(const QString &securityCode, const QString &password);
     /** The current code has to be right. Changing it invalidates every controller's binding to this PC. */
     Q_INVOKABLE void changeSecurityCode(const QString &current, const QString &next);
     Q_INVOKABLE void clearNotice();
@@ -135,9 +133,8 @@ private:
     QString m_key;           // device key; never logged
     QString m_subscribed;
     QString m_localId;
-    QString m_tempPassword;
     bool m_allow = false;
-    bool m_hasPerm = false;
+    bool m_permDefault = true;
     bool m_securityDefault = true;
     QString m_errorKey;
     QString m_doneKey;
