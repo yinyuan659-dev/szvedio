@@ -288,7 +288,7 @@ static int runImpaired(QGuiApplication &app, QTextStream &out)
         o.width = size.width();
         o.height = size.height();
         o.fps = tiers[t].fps;
-        o.bitrateKbps = tiers[t].kbps;
+        o.bitrateKbps = rcFitBitrate(size, tiers[t].fps, tiers[t].kbps);
         return o;
     };
 
@@ -432,6 +432,17 @@ int main(int argc, char **argv)
     expect(rcFitSize(QSize(1366, 768), QSize(1920, 1080)) == QSize(1366, 768), "fit: never upscale");
     expect(rcFitSize(QSize(2560, 1080), QSize(1920, 1080)) == QSize(1920, 810), "fit ultrawide keeps aspect");
     expect(rcFitSize(QSize(1080, 1920), QSize(1920, 1080)) == QSize(606, 1080), "fit portrait, even numbers");
+    expect(rcFitSize(QSize(800, 600), QSize(3840, 2160)) == QSize(800, 600), "fit: small screen stays as it is on every tier");
+    expect(rcFitSize(QSize(7680, 4320), QSize(3840, 2160)) == QSize(3840, 2160), "fit 8K -> top tier sends 4K");
+    // Bitrate cap follows the size actually sent; a tier at its own full size keeps its own value
+    expect(rcFitBitrate(QSize(1280, 720), 20, 1500) == 1500 && rcFitBitrate(QSize(1920, 1080), 30, 4000) == 4000
+           && rcFitBitrate(QSize(2560, 1440), 60, 10000) == 10000 && rcFitBitrate(QSize(3840, 2160), 60, 20000) == 20000,
+           "bitrate: every tier keeps its value at its full size");
+    expect(rcFitBitrate(QSize(800, 600), 60, 20000) == 2880 && rcFitBitrate(QSize(800, 600), 20, 1500) == 960,
+           "bitrate: small screen gets a cap that matches its pixels");
+    expect(rcFitBitrate(QSize(1920, 1080), 60, 10000) == 10000 && rcFitBitrate(QSize(1920, 1080), 60, 20000) == 12441,
+           "bitrate: 1080p screen on the 2K / 4K tiers");
+    expect(rcFitBitrate(QSize(320, 240), 20, 1500) == 600 && rcFitBitrate(QSize(), 30, 4000) == 4000, "bitrate: floor, and no size = tier value");
     // 后端下发的 iceServers → 打洞地址 / 中转地址（临时账号的用户名里有冒号，密码是 base64）
     const QJsonArray ice = QJsonDocument::fromJson(QByteArrayLiteral(
         "[{\"urls\":[\"stun:1.2.3.4:3478\"]},"
@@ -454,6 +465,8 @@ int main(int argc, char **argv)
         expect(accepted, "ice: webrtcbin accepts the turn uri");
     }
     out << "pure checks: " << (mathFails ? "FAIL" : "ok") << Qt::endl;
+    // --pure-only: stop here (no capture, no encoder), e.g. while a real session is running on this machine
+    if (app.arguments().contains(QStringLiteral("--pure-only"))) return mathFails ? 1 : 0;
 
     const QList<RcScreen> screens = rcScreens();
     for (const RcScreen &s : screens) {

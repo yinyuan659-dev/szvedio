@@ -39,10 +39,15 @@ namespace {
 
 enum { StateIdle = 0, StateConnecting = 1, StateConnected = 2 };
 
-// 画质四档：发出去的画面不超过这个尺寸（屏幕更小就按屏幕，不放大）、帧率、码率上限
-// （码率是上限不是定值：画面不动时编码器用不满，动得越多越接近上限）。
-// 原画（12-11 加）：屏幕多大发多大（到 4K 为止），屏幕超过 2560×1440 时文字才不会因为缩小而发虚；
-// 屏幕本来就不超过 2560×1440 的，它和高清的区别只有码率上限。老版本的被控端不认第 4 档，会回报它当前的档。
+// Four quality tiers. A tier is the resolution that gets transmitted (confirmed with the user on 12-12):
+// smooth 720p / standard 1080p / HD 2K / original 4K, each with a frame rate and a bitrate cap.
+//   - Host screen larger than the tier: scaled down to the tier (an 8K screen sends 4K on "original").
+//   - Host screen smaller than the tier: sent as it is, never enlarged (an 800x600 screen is 800x600 on every tier;
+//     the tiers then differ only in frame rate and bitrate cap).
+// The bitrate is a cap, not a constant: a still picture uses far less, motion pushes it towards the cap.
+// The cap actually used follows the size that is sent (rcFitBitrate: at most 0.1 bit per pixel per frame),
+// otherwise an 800x600 screen on "original" runs at 10+ Mbps.
+// A host running an older build does not know tier 3 ("original", added 12-11) and reports its current tier back.
 struct RcTier { int maxW, maxH, fps, kbps; };
 const RcTier kTiers[] = {
     { 1280, 720, 20, 1500 },     // 0 流畅
@@ -423,6 +428,7 @@ void RcBackend::buildHostPeer(const QString &why)
                     o.monitorHandle = screen.handle;
                     o.width = size.width();
                     o.height = size.height();
+                    o.bitrateKbps = rcFitBitrate(size, tier.fps, tier.kbps);
                     m_injector.setTargetScreen(screen.rect);
                 }
                 m_host = new RcPeer(RcPeer::Host, this);
@@ -910,7 +916,7 @@ void RcBackend::applyHostView(int quality, int screen)
         m_host->switchMonitor(target.handle, size.width(), size.height(), tier.fps);
         m_injector.setTargetScreen(target.rect);
     }
-    m_host->reconfigure(size.width(), size.height(), tier.fps, tier.kbps);
+    m_host->reconfigure(size.width(), size.height(), tier.fps, rcFitBitrate(size, tier.fps, tier.kbps));
     m_hostScreens = screens;
     m_hostScreen = screen;
     m_hostQuality = quality;

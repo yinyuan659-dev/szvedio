@@ -45,3 +45,10 @@ QSize rcFitSize(const QSize &native, const QSize &maxBox)
     const double k = qMin(1.0, qMin(double(maxBox.width()) / native.width(), double(maxBox.height()) / native.height()));
     return QSize(qMax(2, int(native.width() * k) / 2 * 2), qMax(2, int(native.height() * k) / 2 * 2));
 }
+
+int rcFitBitrate(const QSize &sent, int fps, int tierKbps)
+{
+    if (sent.width() < 2 || sent.height() < 2 || fps <= 0) return tierKbps;
+    const qint64 byPixels = qint64(sent.width()) * sent.height() * fps / 10000;   // 0.1 bit per pixel per frame, in kbps
+    return int(qMin<qint64>(tierKbps, qMax<qint64>(600, byPixels)));
+}
