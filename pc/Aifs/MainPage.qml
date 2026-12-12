@@ -2070,8 +2070,10 @@ Rectangle {
                         onTriggered: mainWindow.showMinimized()
                     }
                     MenuItem {
+                        // 2026-12-12: "close" no longer quits: the window goes down to the taskbar and the program keeps
+                        // running (remote control of this PC stays available). Real exit: Alt+F4 / taskbar "Close window".
                         text: I18n.t("m.close")
-                        onTriggered: quitApp()
+                        onTriggered: mainWindow.showMinimized()
                     }
                 }
             }

@@ -546,9 +546,13 @@ Rectangle {
                     mouse.accepted = true
                 }
                 onClicked: function(mouse) {
-                    console.log("🚪 关闭按钮点击，退出程序")
+                    // 2026-12-12: the button no longer quits. The program goes down to the taskbar and keeps running,
+                    // so this PC stays reachable for remote control. Real exit: Alt+F4 or "Close window" on the taskbar button.
+                    console.log("🚪 关闭按钮点击：最小化到任务栏（不退出）")
                     mouse.accepted = true
-                    Qt.callLater(Qt.quit)
+                    var w = loginPage.Window.window
+                    if (w) w.showMinimized()
+                    else Qt.callLater(Qt.quit)
                 }
             }
         }
