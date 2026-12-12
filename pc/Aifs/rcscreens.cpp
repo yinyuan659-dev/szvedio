@@ -41,9 +41,18 @@ QList<RcScreen> rcScreens()
 
 QSize rcFitSize(const QSize &native, const QSize &maxBox)
 {
-    if (native.width() < 2 || native.height() < 2) return QSize();
-    const double k = qMin(1.0, qMin(double(maxBox.width()) / native.width(), double(maxBox.height()) / native.height()));
-    return QSize(qMax(2, int(native.width() * k) / 2 * 2), qMax(2, int(native.height() * k) / 2 * 2));
+    if (native.width() < 2 || native.height() < 2 || maxBox.width() < 2 || maxBox.height() < 2) return QSize();
+    // Integer math: the side that limits the fit gets exactly the box size (no 3839 from floating point)
+    const qint64 nw = native.width(), nh = native.height(), bw = maxBox.width(), bh = maxBox.height();
+    qint64 w, h;
+    if (bw * nh <= bh * nw) {   // width is the limiting side
+        w = bw;
+        h = bw * nh / nw;
+    } else {
+        h = bh;
+        w = bh * nw / nh;
+    }
+    return QSize(int(qMax<qint64>(2, w / 2 * 2)), int(qMax<qint64>(2, h / 2 * 2)));
 }
 
 int rcFitBitrate(const QSize &sent, int fps, int tierKbps)

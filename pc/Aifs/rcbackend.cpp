@@ -42,11 +42,11 @@ enum { StateIdle = 0, StateConnecting = 1, StateConnected = 2 };
 // Four quality tiers. A tier is the resolution that gets transmitted (confirmed with the user on 12-12):
 // smooth 720p / standard 1080p / HD 2K / original 4K, each with a frame rate and a bitrate cap.
 //   - Host screen larger than the tier: scaled down to the tier (an 8K screen sends 4K on "original").
-//   - Host screen smaller than the tier: sent as it is, never enlarged (an 800x600 screen is 800x600 on every tier;
-//     the tiers then differ only in frame rate and bitrate cap).
+//   - Host screen smaller than the tier: scaled UP to the tier, keeping the aspect ratio (an 800x600 screen sends
+//     960x720 / 1440x1080 / 1920x1440 / 2880x2160). The user asked for this explicitly on 12-12; it costs the host
+//     more GPU / CPU and more bandwidth than sending the screen as it is.
 // The bitrate is a cap, not a constant: a still picture uses far less, motion pushes it towards the cap.
-// The cap actually used follows the size that is sent (rcFitBitrate: at most 0.1 bit per pixel per frame),
-// otherwise an 800x600 screen on "original" runs at 10+ Mbps.
+// The cap actually used follows the size that is sent (rcFitBitrate: at most 0.1 bit per pixel per frame).
 // A host running an older build does not know tier 3 ("original", added 12-11) and reports its current tier back.
 struct RcTier { int maxW, maxH, fps, kbps; };
 const RcTier kTiers[] = {

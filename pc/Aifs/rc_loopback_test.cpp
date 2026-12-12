@@ -429,11 +429,18 @@ int main(int argc, char **argv)
     expect(RcFileReceiver::safeName(QStringLiteral("con.txt")) == QLatin1String("_con.txt"), "name: reserved device name");
     expect(RcFileReceiver::safeName(QStringLiteral("x. . ")) == QLatin1String("x"), "name: trailing dots/spaces");
     expect(rcFitSize(QSize(3840, 2160), QSize(1920, 1080)) == QSize(1920, 1080), "fit 4K -> 1080p");
-    expect(rcFitSize(QSize(1366, 768), QSize(1920, 1080)) == QSize(1366, 768), "fit: never upscale");
+    expect(rcFitSize(QSize(1366, 768), QSize(1920, 1080)) == QSize(1920, 1078), "fit: smaller screen is scaled up to the tier");
     expect(rcFitSize(QSize(2560, 1080), QSize(1920, 1080)) == QSize(1920, 810), "fit ultrawide keeps aspect");
     expect(rcFitSize(QSize(1080, 1920), QSize(1920, 1080)) == QSize(606, 1080), "fit portrait, even numbers");
-    expect(rcFitSize(QSize(800, 600), QSize(3840, 2160)) == QSize(800, 600), "fit: small screen stays as it is on every tier");
+    expect(rcFitSize(QSize(800, 600), QSize(1280, 720)) == QSize(960, 720) && rcFitSize(QSize(800, 600), QSize(1920, 1080)) == QSize(1440, 1080)
+           && rcFitSize(QSize(800, 600), QSize(2560, 1440)) == QSize(1920, 1440) && rcFitSize(QSize(800, 600), QSize(3840, 2160)) == QSize(2880, 2160),
+           "fit: 800x600 screen on the four tiers, aspect ratio kept");
+    expect(rcFitSize(QSize(1920, 1080), QSize(3840, 2160)) == QSize(3840, 2160) && rcFitSize(QSize(1920, 1080), QSize(1280, 720)) == QSize(1280, 720),
+           "fit: 1080p screen up to 4K and down to 720p");
+    expect(rcFitSize(QSize(2560, 1600), QSize(2560, 1440)) == QSize(2304, 1440) && rcFitSize(QSize(2560, 1600), QSize(3840, 2160)) == QSize(3456, 2160),
+           "fit: 16:10 screen");
     expect(rcFitSize(QSize(7680, 4320), QSize(3840, 2160)) == QSize(3840, 2160), "fit 8K -> top tier sends 4K");
+    expect(rcFitSize(QSize(1, 1), QSize(1920, 1080)).isEmpty() && rcFitSize(QSize(800, 600), QSize()).isEmpty(), "fit: invalid input");
     // Bitrate cap follows the size actually sent; a tier at its own full size keeps its own value
     expect(rcFitBitrate(QSize(1280, 720), 20, 1500) == 1500 && rcFitBitrate(QSize(1920, 1080), 30, 4000) == 4000
            && rcFitBitrate(QSize(2560, 1440), 60, 10000) == 10000 && rcFitBitrate(QSize(3840, 2160), 60, 20000) == 20000,
