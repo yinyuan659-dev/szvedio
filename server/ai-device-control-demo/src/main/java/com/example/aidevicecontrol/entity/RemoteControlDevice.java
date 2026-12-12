@@ -44,6 +44,28 @@ public class RemoteControlDevice {
     @Column(name = "display_name", length = 100)
     private String displayName;
 
+    // ----- Standalone host program (PhoenixHost.exe, 2026-12-12). All null for a PC that never ran it. -----
+
+    /** SHA-256 (hex) of the host program's device key. Not null = this PC runs the standalone host. */
+    @Column(name = "host_key_hash", length = 64)
+    private String hostKeyHash;
+
+    /** Name the host program reports (computer name); shown to the controller. */
+    @Column(name = "host_name", length = 100)
+    private String hostName;
+
+    /** BCrypt of the permanent connection password; null = not set (only the temporary password works). */
+    @Column(name = "perm_password_hash", length = 100)
+    private String permPasswordHash;
+
+    /** BCrypt of the security code used for binding; null = still the default 888888. */
+    @Column(name = "security_code_hash", length = 100)
+    private String securityCodeHash;
+
+    /** Bumped every time the security code changes; a binding made under an older version is no longer valid. */
+    @Column(name = "security_version")
+    private Integer securityVersion;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
@@ -74,6 +96,16 @@ public class RemoteControlDevice {
     public void setUsername(String username) { this.username = username; }
     public String getDisplayName() { return displayName; }
     public void setDisplayName(String displayName) { this.displayName = displayName; }
+    public String getHostKeyHash() { return hostKeyHash; }
+    public void setHostKeyHash(String hostKeyHash) { this.hostKeyHash = hostKeyHash; }
+    public String getHostName() { return hostName; }
+    public void setHostName(String hostName) { this.hostName = hostName; }
+    public String getPermPasswordHash() { return permPasswordHash; }
+    public void setPermPasswordHash(String permPasswordHash) { this.permPasswordHash = permPasswordHash; }
+    public String getSecurityCodeHash() { return securityCodeHash; }
+    public void setSecurityCodeHash(String securityCodeHash) { this.securityCodeHash = securityCodeHash; }
+    public int getSecurityVersion() { return securityVersion == null ? 1 : securityVersion; }
+    public void setSecurityVersion(int securityVersion) { this.securityVersion = securityVersion; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
 }

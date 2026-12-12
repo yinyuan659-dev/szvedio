@@ -73,6 +73,86 @@ public class RemoteControlController {
         });
     }
 
+    // ----- Binding (controller, logged in): bind a host with its ID + security code; bound hosts connect with no password -----
+
+    @PostMapping("/api/binding/rc/bind")
+    public ResponseEntity<?> bind(@RequestHeader(value = "Authorization", required = false) String auth,
+                                  @RequestBody Map<String, Object> body) {
+        return run(auth, pc -> service.bind(pc, str(body.get("pcDeviceId")), str(body.get("code")), str(body.get("security"))));
+    }
+
+    @PostMapping("/api/binding/rc/unbind")
+    public ResponseEntity<?> unbind(@RequestHeader(value = "Authorization", required = false) String auth,
+                                    @RequestBody Map<String, Object> body) {
+        return run(auth, pc -> {
+            service.unbind(pc, str(body.get("pcDeviceId")), str(body.get("code")));
+            return Map.of("list", service.bindingList(pc, str(body.get("pcDeviceId"))));
+        });
+    }
+
+    @PostMapping("/api/binding/rc/bindings")
+    public ResponseEntity<?> bindings(@RequestHeader(value = "Authorization", required = false) String auth,
+                                      @RequestBody Map<String, Object> body) {
+        return run(auth, pc -> Map.of("list", service.bindingList(pc, str(body.get("pcDeviceId")))));
+    }
+
+    // ----- Host side (no login: the PC identifies itself with pcDeviceId + hostKey, see RemoteControlService) -----
+    //   POST /api/binding/rc/host/register       {pcDeviceId, hostKey, name?, allow?} → {code, password, allow, hasPermPassword, securityDefault, incoming?}
+    //   POST /api/binding/rc/host/password       {pcDeviceId, hostKey}                → same (new temporary password)
+    //   POST /api/binding/rc/host/perm-password  {pcDeviceId, hostKey, password}      → same ("" removes the permanent password)
+    //   POST /api/binding/rc/host/security       {pcDeviceId, hostKey, current, next} → same (existing bindings become invalid)
+    //   POST /api/binding/rc/host/end            {pcDeviceId, hostKey, sessionId}     → {message}
+
+    @PostMapping("/api/binding/rc/host/register")
+    public ResponseEntity<?> hostRegister(@RequestBody Map<String, Object> body, jakarta.servlet.http.HttpServletRequest request) {
+        return runHost(() -> service.hostRegister(str(body.get("pcDeviceId")), str(body.get("hostKey")), str(body.get("name")),
+                body.get("allow") == null ? null : Boolean.parseBoolean(String.valueOf(body.get("allow"))), clientIp(request)));
+    }
+
+    @PostMapping("/api/binding/rc/host/password")
+    public ResponseEntity<?> hostPassword(@RequestBody Map<String, Object> body) {
+        return runHost(() -> service.hostRefreshPassword(str(body.get("pcDeviceId")), str(body.get("hostKey"))));
+    }
+
+    @PostMapping("/api/binding/rc/host/perm-password")
+    public ResponseEntity<?> hostPermPassword(@RequestBody Map<String, Object> body) {
+        return runHost(() -> service.hostSetPermPassword(str(body.get("pcDeviceId")), str(body.get("hostKey")), str(body.get("password"))));
+    }
+
+    @PostMapping("/api/binding/rc/host/security")
+    public ResponseEntity<?> hostSecurity(@RequestBody Map<String, Object> body) {
+        return runHost(() -> service.hostChangeSecurity(str(body.get("pcDeviceId")), str(body.get("hostKey")),
+                str(body.get("current")), str(body.get("next"))));
+    }
+
+    @PostMapping("/api/binding/rc/host/end")
+    public ResponseEntity<?> hostEnd(@RequestBody Map<String, Object> body) {
+        return runHost(() -> {
+            service.hostEnd(str(body.get("pcDeviceId")), str(body.get("hostKey")), str(body.get("sessionId")));
+            return Map.of("message", "已断开");
+        });
+    }
+
+    private ResponseEntity<?> runHost(java.util.function.Supplier<Object> op) {
+        try {
+            return ResponseEntity.ok(op.get());
+        } catch (RcException e) {
+            return ResponseEntity.status(e.getStatus()).body(error(e.getCode(), e.getMessage()));
+        } catch (Exception e) {
+            System.err.println("❌ [远程控制] 被控端接口异常: " + e);
+            return ResponseEntity.status(500).body(error("RC_ERROR", "操作失败，请重试"));
+        }
+    }
+
+    /** Caller's address as nginx reports it (only used to limit how many new hosts one address can register). */
+    private static String clientIp(jakarta.servlet.http.HttpServletRequest request) {
+        String real = request.getHeader("X-Real-IP");
+        if (real != null && !real.isBlank()) return real.trim();
+        String fwd = request.getHeader("X-Forwarded-For");
+        if (fwd != null && !fwd.isBlank()) return fwd.split(",")[0].trim();
+        return request.getRemoteAddr();
+    }
+
     private ResponseEntity<?> run(String auth, Function<User, Object> op) {
         try {
             return ResponseEntity.ok(op.apply(pcUser(auth)));

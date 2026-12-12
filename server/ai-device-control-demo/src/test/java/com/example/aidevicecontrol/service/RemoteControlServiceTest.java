@@ -102,7 +102,8 @@ class RemoteControlServiceTest {
         when(turn.turnServer(anyString(), anyString())).thenAnswer(inv -> Map.of(
                 "urls", List.of("turn:" + inv.getArgument(0) + ":3478?transport=udp"),
                 "username", "9999999999:" + inv.getArgument(1), "credential", "cred"));
-        svc = new RemoteControlService(repo, accountDevices, store, (pc, msg) -> sent.add(new Sent(pc, msg)), nodes, turn);
+        svc = new RemoteControlService(repo, accountDevices, store, (pc, msg) -> sent.add(new Sent(pc, msg)), nodes, turn,
+                mock(com.example.aidevicecontrol.repository.RemoteControlBindingRepository.class));
 
         hostUser = pcUser(1, "laowang888");
         ctrlUser = pcUser(2, "kefu01");

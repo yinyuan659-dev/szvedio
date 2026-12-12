@@ -40,14 +40,20 @@ public class RemoteControlWsController implements RcNotifier {
     public void onSignal(Message<byte[]> raw) {
         try {
             Map<String, Object> attrs = SimpMessageHeaderAccessor.getSessionAttributes(raw.getHeaders());
-            if (attrs == null || !"main".equals(String.valueOf(attrs.get("clientType")))) return;   // 只认 PC 主进程
+            // Only the Phoenix main connection (logged in) and the standalone host connection (verified by its device key)
+            String clientType = attrs == null ? null : String.valueOf(attrs.get("clientType"));
+            if (!"main".equals(clientType) && !RemoteControlService.CLIENT_HOST.equals(clientType)) return;
             String username = attrs.get("username") == null ? null : String.valueOf(attrs.get("username"));
             String pcDeviceId = attrs.get("pcDeviceId") == null ? null : String.valueOf(attrs.get("pcDeviceId"));
             byte[] body = raw.getPayload();
             if (body.length > RemoteControlService.MAX_SIGNAL_BYTES) return;
             Map<String, Object> msg = om.readValue(new String(body, StandardCharsets.UTF_8),
                     new TypeReference<Map<String, Object>>() { });
-            service.signal(username, pcDeviceId, msg);
+            if (RemoteControlService.CLIENT_HOST.equals(clientType) && "hello".equals(String.valueOf(msg.get("type")))) {
+                service.hostAlive(pcDeviceId);   // the host says hello every minute: keeps it online
+                return;
+            }
+            service.signal(username, pcDeviceId, clientType, msg);
         } catch (Exception e) {
             System.err.println("❌ [远程控制] 信令处理失败: " + e.getMessage());
         }

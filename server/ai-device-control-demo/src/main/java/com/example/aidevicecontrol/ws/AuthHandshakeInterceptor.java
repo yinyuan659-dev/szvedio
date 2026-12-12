@@ -28,6 +28,10 @@ public class AuthHandshakeInterceptor implements HandshakeInterceptor {
     @Autowired
     private com.example.aidevicecontrol.service.TokenRevocationService tokenRevocationService;
 
+    @Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.example.aidevicecontrol.service.RemoteControlService remoteControlService;
+
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                    WebSocketHandler wsHandler, Map<String, Object> attributes) {
@@ -38,6 +42,27 @@ public class AuthHandshakeInterceptor implements HandshakeInterceptor {
         String clientType = params.getFirst("clientType"); // main / subprocess / device
         String pcDeviceId = params.getFirst("pcDeviceId"); // PC 设备号（主进程/子进程都必须传）
         String installId = params.getFirst("installId");   // ⭐ §71 安装实例ID（手机端单活互踢用）
+
+        // PC remote control, standalone host: no account and no token. It identifies itself with pcDeviceId + its
+        // device key (hostKey). This connection can only subscribe to its own /topic/pc/{pcDeviceId}/rc and send
+        // /app/rc/signal as the host; none of the account-based marks below are written for it.
+        if (com.example.aidevicecontrol.service.RemoteControlService.CLIENT_HOST.equals(clientType)) {
+            try {
+                String hostKey = params.getFirst("hostKey");
+                if (pcDeviceId == null || pcDeviceId.isBlank() || !remoteControlService.verifyHost(pcDeviceId, hostKey)) {
+                    System.out.println("❌ WebSocket握手拒绝: 远程控制被控端密钥对不上 pcDeviceId=" + pcDeviceId);
+                    return false;
+                }
+                attributes.put("username", com.example.aidevicecontrol.service.RemoteControlService.HOST_USER_PREFIX + pcDeviceId.trim());
+                attributes.put("clientType", clientType);
+                attributes.put("pcDeviceId", pcDeviceId.trim());
+                attributes.put("connToken", remoteControlService.hostConnected(pcDeviceId.trim()));
+                return true;
+            } catch (Exception e) {
+                System.out.println("❌ WebSocket握手异常(远程控制被控端): " + e.getMessage());
+                return false;
+            }
+        }
 
         // 优先从 Header 获取 Authorization
         var auth = request.getHeaders().getFirst("Authorization");

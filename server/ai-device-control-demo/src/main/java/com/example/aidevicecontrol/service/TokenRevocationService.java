@@ -75,6 +75,10 @@ public class TokenRevocationService {
         if (username == null || "ADMIN".equals(userType) || "AGENT".equals(userType)) {
             return null;
         }
+        // PC remote control host connection: not an account (no token, nothing to revoke or ban); see AuthHandshakeInterceptor
+        if (username.startsWith(RemoteControlService.HOST_USER_PREFIX)) {
+            return null;
+        }
         Long iat = issuedAtSec(token);
         Long cutoff = cutoff(username);
         if (cutoff != null && iat != null && iat < cutoff) {

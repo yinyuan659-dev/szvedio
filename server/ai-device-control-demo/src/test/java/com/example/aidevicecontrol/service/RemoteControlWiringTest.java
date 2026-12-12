@@ -53,6 +53,8 @@ class RemoteControlWiringTest {
             var bf = ctx.getBeanFactory();
             bf.registerSingleton("simpMessagingTemplate", template);
             bf.registerSingleton("remoteControlDeviceRepository", mock(RemoteControlDeviceRepository.class));
+            bf.registerSingleton("remoteControlBindingRepository",
+                    mock(com.example.aidevicecontrol.repository.RemoteControlBindingRepository.class));
             bf.registerSingleton("pcAccountDeviceRepository", mock(PcAccountDeviceRepository.class));
             bf.registerSingleton("streamIpConfigRepository", mock(StreamIpConfigRepository.class));
             bf.registerSingleton("srtNodeRepository", mock(SrtNodeRepository.class));

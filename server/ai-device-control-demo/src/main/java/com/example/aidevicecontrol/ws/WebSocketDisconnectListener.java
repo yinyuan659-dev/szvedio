@@ -41,6 +41,10 @@ public class WebSocketDisconnectListener {
 
     private volatile boolean shuttingDown;
 
+    @Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.example.aidevicecontrol.service.RemoteControlService remoteControlService;
+
     /**
      * 后端停机（部署）时所有连接一起断开，客户端几秒内就连到新容器。这时不能再删在线标记、标设备离线、
      * 释放 SRS 节点、给 PC 发 CONFIG_ERROR / 给设备发 STOP——会把刚在新容器上线的状态改掉。只同步试用时间。
@@ -115,6 +119,16 @@ public class WebSocketDisconnectListener {
         String username = attrs != null ? (String) attrs.getOrDefault("username", "unknown") : "unknown";
         String clientType = attrs != null ? (String) attrs.getOrDefault("clientType", "device") : "device";
         String pcDeviceId = attrs != null ? (String) attrs.get("pcDeviceId") : null;
+
+        // PC remote control, standalone host connection: it has no account, so nothing below applies to it.
+        // Only its own online mark is cleared, and only if this was its latest connection.
+        if (com.example.aidevicecontrol.service.RemoteControlService.CLIENT_HOST.equals(clientType)) {
+            if (remoteControlService != null && !shuttingDown) {
+                Object token = attrs != null ? attrs.get("connToken") : null;
+                remoteControlService.hostDisconnected(pcDeviceId, token != null ? token.toString() : null);
+            }
+            return;
+        }
 
         if (shuttingDown) {
             expirePcOnlineIfLatest(attrs, username, clientType, pcDeviceId);
