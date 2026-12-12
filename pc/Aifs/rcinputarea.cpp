@@ -75,14 +75,28 @@ bool RcInputArea::eventFilter(QObject *watched, QEvent *event)
     return QQuickItem::eventFilter(watched, event);
 }
 
-// 焦点在这里时，按键一律不当本机快捷键（主界面的空格 / 数字键 / F1–F8 等），全部按普通按键送进来
+// 键鼠控制开着、焦点在这里时，按键一律不当本机快捷键（主界面的空格 / 数字键 / F1–F8 等），全部按普通按键
+// 送进来发给对方。键鼠控制关着（只看）时不拦：这一层就算拿着焦点，主界面的快捷键也照常用。
 bool RcInputArea::event(QEvent *event)
 {
-    if (event->type() == QEvent::ShortcutOverride) {
+    if (m_active && event->type() == QEvent::ShortcutOverride) {
         event->accept();
         return true;
     }
     return QQuickItem::event(event);
+}
+
+// 键鼠控制开着时，鼠标一进画面键盘也跟着给对方（和手机画面「鼠标进画面就拿键盘」是同一个习惯）。
+// 主界面有些地方会自己把焦点拿走，所以鼠标在画面上动的时候发现焦点不在这儿就再拿回来。
+void RcInputArea::takeKeyboard()
+{
+    if (m_active && !hasActiveFocus()) forceActiveFocus(Qt::MouseFocusReason);
+}
+
+void RcInputArea::hoverEnterEvent(QHoverEvent *event)
+{
+    takeKeyboard();
+    QQuickItem::hoverEnterEvent(event);
 }
 
 bool RcInputArea::normalized(const QPointF &pos, double *nx, double *ny, bool clampOutside) const
@@ -131,6 +145,7 @@ void RcInputArea::mouseMoveEvent(QMouseEvent *event)
 
 void RcInputArea::hoverMoveEvent(QHoverEvent *event)
 {
+    takeKeyboard();
     m_lastPos = event->position();
     double nx, ny;
     if (m_active && normalized(event->position(), &nx, &ny, false)) RcBackend::instance()->sendMouseMove(nx, ny);

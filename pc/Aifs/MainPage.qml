@@ -2083,9 +2083,10 @@ Rectangle {
         RemoteControlNavItem {}
     }
     
-    // ============ 远程控制（独立文件 RemoteControl*.qml，状态在 RemoteControlStore）============
+    // ============ 远程控制页（独立文件 RemoteControl*.qml，状态在 RemoteControlStore）============
     //   这里只挂载：铺在顶部导航栏下方，z 高于全屏查看 / 列预览（1000~1002）、低于 Toast（10000）。
     //   页面没开时它不拦任何事件；界面和逻辑一律写在 RemoteControl*.qml 里，不要加到本文件。
+    //   （连上以后对方的画面不在这一页，在实时流窗口里：见 livePanel 里挂的 RemoteLiveView。）
     RemoteControlHost {
         anchors.top: topMenuBar.bottom
         anchors.left: parent.left
@@ -3929,6 +3930,20 @@ Rectangle {
                     // console.log("🖱️ livePanelHover containsMouse:", containsMouse)
                 }
             }
+
+            // ============ 远程版实时流（独立文件 RemoteLiveView.qml）============
+            //   远程控制连上后，对方电脑的画面盖在这个窗口上（上面手机那套原样留在下面，不为它改任何判断）；
+            //   没连的时候它不显示、不拦事件。z 要高于上面的整窗悬停检测层，不然鼠标移动到不了它。
+            //   这里只挂载 + 把三个信号接到本文件现成的实现上；界面和逻辑一律写在 RemoteLive*.qml 里。
+            RemoteLiveView {
+                anchors.fill: parent
+                z: 1100
+                phoneLiveOn: mainPage.publishState === 1
+                captureCount: captureManager.count + (slowMotionPlayer.hasContent ? 1 : 0)
+                onHoldPhoneRequested: mainPage.holdPhoneLive()
+                onReleasePhoneRequested: mainPage.releasePhoneLive()
+                onClearCapturesRequested: mainPage.clearCapturesForSourceSwitch()
+            }
         }
     }
 
@@ -5399,6 +5414,7 @@ Rectangle {
     function kernelStartByMode() {
         if (!useWebEngineKernel) return
         if (awaitDevicePick) { console.log("⏸ [网页内核] kernelStartByMode: 等用户选手机，不拉流"); return }
+        if (phoneLiveHeld) { console.log("⏸ [网页内核] kernelStartByMode: 实时流窗口在显示远程画面，不拉手机流"); return }
         var view = kernelPlayerLoader.item
         if (!view) return
         // ⭐ 2026-07-24：SRS/SRT 启动前必须有流参数。Loader 的 onLoaded 可能早于 CONFIG_STATE
@@ -5539,6 +5555,7 @@ Rectangle {
 
     function playWebRTC() {
         if (awaitDevicePick) { console.log("⏸ playWebRTC: 等用户选手机，不拉流"); return }
+        if (phoneLiveHeld) { console.log("⏸ playWebRTC: 实时流窗口在显示远程画面，不拉手机流"); return }
         lastPlayAttemptMs = Date.now()   // §54 自愈对账：记录本次发起时刻（退避基准）
         videoSurfaceDirty = true   // 起播即标脏，断线时据此保证一定清屏
         // ⭐ 网页内核模式：不走 GStreamer，改驱动 webview
@@ -5575,6 +5592,7 @@ Rectangle {
     // P2P 直连模式拉流（不经过 SRS）
     function playP2P() {
         if (awaitDevicePick) { console.log("⏸ playP2P: 等用户选手机，不拉流"); return }
+        if (phoneLiveHeld) { console.log("⏸ playP2P: 实时流窗口在显示远程画面，不拉手机流"); return }
         lastPlayAttemptMs = Date.now()   // §54 自愈对账：记录本次发起时刻（退避基准）
         if (!pairedIosDeviceId || pairedIosDeviceId.length === 0) {
             console.log("❌ playP2P: pairedIosDeviceId 为空，无法建立 P2P 连接")
@@ -5632,6 +5650,7 @@ Rectangle {
     //   连不上/401/10s 无首帧由 C++ 自动回退上面这条 SRT（appSettings.srtPullMode="srt" 直接走 SRT）。
     function playSrtDirect() {
         if (awaitDevicePick) { console.log("⏸ playSrtDirect: 等用户选手机，不拉流"); return }
+        if (phoneLiveHeld) { console.log("⏸ playSrtDirect: 实时流窗口在显示远程画面，不拉手机流"); return }
         lastPlayAttemptMs = Date.now()   // §54 自愈对账退避基准
         if (!currentStream || currentStream.length === 0) {
             console.log("⚠️ playSrtDirect: currentStream 为空，跳过")
@@ -5874,6 +5893,46 @@ Rectangle {
         onTriggered: Qt.quit()
     }
 
+    // ============ 远程画面占用实时流窗口时，手机这路流让出来（配合 RemoteLiveView.qml）============
+    //   远程控制连上后，实时流窗口显示对方电脑的画面（RemoteLiveView 盖在手机这套上面），这期间手机这路流
+    //   停着，断开后自动恢复（用户 12-12 定的）。远程那边的界面和逻辑全在 RemoteLive*.qml 里；本文件为它
+    //   做的只有这几样，不要再往这里加远程的东西：
+    //     phoneLiveHeld                 = 现在不许拉手机流（各起播入口、CONFIG_STATE 的「开始推流」、自愈对账都看它）
+    //     holdPhoneLive()               = 远程画面要上了：停手机流、清屏
+    //     releasePhoneLive()            = 远程结束：放行。不在这里起播——设备还在推流的话，它每秒一条的
+    //                                     CONFIG_STATE 会走「开始推流」那个分支自动拉起来
+    //     clearCapturesForSourceSwitch()= 画面来源换了（手机 ↔ 远程）：截图、慢放、帧库一起清（和切手机时一样）
+    readonly property bool phoneLiveHeld: RemoteControlStore.liveActive
+
+    function holdPhoneLive() {
+        console.log("🖥️ [远程画面] 占用实时流窗口：手机流停掉（publishState=" + publishState + " isConnecting=" + isConnecting + "）")
+        if (publishState === 1 || isConnecting || videoSurfaceDirty) {
+            stopAll()
+            clearVideoSurface()
+        }
+        publishState = 0
+        isConnecting = false
+    }
+
+    function releasePhoneLive() {
+        console.log("🖥️ [远程画面] 结束：手机流放行（设备在推流的话，下一条 CONFIG_STATE 自动起播）")
+        publishState = 0
+        isConnecting = false
+        noFrameSinceMs = 0
+    }
+
+    function clearCapturesForSourceSwitch() {
+        mainPage.itemZoomMap = {}
+        if (mainPage.gridFullscreenMode) mainPage.gridFullscreenMode = false
+        if (fullscreenViewerVisible) closeFullscreenViewer()
+        if (columnPreviewVisible) columnPreviewVisible = false
+        if (clearCaptureConfirmDialog.visible) clearCaptureConfirmDialog.close()
+        slowMotionPlayer.clear()
+        captureManager.slowMotionActive = false
+        captureManager.clearAll()
+        gstPlayer.resetCaptureSession()     // 帧库作废：旧来源的帧不能再被截图 / 慢放读到
+    }
+
     function resetStreamStateForSwitch(reason) {
         console.log("🔄 [清场] " + reason)
         sendSrtReset(reason)
@@ -5947,6 +6006,7 @@ Rectangle {
             return
         }
         if (publishState !== 1) return      // 设备没在推流 → 没有对账目标（等 CONFIG_STATE 0→1 起播）
+        if (phoneLiveHeld) return           // 实时流窗口在显示远程画面，手机流是故意停着的
         if (!deviceOnline) return           // 连心跳都没有 → 交给心跳超时收口，别对着空气重连
         if (deviceStatus !== "") return     // 睡眠/唤醒过渡态不介入
         if (p2pSingleModeOccupied) return   // ⭐ 2026-08-01：被单人模式拒绝，不自动重连（否则反复被拒卡死）
@@ -11102,6 +11162,10 @@ Rectangle {
                     if (!mainPage.devicePickBlocked) console.log("⏸ 设备在推流（" + streamKey + "），等用户在切换账号里点手机，暂不拉流")
                     mainPage.devicePickBlocked = true
                     if (mainPage.deviceStatus === "") statusText.text = I18n.t("st.pick_device")
+                }
+                // 实时流窗口正在显示远程画面（RemoteLiveView）：手机流先不拉，publishState 留在 0。
+                // 远程一结束，下一条心跳就会走到下面「开始推流」自动拉起来。
+                else if (publishState === 0 && mainPage.phoneLiveHeld) {
                 }
                 // 开始推流
                 else if (publishState === 0) {

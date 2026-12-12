@@ -15,6 +15,7 @@ Rectangle {
     property string label: ""
     property bool hasArrow: false        // 右侧是否带 ▼（下拉用）
     property bool highlighted: false     // 常亮态（如下拉已展开、功能已启用）
+    property bool danger: false          // 红底白字（「断开」这类；默认 false，现有按钮不受影响）
     property bool hovered: btnArea.containsMouse
     property int  minWidth: 50
 
@@ -26,7 +27,8 @@ Rectangle {
     implicitWidth: Math.max(minWidth, contentRow.implicitWidth + 16)
     implicitHeight: 32
     radius: 4
-    color: (hovered || highlighted) ? "#C8E6C9" : "#80000000"
+    color: danger ? (hovered ? "#B71C1C" : "#C62828")
+                  : ((hovered || highlighted) ? "#C8E6C9" : "#80000000")
 
     Row {
         id: contentRow
@@ -39,7 +41,7 @@ Rectangle {
             font.pixelSize: 12
             font.family: "PingFang HK"
             font.bold: true
-            color: (btn.hovered || btn.highlighted) ? "#263238" : "#FFFFFF"
+            color: (!btn.danger && (btn.hovered || btn.highlighted)) ? "#263238" : "#FFFFFF"
             anchors.verticalCenter: parent.verticalCenter
         }
 

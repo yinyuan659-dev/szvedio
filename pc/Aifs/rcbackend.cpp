@@ -17,6 +17,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QVideoFrame>
 #include <QVideoSink>
 #include <QWindow>
 
@@ -473,6 +474,9 @@ void RcBackend::stopViewer(bool notifyPeer, const QString &errorKey)
     const bool had = m_sessionState != StateIdle || m_viewer || !m_viewerSession.isEmpty();
     if (notifyPeer && !m_viewerSession.isEmpty()) sendSignal(m_viewerSession, QStringLiteral("bye"));
     destroyViewerPeer();
+    // 会话结束：把最后一帧清掉，下次连别人时不该先看到上一台的桌面。
+    // （断线重连不走这里，画面停在最后一帧。）
+    if (m_sink) m_sink->setVideoFrame(QVideoFrame());
     m_viewerRecoverTimer.stop();
     m_viewerReady = false;
     m_viewerGen = 0;

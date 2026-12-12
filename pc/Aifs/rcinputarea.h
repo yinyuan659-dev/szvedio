@@ -11,7 +11,9 @@
  *
  *   contentRect = 画面实际占的矩形（VideoOutput.contentRect，画面按比例缩放后四周可能有黑边），
  *                 鼠标位置按它换算成对方屏幕里的相对位置；点在黑边上不算。
- *   active      = 是否把事件发给对方（工具条的「键鼠控制」开关 + 数据通道已打开）。
+ *   active      = 是否把事件发给对方（按钮栏的「键鼠控制」开关 + 数据通道已打开）。
+ *                 开着：鼠标进画面就拿键盘焦点，拿着焦点时主界面的单键快捷键不响应（按键都发给对方）；
+ *                 关着：只看，不拿焦点、不拦快捷键。
  *
  * 为什么用 C++ 而不是 QML 的 MouseArea + Keys：QML 的按键事件拿不到扫描码以外的原生信息，
  * 也拦不住 Alt+F4 把本机窗口关掉。
@@ -43,6 +45,7 @@ protected:
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
+    void hoverEnterEvent(QHoverEvent *event) override;
     void hoverMoveEvent(QHoverEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
@@ -53,6 +56,7 @@ private:
     bool normalized(const QPointF &pos, double *nx, double *ny, bool clampOutside) const;
     void sendKey(int scanCode, bool extended, int virtualKey, bool down);
     void releaseEverything();
+    void takeKeyboard();
 
     QRectF m_contentRect;
     bool m_active = false;

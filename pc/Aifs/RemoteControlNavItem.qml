@@ -12,7 +12,8 @@ import QtQuick.Controls
 Item {
     id: navItem
 
-    readonly property bool active: RemoteControlStore.open
+    // 页面开着，或者正在控制别人（画面在实时流窗口里）：入口都是亮着的
+    readonly property bool active: RemoteControlStore.open || RemoteControlStore.liveActive
     readonly property color ink: active ? "#FFFFFF" : (navArea.containsMouse ? "#0D47A1" : "#1565C0")
 
     anchors.left: parent ? parent.left : undefined
@@ -74,7 +75,8 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: RemoteControlStore.open = !RemoteControlStore.open
+        // 正在控制别人时这一页不出来（要回这一页先断开），点了不记账，免得一断开页面自己弹出来
+        onClicked: if (!RemoteControlStore.liveActive) RemoteControlStore.open = !RemoteControlStore.open
         ToolTip.visible: containsMouse
         ToolTip.text: I18n.t("rc.title")
         ToolTip.delay: 300

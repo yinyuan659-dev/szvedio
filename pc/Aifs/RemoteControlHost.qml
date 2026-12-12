@@ -1,19 +1,24 @@
 import QtQuick
 
-// 远程控制：挂载点（MainPage.qml 里只放这一个组件，铺在顶部导航栏下方那一整块）。
+// 远程控制：远程控制页的挂载点（MainPage.qml 里只放这一个组件，铺在顶部导航栏下方那一整块）。
+//
+// 这一页现在只有「远程控制主界面」（RemoteControlHome：连接对方、已绑定的电脑、本机被控设置）。
+// 连上以后对方的画面不在这一页里，而是显示在主界面的实时流窗口里（RemoteLiveView）：所以一连上，
+// 这一页自己关掉，把主界面露出来。
 //
 // 这里管两件事，都不需要 MainPage 配合：
-//   1. 按 RemoteControlStore.open 显示 / 隐藏远程控制页（主界面 ↔ 控制对方中 两个画面）；
+//   1. 按 RemoteControlStore.open 显示 / 隐藏这一页；
 //   2. 页面开着时挡住主界面的鼠标和单键快捷键（空格抓拍、数字键列预览、F1–F8 等都是
-//      ApplicationShortcut，不挡的话在这页打字 / 以后操作对方电脑都会误触主界面）；
+//      ApplicationShortcut，不挡的话在这页打字会误触主界面）；
 //   （本机被控的提示条 / 同意框不在这里，见 Main.qml 里的 RemoteHostOverlay：被控不依赖登录。）
 //
 // 页面没开时这里不拦任何鼠标 / 键盘事件，主界面照常用。
 FocusScope {
     id: host
 
-    readonly property bool pageOpen: RemoteControlStore.open
-    readonly property bool inSession: RemoteControlStore.sessionState === RemoteControlStore.stateConnected
+    readonly property bool inSession: RemoteControlStore.liveActive
+    // 控制着别人的时候这一页不出来（画面在实时流窗口里；要回这一页先断开）
+    readonly property bool pageOpen: RemoteControlStore.open && !inSession
 
     // ----- 快捷键：焦点在本页时，按键不走主界面的 Shortcut -----
     Keys.onShortcutOverride: function(event) { event.accepted = host.pageOpen }
@@ -24,37 +29,12 @@ FocusScope {
     // 弹框（菜单 / 对话框）里的焦点不抢。
     readonly property Item windowFocusItem: Window.activeFocusItem
     onWindowFocusItemChanged: if (pageOpen) Qt.callLater(reclaimFocus)
-    onPageOpenChanged: {
-        if (!pageOpen) RemoteControlStore.fullscreen = false
-        Qt.callLater(syncFocus)                     // 等 visible 绑定生效后再给焦点
-    }
-    onInSessionChanged: {
-        if (!inSession) RemoteControlStore.fullscreen = false
-        Qt.callLater(syncFocus)
-    }
-
-    // ----- 全屏看对方桌面：窗口全屏 + 本页盖住顶部导航栏；退出时窗口恢复原来的样子 -----
-    readonly property bool fullscreen: RemoteControlStore.fullscreen && pageOpen && inSession
-    property int visibilityBeforeFullscreen: Window.Windowed
-    onFullscreenChanged: {
-        var w = Window.window
-        if (!w) return
-        if (fullscreen) {
-            visibilityBeforeFullscreen = w.visibility
-            w.showFullScreen()
-        } else if (w.visibility === Window.FullScreen) {
-            if (visibilityBeforeFullscreen === Window.Maximized) w.showMaximized()
-            else w.showNormal()
-        }
-    }
+    onPageOpenChanged: Qt.callLater(syncFocus)      // 等 visible 绑定生效后再给焦点
+    onInSessionChanged: if (inSession) RemoteControlStore.open = false   // 连上了：这一页关掉，画面在实时流窗口里
 
     function syncFocus() {
-        if (pageOpen) {
-            if (inSession) session.focusInput()     // 控制画面：键盘直接给对方
-            else home.focusFirstInput()
-        } else if (parent && activeFocus) {
-            parent.forceActiveFocus()               // 关页面：焦点还给主界面
-        }
+        if (pageOpen) home.focusFirstInput()
+        else if (parent && activeFocus) parent.forceActiveFocus()      // 关页面：焦点还给主界面
     }
 
     function focusStrayedToMainUi(item) {
@@ -68,10 +48,7 @@ FocusScope {
         return false                               // 弹框里
     }
     function reclaimFocus() {
-        if (pageOpen && focusStrayedToMainUi(Window.activeFocusItem)) {
-            if (inSession) session.focusInput()
-            else page.forceActiveFocus()
-        }
+        if (pageOpen && focusStrayedToMainUi(Window.activeFocusItem)) page.forceActiveFocus()
     }
 
     // 进主界面（= 已登录）：向后端登记本机、订阅信令。
@@ -84,7 +61,6 @@ FocusScope {
     Rectangle {
         id: page
         anchors.fill: parent
-        anchors.topMargin: host.fullscreen ? -host.y : 0   // 全屏：往上盖住顶部导航栏
         visible: host.pageOpen
         color: "#ECEFF1"
 
@@ -95,19 +71,13 @@ FocusScope {
             anchors.fill: parent
             hoverEnabled: true
             acceptedButtons: Qt.AllButtons
-            onPressed: host.inSession ? session.focusInput() : page.forceActiveFocus()
+            onPressed: page.forceActiveFocus()
             onWheel: function(wheel) { wheel.accepted = true }
         }
 
         RemoteControlHome {
             id: home
             anchors.fill: parent
-            visible: !host.inSession
-        }
-        RemoteControlSession {
-            id: session
-            anchors.fill: parent
-            visible: host.inSession
         }
     }
 

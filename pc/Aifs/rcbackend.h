@@ -32,7 +32,9 @@ class RcFileSender;
  *   - the target is bound to this account (its ID + its security code): no password, nobody is asked;
  *   - otherwise the target's connection password, and the person there has to accept (waitingConsent).
  *
- * 和 GstPlayer / 实时流完全独立：一边在看手机画面，一边控制别人，互不影响。
+ * 和 GstPlayer（手机那路实时流）在代码上完全独立，互不调用。界面上两者共用主界面的实时流窗口：
+ * 远程连上后那个窗口显示对方的画面（RemoteLiveView.qml），手机那路流停着，断开后恢复——这是界面层
+ * （RemoteLiveView + MainPage 的三个小函数）的事，这里不知道也不关心。
  */
 class RcBackend : public QObject
 {

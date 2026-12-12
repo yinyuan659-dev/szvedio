@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 
-// 远程控制：主界面（没在控制别人时显示）。
+// 远程控制：主界面（没在控制别人时显示；连上以后对方的画面在主界面的实时流窗口里，见 RemoteLiveView）。
 //   左卡 = 本机被控的设置（RemoteHostPanel，和登录页那块是同一个；不依赖登录）
 //   右卡 = 控制别人：输对方识别码 →「已绑定」直接连，或输连接密码（要对方同意）；用安全码绑定；已绑定 / 最近连接列表
 // 右卡只读写 RemoteControlStore，不碰 MainPage。
@@ -27,9 +27,21 @@ Item {
         return out
     }
 
-    function submit() {
+    function submit() { askThenConnect(peerIdInput.text, peerPwInput.text) }
+
+    // 连上以后，实时流窗口会改成显示对方电脑的画面：手机画面要停、现有的截图慢放要清空。
+    // 有这两样里的任何一样，先问一句（用户 12-12 定的）；都没有就直接连。
+    property string pendingId: ""
+    property string pendingPw: ""
+    function askThenConnect(id, password) {
         RemoteControlStore.clearBindError()
-        RemoteControlStore.connectTo(peerIdInput.text, peerPwInput.text)
+        if (!RemoteControlStore.phoneLiveOn && RemoteControlStore.captureCount <= 0) {
+            RemoteControlStore.connectTo(id, password)
+            return
+        }
+        pendingId = id
+        pendingPw = password
+        switchBox.ask()
     }
     function submitBind() {
         RemoteControlStore.clearError()
@@ -489,8 +501,7 @@ Item {
                             font.weight: Font.DemiBold
                             onClicked: {
                                 peerIdInput.text = RemoteControlStore.grouped(peerRow.modelData.id)
-                                RemoteControlStore.clearBindError()
-                                RemoteControlStore.connectTo(peerRow.modelData.id, "")
+                                home.askThenConnect(peerRow.modelData.id, "")
                             }
                         }
                         LinkText {
@@ -545,5 +556,20 @@ Item {
                 color: "#78909C"
             }
         }
+    }
+
+    // ---------- 连接前的确认（盖住这一页）----------
+    RemoteConfirmBox {
+        id: switchBox
+        title: I18n.t("rc.live_ask_title")
+        text: (RemoteControlStore.phoneLiveOn ? I18n.t("rc.live_ask_phone") : I18n.t("rc.live_ask_plain"))
+              + (RemoteControlStore.captureCount > 0 ? I18n.t("rc.live_ask_caps") : "")
+        okText: I18n.t("rc.live_ask_ok")
+        cancelText: I18n.t("rc.btn_cancel")
+        onAccepted: {
+            RemoteControlStore.connectTo(home.pendingId, home.pendingPw)
+            home.pendingPw = ""
+        }
+        onRejected: home.pendingPw = ""
     }
 }

@@ -5,9 +5,14 @@ import Aifs.Components 1.0
 
 // 远程控制：状态仓库（单例，界面的唯一数据源）
 //
-// 为什么单独一个文件：MainPage.qml 不再塞新东西。远程控制的界面（RemoteControl*.qml）只读这里的
-// 属性、调这里的函数；MainPage.qml 只挂 RemoteControlNavItem / RemoteControlHost 两个组件，
-// 不持有远程控制的任何状态。
+// 为什么单独一个文件：MainPage.qml 不再塞新东西。远程控制的界面（RemoteControl*.qml / RemoteLive*.qml）只读
+// 这里的属性、调这里的函数；MainPage.qml 只挂 RemoteControlNavItem / RemoteControlHost / RemoteLiveView
+// 三个组件，不持有远程控制的任何状态。
+//
+// 远程画面和手机画面共用主界面的实时流窗口，但两套代码分开（用户 12-12 定的「注意解耦」）：
+//   手机实时流 = MainPage.qml 里原来那套（gstPlayer、liveControlBar…），一行逻辑不为远程改；
+//   远程实时流 = RemoteLiveView.qml（画面 + 键鼠 + 提示）和 RemoteLiveControlBar.qml（底部按钮），
+//               连上后盖在实时流窗口上面。两边只通过下面「实时流窗口」那几个属性打交道。
 //
 // 真正干活的是 C++ 的 RcBackend（后端接口 + 信令 + WebRTC 连接，见 rcbackend.h）；这里只做三件事：
 // 把 RcBackend 的状态转给界面、记住本地设置（「允许」开关、最近连接）、提供几个界面用的小工具函数。
@@ -57,8 +62,15 @@ QtObject {
     // 网络来回一趟的毫秒数；-1 = 还没量到（界面显示「--」）。是网络往返，不是画面延迟，界面上标「网络」
     readonly property int rttMs: RcBackend.rttMs
     readonly property string rttText: rttMs >= 0 ? rttMs + "ms" : "--"
-    // 全屏看对方桌面（只是界面状态；窗口怎么变由 RemoteControlHost 管）
+    // 全屏看对方桌面（只是界面状态；窗口怎么变由 RemoteLiveView 管）
     property bool fullscreen: false
+
+    // ===== 实时流窗口（远程画面显示在主界面的实时流窗口里，见 RemoteLiveView）=====
+    // liveActive = 实时流窗口现在显示的是对方电脑的画面（= 已连上）。这期间手机那路流停着，断开后自动恢复。
+    readonly property bool liveActive: sessionState === stateConnected
+    // 主界面那边的两个事实（RemoteLiveView 转过来的）。连接 / 断开之前要不要先问用户一句，看它们：
+    property bool phoneLiveOn: false        // 手机画面正在播
+    property int captureCount: 0            // 现有的截图张数（慢放有内容也算 1）
     // 传文件（本机 → 对方）：正在发的那个 + 刚结束那个的结果
     readonly property bool fileActive: RcBackend.fileActive
     readonly property string fileName: RcBackend.fileName
@@ -121,7 +133,7 @@ QtObject {
     function pickFiles() { RcBackend.pickFiles() }
     function sendFiles(urls) { RcBackend.sendFiles(urls) }
     function cancelFiles() { RcBackend.cancelFiles() }
-    // 对方画面显示到哪个 VideoOutput（RemoteControlSession 调）
+    // 对方画面显示到哪个 VideoOutput（RemoteLiveView 调）
     function setVideoSink(sink) { RcBackend.setVideoSink(sink) }
 
     function _touchRecent(pid, name) {

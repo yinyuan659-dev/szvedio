@@ -240,13 +240,15 @@ set(PHOENIX_QML_FILES
     PcKickPanel.qml          # 登录超电脑上限时的电脑列表（二级密码移除一台后重登）
     CaptchaPrompt.qml        # 登录图形验证码（文字点选，登录页 / 主界面共用）
     PwEye.qml                # 密码框明 / 密文切换眼睛（二级密码默认明文）
-    # 远程控制：全部独立成文件，MainPage.qml 只挂 NavItem / Host 两个组件
-    RemoteControlStore.qml   # 状态仓库（单例；P1 假数据，P2 起接真信令）
+    # 远程控制：全部独立成文件，MainPage.qml 只挂 NavItem / Host / RemoteLiveView 三个组件
+    RemoteControlStore.qml   # 状态仓库（单例）
     RemoteControlNavItem.qml # 顶部导航栏入口
-    RemoteControlHost.qml    # 挂载点：页面显隐 / 挡主界面快捷键 / 被控提示条
-    RemoteControlHome.qml    # 主界面：本机识别码+临时密码 / 连接对方
-    RemoteControlSession.qml # 控制对方中：工具条 + 对方桌面
-    RemoteHostPanel.qml      # this PC being controlled: ID / passwords / security code / switch (login page + remote page)
+    RemoteControlHost.qml    # 远程控制页的挂载点：页面显隐 / 挡主界面快捷键
+    RemoteControlHome.qml    # 远程控制页：本机被控设置 / 连接对方 / 已绑定的电脑
+    RemoteLiveView.qml       # 远程版实时流：对方画面显示在主界面的实时流窗口里（盖在手机那套上面，手机那套不动）
+    RemoteLiveControlBar.qml # 远程版实时流底部按钮栏（画质四档 / 键鼠控制 / 换屏幕 / 全屏 / 传文件 / 断开）
+    RemoteConfirmBox.qml     # 远程控制用的确认框（连接前 / 断开前先问一句）
+    RemoteHostPanel.qml      # this PC being controlled: ID / connection password / security code / switch (login page + remote page)
     RemoteHostOverlay.qml    # this PC being controlled: consent question + red bar, over every page (Main.qml)
 )
 if(HAVE_KERNEL_TEST)
