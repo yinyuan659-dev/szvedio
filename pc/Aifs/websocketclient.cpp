@@ -14,6 +14,11 @@ WebSocketClient* WebSocketClient::instance()
     return &inst;
 }
 
+WebSocketClient *WebSocketClient::createExtra(QObject *parent)
+{
+    return new WebSocketClient(parent);
+}
+
 WebSocketClient::WebSocketClient(QObject *parent)
     : QObject(parent)
     , m_socket(nullptr)
@@ -69,8 +74,11 @@ QString WebSocketClient::buildWebSocketUrl() const
     if (!m_deviceId.isEmpty()) {
         query.addQueryItem("pcDeviceId", m_deviceId);
     }
-    // ⭐ 标识主进程，后端区分 main / subprocess
-    query.addQueryItem("clientType", "main");
+    // ⭐ 标识主进程，后端区分 main / subprocess（rchost = remote-control host connection, see createExtra）
+    query.addQueryItem("clientType", m_clientType);
+    for (auto it = m_extraQuery.constBegin(); it != m_extraQuery.constEnd(); ++it) {
+        query.addQueryItem(it.key(), it.value());
+    }
     
     url.setQuery(query);
     return url.toString();

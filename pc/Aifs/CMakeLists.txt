@@ -112,8 +112,12 @@ qt_add_executable(Phoenix
     websocketclient.h
     rcpeer.cpp           # 远程控制：一条 WebRTC 连接（被控端采集编码发送 / 控制端接收解码），不依赖 GstPlayer
     rcpeer.h
-    rcbackend.cpp        # 远程控制：后端接口 + 信令 + 管两条 RcPeer（QML 里的 RcBackend）
+    rcbackend.cpp        # 远程控制：控制端（后端接口 + 信令 + RcPeer Viewer；QML 里的 RcBackend），跟着登录走
     rcbackend.h
+    rchostservice.cpp    # remote control: controlled side (RcPeer Host), independent of login; QML: RcHost
+    rchostservice.h
+    rcshared.cpp         # remote control: quality tiers + STUN picker shared by both sides
+    rcshared.h
     rcinput.cpp          # 远程控制：键鼠事件格式 + 被控端 SendInput 注入
     rcinput.h
     rcinputarea.cpp      # 远程控制：控制端盖在画面上收键鼠的 QML 元素
@@ -242,7 +246,8 @@ set(PHOENIX_QML_FILES
     RemoteControlHost.qml    # 挂载点：页面显隐 / 挡主界面快捷键 / 被控提示条
     RemoteControlHome.qml    # 主界面：本机识别码+临时密码 / 连接对方
     RemoteControlSession.qml # 控制对方中：工具条 + 对方桌面
-    RemoteControlBanner.qml  # 本机被控时的红色提示条
+    RemoteHostPanel.qml      # this PC being controlled: ID / passwords / security code / switch (login page + remote page)
+    RemoteHostOverlay.qml    # this PC being controlled: consent question + red bar, over every page (Main.qml)
 )
 if(HAVE_KERNEL_TEST)
     list(APPEND PHOENIX_QML_FILES KernelTestView.qml)

@@ -9,39 +9,38 @@
 #include <QVariantList>
 #include <functional>
 
-#include "rcinput.h"
-#include "rcscreens.h"
+#include "rcshared.h"
 
 class QNetworkAccessManager;
 class QVideoSink;
 class RcPeer;
 class RcFileSender;
-class RcFileReceiver;
 
 /**
- * 远程控制：C++ 这一侧的总管（QML 里叫 RcBackend，只有 RemoteControlStore.qml 用它）。
+ * 远程控制：控制端这一侧的总管（QML 里叫 RcBackend，只有 RemoteControlStore.qml 用它）。
  *
  * 管三件事，界面一概不碰：
- *   1. 后端接口 /api/binding/rc/*：本机识别码 + 临时密码 + 「允许」开关、发起连接、结束；
+ *   1. 后端接口 /api/binding/rc/*：绑定 / 解绑 / 已绑定列表、发起连接、结束；
  *   2. 信令：发 /app/rc/signal，收 /topic/pc/{本机设备号}/rc（走现成的 WebSocketClient）；
- *   3. 两条 WebRTC 连接：本机被控时的 Host、本机控制别人时的 Viewer（都是 RcPeer）。
+ *   3. 本机控制别人时的那条 WebRTC 连接（RcPeer Viewer）。
  *
- * 和 GstPlayer / 实时流完全独立：一边在看手机画面，一边被控 / 控制别人，互不影响。
+ * Controlling needs the logged-in account (token + its WebSocket), so this follows login / logout.
+ * Being controlled moved to RcHostService on 2026-12-12 and does not depend on login.
+ *
+ * Two ways to connect (the backend decides):
+ *   - the target is bound to this account (its ID + its security code): no password, nobody is asked;
+ *   - otherwise the target's temporary or permanent password, and the person there has to accept (waitingConsent).
+ *
+ * 和 GstPlayer / 实时流完全独立：一边在看手机画面，一边控制别人，互不影响。
  */
 class RcBackend : public QObject
 {
     Q_OBJECT
-    // 本机（被控端）
-    Q_PROPERTY(bool online READ online NOTIFY onlineChanged)                  // 已向后端登记成功
-    Q_PROPERTY(QString localId READ localId NOTIFY localChanged)
-    Q_PROPERTY(QString tempPassword READ tempPassword NOTIFY localChanged)
-    Q_PROPERTY(bool allowIncoming READ allowIncoming NOTIFY localChanged)
-    Q_PROPERTY(bool incomingActive READ incomingActive NOTIFY incomingChanged)
-    Q_PROPERTY(QString incomingPeerId READ incomingPeerId NOTIFY incomingChanged)
-    Q_PROPERTY(QString incomingPeerName READ incomingPeerName NOTIFY incomingChanged)
-    Q_PROPERTY(int incomingSeconds READ incomingSeconds NOTIFY incomingSecondsChanged)
+    Q_PROPERTY(bool online READ online NOTIFY onlineChanged)                  // logged in and the backend answers
     // 主控（本机去控制别人）：0 空闲 / 1 连接中 / 2 已连上
     Q_PROPERTY(int sessionState READ sessionState NOTIFY sessionChanged)
+    // Connecting with a password: waiting for the person at the other PC to accept
+    Q_PROPERTY(bool waitingConsent READ waitingConsent NOTIFY sessionChanged)
     // 已连上之后画面断了、正在自动重连（会话还在，不用再输密码）
     Q_PROPERTY(bool reconnecting READ reconnecting NOTIFY sessionChanged)
     Q_PROPERTY(QString peerId READ peerId NOTIFY sessionChanged)
@@ -65,19 +64,17 @@ class RcBackend : public QObject
     // 键鼠控制（P3）：inputAvailable = 和对方的数据通道已打开；inputEnabled = 工具条上的开关
     Q_PROPERTY(bool inputAvailable READ inputAvailable NOTIFY inputChanged)
     Q_PROPERTY(bool inputEnabled READ inputEnabled WRITE setInputEnabled NOTIFY inputChanged)
+    // Bound PCs of this account: [{code, name, online, valid}] (valid = that PC has not changed its security code since)
+    Q_PROPERTY(QVariantList bindings READ bindings NOTIFY bindingsChanged)
+    Q_PROPERTY(bool bindBusy READ bindBusy NOTIFY bindingsChanged)
+    Q_PROPERTY(QString bindError READ bindError NOTIFY bindingsChanged)             // I18n key
 
 public:
     static RcBackend *instance();
 
     bool online() const { return m_online; }
-    QString localId() const { return m_localId; }
-    QString tempPassword() const { return m_tempPassword; }
-    bool allowIncoming() const { return m_allow; }
-    bool incomingActive() const { return !m_hostSession.isEmpty(); }
-    QString incomingPeerId() const { return m_incomingPeerId; }
-    QString incomingPeerName() const { return m_incomingPeerName; }
-    int incomingSeconds() const { return m_incomingSeconds; }
     int sessionState() const { return m_sessionState; }
+    bool waitingConsent() const { return m_waitingConsent; }
     bool reconnecting() const { return m_reconnecting; }
     QString peerId() const { return m_peerId; }
     QString peerName() const { return m_peerName; }
@@ -98,25 +95,30 @@ public:
     bool inputAvailable() const { return m_inputAvailable; }
     bool inputEnabled() const { return m_inputEnabled; }
     void setInputEnabled(bool enabled);
+    QVariantList bindings() const { return m_bindings; }
+    bool bindBusy() const { return m_bindBusy; }
+    QString bindError() const { return m_bindError; }
 
     /** 控制端：发一条键鼠事件给对方（RcInputArea 调）。通道没开就丢掉，不排队 */
     void sendInput(const QString &event);
     /** 控制端：鼠标移动。最多约 60 次 / 秒，中间的位置直接丢，只发最新的 */
     void sendMouseMove(double nx, double ny);
 
-    /** 进主界面后调一次：订阅信令、向后端登记。allow = 本地记住的「允许」开关 */
-    Q_INVOKABLE void start(bool allow);
-    /** 退出登录：收掉所有会话，清空状态 */
+    /** 进主界面后调一次：订阅信令、取已绑定列表 */
+    Q_INVOKABLE void start();
+    /** 退出登录：收掉会话，清空状态 */
     Q_INVOKABLE void shutdown();
 
-    Q_INVOKABLE void setAllowIncoming(bool allow);
-    Q_INVOKABLE void refreshPassword();
-    Q_INVOKABLE void endIncoming();
-
+    /** password empty = connect to a bound PC; otherwise its temporary / permanent password (it then has to accept) */
     Q_INVOKABLE void connectTo(const QString &code, const QString &password);
     Q_INVOKABLE void cancelConnect();
     Q_INVOKABLE void disconnectSession();
     Q_INVOKABLE void clearConnectError();
+    /** Bind a PC to this account with its ID + its security code */
+    Q_INVOKABLE void bind(const QString &code, const QString &securityCode);
+    Q_INVOKABLE void unbind(const QString &code);
+    Q_INVOKABLE void refreshBindings();
+    Q_INVOKABLE void clearBindError();
     /** 控制端：让对方换画质（0 流畅 / 1 标准 / 2 高清 / 3 原画）、换下一块屏幕 */
     Q_INVOKABLE void setQuality(int quality);
     Q_INVOKABLE void nextScreen();
@@ -130,17 +132,17 @@ public:
 
 signals:
     void onlineChanged();
-    void localChanged();
-    void incomingChanged();
-    void incomingSecondsChanged();
     void sessionChanged();
     void connectErrorChanged();
     void statsChanged();
     void inputChanged();
     void viewChanged();
     void fileChanged();
+    void bindingsChanged();
     /** 一次控制成功连上（给界面记「最近连接」用） */
     void connected(const QString &peerId, const QString &peerName);
+    /** A PC was just bound (the UI clears its form) */
+    void bound(const QString &code);
 
 private:
     explicit RcBackend(QObject *parent = nullptr);
@@ -150,20 +152,13 @@ private:
     void sendSignal(const QString &sessionId, const QString &type, QJsonObject extra = QJsonObject());
 
     void subscribeAndRegister();
-    void registerSelf(bool sendAllow);
-    void applyLocal(const QJsonObject &body);
+    void applyBindings(const QJsonObject &body);
     void onMessage(const QString &destination, const QJsonObject &msg);
-    void onRequest(const QJsonObject &msg);
     void routeToPeer(const QJsonObject &msg);
 
-    void startHost(const QString &sessionId, const QJsonArray &iceServers);
-    void stopHost(bool notifyPeer);
     void startViewer(const QJsonArray &iceServers);
     void stopViewer(bool notifyPeer, const QString &errorKey = QString());
     // 断线重连（P5）：会话不变，只重建两台电脑之间的连接
-    void buildHostPeer(const QString &why);
-    void destroyHostPeer();
-    void hostMediaDown(const QString &why, bool rebuildNow);
     void buildViewerPeer(int gen);
     void destroyViewerPeer();
     void viewerMediaUp(int gen);
@@ -172,37 +167,16 @@ private:
     void setConnectError(const QString &key);
     void setOnline(bool online);
 
-    /** 挨个试 iceServers 里的 STUN，第一个有回应的给 done（都不通给空串） */
-    void pickStun(const QJsonArray &iceServers, std::function<void(QString)> done);
-
     QNetworkAccessManager *m_nam = nullptr;
     bool m_started = false;          // 信号只接一次
     bool m_active = false;           // 登录在主界面期间为 true；退出登录后收到的消息一律不理
     bool m_online = false;
-    bool m_allow = false;
-    QString m_localId;
-    QString m_tempPassword;
     QString m_subscribed;            // 当前订阅的信令频道
 
-    // 被控
-    RcPeer *m_host = nullptr;
-    QString m_hostSession;
-    QString m_incomingPeerId;
-    QString m_incomingPeerName;
-    int m_incomingSeconds = 0;
-    QTimer m_incomingClock;
-    QJsonArray m_hostIce;            // 这次会话的打洞 / 中转节点（重连时还用它）
-    int m_hostGen = 0;               // 第几次建连接；带在 offer / ice 里
-    bool m_hostLinkLogged = false;
-    bool m_hostEverUp = false;       // 这次被控有没有连通过
-    qint64 m_hostDownSinceMs = 0;    // 画面这条路从什么时候断的；0 = 没断
-    qint64 m_hostLastBuildMs = 0;
-    QTimer m_hostRecoverTimer;
-
-    // 主控
     RcPeer *m_viewer = nullptr;
     QString m_viewerSession;
     int m_sessionState = 0;
+    bool m_waitingConsent = false;
     int m_connectEpoch = 0;          // 取消 / 重来后，作废上一轮还没回来的请求
     QString m_peerId;
     QString m_peerName;
@@ -222,39 +196,35 @@ private:
     int m_videoWidth = 0;
     int m_videoHeight = 0;
 
-    // 画质 / 屏幕
-    void onHostControl(const QString &message);          // 被控端：控制端发来的键鼠事件 / 换画质 / 换屏幕
-    void applyHostView(int quality, int screen);
-    void sendHostView();
-    int m_hostQuality = 1;           // 被控端：当前档位
-    int m_hostScreen = 0;            // 被控端：当前采集第几块屏（rcScreens() 的下标）
-    QList<RcScreen> m_hostScreens;
-    int m_quality = 1;               // 控制端：对方回报的
+    // 画质 / 屏幕：对方回报的
+    int m_quality = 1;
     int m_screenIndex = 0;
     int m_screenCount = 1;
     bool m_relayed = false;
 
     // 传文件
     void setFileNotice(const QString &key, const QString &arg);
-    RcFileSender *m_fileSender = nullptr;       // 控制端
-    RcFileReceiver *m_fileReceiver = nullptr;   // 被控端
+    RcFileSender *m_fileSender = nullptr;
     QString m_fileNoticeKey;
     QString m_fileNoticeArg;
     QTimer m_fileNoticeTimer;
 
     // 键鼠
-    RcInput m_injector;              // 被控端：注入本机
-    bool m_inputAvailable = false;   // 控制端：数据通道已打开
-    bool m_inputEnabled = true;      // 控制端：工具条开关
+    bool m_inputAvailable = false;   // 数据通道已打开
+    bool m_inputEnabled = true;      // 工具条开关
     bool m_movePending = false;
     double m_moveX = 0;
     double m_moveY = 0;
     QTimer m_moveTimer;
     void flushMouseMove();
 
+    // Binding
+    QVariantList m_bindings;
+    bool m_bindBusy = false;
+    QString m_bindError;
+
     QTimer m_pingTimer;
-    QString m_stunCache;
-    qint64 m_stunCacheAtMs = 0;
+    RcStunPicker m_stun;
 };
 
 #endif // RCBACKEND_H

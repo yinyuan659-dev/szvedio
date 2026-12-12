@@ -557,6 +557,11 @@ ApplicationWindow {
         console.log("Main.qml: isLoggedIn 已设置为 true")
     }
     
+    // ============ Remote control: this PC being controlled ============
+    // The "X wants to control this PC" question and the red "being controlled" bar must be reachable on every page
+    // (being controlled does not depend on login), so they sit here, above the login page and the main page.
+    RemoteHostOverlay {}
+
     // ============ 更新对话框 ============
     Dialog {
         id: updateDialog

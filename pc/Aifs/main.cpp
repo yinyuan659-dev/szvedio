@@ -54,6 +54,7 @@
 #include "autoupdater.h"
 #include "p2ploguploader.h"
 #include "gzlog.h"
+#include "rchostservice.h"   // remote control: this PC being controlled (works without login)
 #include "zjcinstaller.h"   // ⭐ zjc_worker 分离后按需下载安装 + 上报
 #include "guardinstaller.h" // ⭐ 网络守护：netdiag --guard 装成开机自启系统任务
 
@@ -1180,6 +1181,8 @@ int main(int argc, char *argv[])
 
     // 注册 RcBackend 单例（远程控制：后端接口 + 信令 + WebRTC 连接；QML 里只有 RemoteControlStore 用）
     qmlRegisterSingletonInstance("Aifs.Components", 1, 0, "RcBackend", RcBackend::instance());
+    // Remote control, controlled side: independent of login (QML: RcHost; see RemoteHostPanel / RemoteHostOverlay)
+    qmlRegisterSingletonInstance("Aifs.Components", 1, 0, "RcHost", RcHostService::instance());
     qmlRegisterType<RcInputArea>("Aifs.Components", 1, 0, "RcInputArea");   // 远程控制：盖在对方画面上收键鼠
     
     // 注册 ShortcutStore 单例（快捷键管理）
@@ -1283,6 +1286,8 @@ int main(int argc, char *argv[])
         });
     
     engine.loadFromModule("Aifs", "Main");
+    // Remote control: start the controlled side shortly after the window is up (login page is enough)
+    QTimer::singleShot(1500, RcHostService::instance(), []() { RcHostService::instance()->start(); });
 
     // §93f 窗口标题随机化（默认启用；开发影子构建 \build\ 或有 no_random.flag 时跳过）
     //   加载后立即抹掉指纹标题，并用定时器兜底（防 QML 回写/抓晚建窗口）

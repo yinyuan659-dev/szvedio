@@ -18,23 +18,26 @@ QtObject {
     // ===== 页面 =====
     property bool open: false               // 远程控制页是否盖在主界面上
 
-    // ===== 本机（被控端）=====
-    readonly property bool online: RcBackend.online                 // 已向后端登记（识别码 / 密码有效）
-    readonly property string localId: RcBackend.localId             // 9 位识别码，后端分配、固定不变
-    readonly property string tempPassword: RcBackend.tempPassword   // 6 位临时密码，被控结束 / 连续输错后换新
-    readonly property bool allowIncoming: cfg.allowIncoming         // 「允许别人远程控制本机」总开关（本地记住）
+    // ===== 控制端是否可用（已登录、后端有回应）=====
+    readonly property bool online: RcBackend.online
 
-    // ===== 本机正在被控 =====
-    readonly property bool incomingActive: RcBackend.incomingActive
-    readonly property string incomingPeerId: RcBackend.incomingPeerId
-    readonly property string incomingPeerName: RcBackend.incomingPeerName
-    readonly property int incomingSeconds: RcBackend.incomingSeconds
+    // ===== 本机被控 =====
+    // Being controlled is RcHost (C++ RcHostService): it works without login and has its own settings panel
+    // (RemoteHostPanel) and its own prompt / red bar (RemoteHostOverlay in Main.qml). Only the entry dot reads it here.
+    readonly property bool incomingActive: RcHost.incomingActive
+
+    // ===== 已绑定的电脑（绑定过的不用密码、不用对方同意）=====
+    readonly property var bindings: RcBackend.bindings              // [{ code, name, online, valid }]
+    readonly property bool bindBusy: RcBackend.bindBusy
+    readonly property string bindError: RcBackend.bindError         // I18n 词条 key；空 = 没有错误
+    signal bound(string code)
 
     // ===== 主控（本机去控制别人）=====
     readonly property int stateIdle: 0
     readonly property int stateConnecting: 1
     readonly property int stateConnected: 2
     readonly property int sessionState: RcBackend.sessionState
+    readonly property bool waitingConsent: RcBackend.waitingConsent // 用密码连接：正在等对方点「同意」
     readonly property bool reconnecting: RcBackend.reconnecting    // 已连上后画面断了，正在自动重连（不用再输密码）
     readonly property string peerId: RcBackend.peerId
     readonly property string peerName: RcBackend.peerName
@@ -67,7 +70,6 @@ QtObject {
     property Settings _cfg: Settings {
         id: cfg
         category: "remoteControl"
-        property bool allowIncoming: true
         property string recentsJson: "[]"
     }
 
@@ -82,24 +84,29 @@ QtObject {
     function copyText(t) { HttpClient.copyToClipboard(String(t)) }
 
     // ===== 生命周期（RemoteControlHost 调）=====
-    // 进主界面：向后端登记、订阅信令
-    function start() { RcBackend.start(cfg.allowIncoming) }
-    // 退出登录 / 主界面销毁：远程控制跟着账号走，全部收掉
+    // 进主界面：订阅信令、取已绑定列表
+    function start() { RcBackend.start() }
+    // 退出登录 / 主界面销毁：控制别人跟着账号走，收掉（本机被控不受影响，那是 RcHost）
     function reset() {
         open = false
         fullscreen = false
         RcBackend.shutdown()
     }
 
-    // ===== 本机（被控端）操作 =====
-    function refreshPassword() { RcBackend.refreshPassword() }
-    function setAllowIncoming(on) {
-        cfg.allowIncoming = on
-        RcBackend.setAllowIncoming(on)
+    // ===== 绑定 =====
+    function bind(id, securityCode) { RcBackend.bind(id, securityCode) }
+    function unbind(id) { RcBackend.unbind(id) }
+    function refreshBindings() { RcBackend.refreshBindings() }
+    function clearBindError() { RcBackend.clearBindError() }
+    function isBound(id) {
+        var d = digitsOf(id)
+        for (var i = 0; i < bindings.length; i++)
+            if (bindings[i].code === d && bindings[i].valid) return true
+        return false
     }
-    function endIncoming() { RcBackend.endIncoming() }
 
     // ===== 主控操作 =====
+    // password 留空 = 连已绑定的电脑；否则是对方的临时密码 / 永久密码（要对方同意）
     function connectTo(id, password) { RcBackend.connectTo(id, password) }
     function cancelConnect() { RcBackend.cancelConnect() }
     function disconnect() { RcBackend.disconnectSession() }
@@ -125,6 +132,7 @@ QtObject {
     property Connections _backendEvents: Connections {
         target: RcBackend
         function onConnected(peerId, peerName) { store._touchRecent(peerId, peerName) }
+        function onBound(code) { store.bound(code) }
     }
 
     Component.onCompleted: {

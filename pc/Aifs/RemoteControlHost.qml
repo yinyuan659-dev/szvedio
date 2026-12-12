@@ -2,11 +2,11 @@ import QtQuick
 
 // 远程控制：挂载点（MainPage.qml 里只放这一个组件，铺在顶部导航栏下方那一整块）。
 //
-// 这里管三件事，都不需要 MainPage 配合：
+// 这里管两件事，都不需要 MainPage 配合：
 //   1. 按 RemoteControlStore.open 显示 / 隐藏远程控制页（主界面 ↔ 控制对方中 两个画面）；
 //   2. 页面开着时挡住主界面的鼠标和单键快捷键（空格抓拍、数字键列预览、F1–F8 等都是
 //      ApplicationShortcut，不挡的话在这页打字 / 以后操作对方电脑都会误触主界面）；
-//   3. 本机被控时挂红色提示条（页面没开也显示）。
+//   （本机被控的提示条 / 同意框不在这里，见 Main.qml 里的 RemoteHostOverlay：被控不依赖登录。）
 //
 // 页面没开时这里不拦任何鼠标 / 键盘事件，主界面照常用。
 FocusScope {
@@ -111,12 +111,5 @@ FocusScope {
         }
     }
 
-    // ----- 本机被控提示条 -----
-    RemoteControlBanner {
-        anchors.top: parent.top
-        anchors.topMargin: 8
-        anchors.horizontalCenter: parent.horizontalCenter
-        visible: RemoteControlStore.incomingActive && !host.fullscreen   // 全屏控制别人时不挡画面（入口红点还在）
-        z: 10
-    }
+    // 本机被控的提示条 / 同意框不在这里：被控不依赖登录，由 Main.qml 里的 RemoteHostOverlay 统一显示。
 }

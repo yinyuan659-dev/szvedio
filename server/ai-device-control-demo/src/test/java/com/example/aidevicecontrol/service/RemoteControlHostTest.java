@@ -167,6 +167,12 @@ class RemoteControlHostTest {
         svc.signal(HOST_USER, HOST_PC, RemoteControlService.CLIENT_HOST, Map.of("sessionId", sid, "type", "reject"));
         assertEquals("rejected", sentTo(CTRL_PC, "bye").get(0).get("reason"));
         assertEquals("rejected", sentTo(HOST_PC, "bye").get(0).get("reason"));
+
+        // nobody at the host answered in time → the controller is told so (the temporary password changed after the first try)
+        String sid2 = (String) svc.connect(ctrlUser, CTRL_PC, code, rows.get(HOST_PC).getTempPassword()).get("sessionId");
+        sent.clear();
+        svc.signal(HOST_USER, HOST_PC, RemoteControlService.CLIENT_HOST, Map.of("sessionId", sid2, "type", "reject", "why", "timeout"));
+        assertEquals("no_answer", sentTo(CTRL_PC, "bye").get(0).get("reason"));
     }
 
     @Test

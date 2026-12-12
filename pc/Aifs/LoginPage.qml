@@ -2602,6 +2602,104 @@ Rectangle {
         HttpClient.getBindingDevices(username)
     }
     
+    // ============ Remote control: "this PC can be controlled" (works without login) ============
+    // Entry under the register button; the settings open as a card over the login page.
+    property bool hostPanelOpen: false
+
+    Rectangle {
+        id: hostEntry
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 8
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: hostEntryRow.implicitWidth + 24
+        height: 26
+        radius: 13
+        visible: loginPage.currentView === "login"
+        color: hostEntryArea.containsMouse ? "#333638" : "transparent"
+        z: 60
+
+        Row {
+            id: hostEntryRow
+            anchors.centerIn: parent
+            spacing: 6
+            Rectangle {
+                width: 7; height: 7; radius: 3.5
+                anchors.verticalCenter: parent.verticalCenter
+                color: RcHost.allowIncoming && RcHost.online ? "#4CAF50" : "#757575"
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: I18n.t("rc.host_entry")
+                      + (RcHost.allowIncoming && RcHost.localId !== ""
+                         ? "  " + RcHost.localId.replace(/(\d{3})(?=\d)/g, "$1 ") : "")
+                font.family: "PingFang HK"
+                font.pixelSize: 12
+                color: hostEntryArea.containsMouse ? "#E0E0E0" : "#9AA0A6"
+            }
+        }
+        MouseArea {
+            id: hostEntryArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: loginPage.hostPanelOpen = true
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: loginPage.hostPanelOpen
+        color: "#B3000000"
+        z: 300
+
+        // Blocks the login form underneath; a click outside the card closes it
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.AllButtons
+            onClicked: loginPage.hostPanelOpen = false
+            onWheel: function(wheel) { wheel.accepted = true }
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: parent.width - 60
+            height: Math.min(parent.height - 30, hostPanel.implicitHeight + 62)
+            radius: 10
+            color: "#FFFFFF"
+            clip: true
+
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }   // clicks on the card do not close it
+
+            RemoteHostPanel {
+                id: hostPanel
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.topMargin: 40
+                anchors.leftMargin: 22
+                anchors.rightMargin: 22
+            }
+            Text {
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.topMargin: 8
+                anchors.rightMargin: 12
+                text: "×"
+                font.pixelSize: 22
+                color: hostCloseArea.containsMouse ? "#263238" : "#90A4AE"
+                MouseArea {
+                    id: hostCloseArea
+                    anchors.fill: parent
+                    anchors.margins: -6
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: loginPage.hostPanelOpen = false
+                }
+            }
+        }
+    }
+
     Component.onCompleted: {
         loadSavedAccount()
         HttpClient.fetchLatestDownloadUrl()  // §44.3 预取最新版下载地址，点击"最新版下载"即可直接打开

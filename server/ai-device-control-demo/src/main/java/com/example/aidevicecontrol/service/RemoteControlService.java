@@ -584,8 +584,8 @@ public class RemoteControlService {
             endSession(sid, "bye");
             return;
         }
-        if ("reject".equals(type)) {   // the person at the host declined the request
-            if (ROLE_HOST.equals(role)) endSession(sid, "rejected");
+        if ("reject".equals(type)) {   // the person at the host declined the request, or nobody there answered in time
+            if (ROLE_HOST.equals(role)) endSession(sid, "timeout".equals(str(msg.get("why"))) ? "no_answer" : "rejected");
             return;
         }
         touch(s, role);

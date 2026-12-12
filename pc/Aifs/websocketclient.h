@@ -22,6 +22,12 @@ class WebSocketClient : public QObject
 
 public:
     static WebSocketClient* instance();
+
+    // A second, independent connection. The singleton above is the logged-in one (clientType=main); the remote-control
+    // host needs its own that works without login (clientType=rchost, identified by pcDeviceId + hostKey).
+    static WebSocketClient *createExtra(QObject *parent);
+    void setClientType(const QString &type) { m_clientType = type; }
+    void setExtraQuery(const QString &key, const QString &value) { m_extraQuery[key] = value; }
     
     // 连接状态
     bool isConnected() const { return m_connected; }
@@ -137,6 +143,8 @@ private:
     QString m_token;
     QString m_username;
     QString m_deviceId;
+    QString m_clientType = QStringLiteral("main");
+    QMap<QString, QString> m_extraQuery;
     
     // 状态
     bool m_connected = false;
