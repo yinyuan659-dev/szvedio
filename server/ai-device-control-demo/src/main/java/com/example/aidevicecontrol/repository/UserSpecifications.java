@@ -133,16 +133,21 @@ public class UserSpecifications {
                     predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
                     predicates.add(cb.like(cb.lower(root.get("deviceId")), "androidsrt%"));
                 } else if ("ANDROID_CS_VIEW".equals(userType)) {
-                    // jfhcs（金凤凰 cs 版）：设备号 androidcs 前缀
+                    // jfhcs（金凤凰 cs 版）：设备号 androidcs 前缀；jfh2 老安装也还是这个前缀
                     predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
                     predicates.add(cb.like(cb.lower(root.get("deviceId")), "androidcs%"));
+                } else if ("ANDROID_JFQ_VIEW".equals(userType)) {
+                    // jfh2 新装：设备号 androidjfq 前缀
+                    predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
+                    predicates.add(cb.like(cb.lower(root.get("deviceId")), "androidjfq%"));
                 } else if ("ANDROID_VIEW".equals(userType)) {
-                    // §57.6 起「Android设备端」= 金凤凰主版（排除 otg 后缀的 OTG 专版、androidsrt 前缀的 srtapp、androidcs 前缀的 jfhcs）
+                    // §57.6 起「Android设备端」= 金凤凰主版（排除 OTG / srtapp / jfhcs / jfh2）
                     predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
                     predicates.add(cb.like(cb.lower(root.get("deviceId")), "android%"));
                     predicates.add(cb.notLike(cb.lower(root.get("deviceId")), "%otg"));
                     predicates.add(cb.notLike(cb.lower(root.get("deviceId")), "androidsrt%"));
                     predicates.add(cb.notLike(cb.lower(root.get("deviceId")), "androidcs%"));
+                    predicates.add(cb.notLike(cb.lower(root.get("deviceId")), "androidjfq%"));
                 } else if ("VIP_VIEW".equals(userType)) {
                     predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
                     predicates.add(cb.or(

@@ -123,7 +123,7 @@
         </el-form-item>
 
         <!-- jfh2 = 金凤凰2（12-05 从 jfhcs 复制，包名 com.fz.yqlandroid.jfh2；版本/强更与金凤凰、jfhcs 独立） -->
-        <el-divider content-position="left">金凤凰2（jfh2 · Android-cs）</el-divider>
+        <el-divider content-position="left">金凤凰2（jfh2 · Android-jfq）</el-divider>
         <el-form-item label="启用强制更新">
           <el-switch v-model="form.jfh2.enabled" />
         </el-form-item>

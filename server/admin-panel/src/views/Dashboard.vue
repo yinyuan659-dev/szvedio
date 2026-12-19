@@ -202,7 +202,7 @@
             <el-tab-pane :label="`SRT码（${monthDetail.srtCount || 0}）`" name="srt" />
           </el-tabs>
 
-          <!-- 按类型（iOS / Android / Android-otg / Android-srt / Android-cs）筛选，括号内为当前 tab 下该类型条数 -->
+          <!-- 按类型（iOS / Android / Android-otg / Android-srt / Android-cs / Android-jfq）筛选，括号内为当前 tab 下该类型条数 -->
           <el-radio-group v-model="monthDetailPlatform" size="small" style="margin-bottom: 10px;">
             <el-radio-button v-for="p in monthDetailPlatformOptions" :key="p.value" :value="p.value">
               {{ p.label }}（{{ p.count }}）
@@ -233,7 +233,7 @@
             <el-table-column prop="platform" label="类型" width="110" sortable>
               <template #default="{ row }">
                 <el-tag v-if="row.platform && row.platform !== '-'" size="small" effect="plain"
-                        :type="row.platform === 'iOS' ? '' : row.platform === 'Android-otg' ? 'warning' : row.platform === 'Android-srt' ? 'danger' : row.platform === 'Android-cs' ? 'info' : 'success'">
+                        :type="row.platform === 'iOS' ? '' : row.platform === 'Android-otg' ? 'warning' : row.platform === 'Android-srt' ? 'danger' : row.platform === 'Android-cs' || row.platform === 'Android-jfq' ? 'info' : 'success'">
                   {{ row.platform }}
                 </el-tag>
                 <span v-else>-</span>
@@ -473,7 +473,7 @@ const monthDetailTabRows = computed(() => {
 })
 
 // 类型筛选按钮（带当前 tab 下各类型条数）
-const MONTH_PLATFORMS = ['iOS', 'Android', 'Android-otg', 'Android-srt', 'Android-cs']
+const MONTH_PLATFORMS = ['iOS', 'Android', 'Android-otg', 'Android-srt', 'Android-cs', 'Android-jfq']
 const monthDetailPlatformOptions = computed(() => {
   const rows = monthDetailTabRows.value
   return [{ value: '', label: '全部', count: rows.length },

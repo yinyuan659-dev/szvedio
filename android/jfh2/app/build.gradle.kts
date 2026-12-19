@@ -11,7 +11,7 @@ android {
     defaultConfig {
         // jfh2（金凤凰2）：2026-12-05 从 jfhcs 47.0 复制，applicationId 加 .jfh2 后缀 = 系统里另一个 App，
         //   可与金凤凰 / jfhcs 同装；namespace / 代码包名不变，方便和 jfhcs、yql-android 互相同步改动。
-        //   设备号前缀沿用 androidcs（后端显示 Android-cs，和 jfhcs 一样）；强更 / 最新版本读 jfh2 块
+        //   新装设备号前缀 androidjfq（显示 Android-jfq）；已经用过 androidcs 号的安装继续用旧号。强更 / 最新版本读 jfh2 块
         applicationId = "com.fz.yqlandroid.jfh2"
         minSdk = 24
         targetSdk = 35

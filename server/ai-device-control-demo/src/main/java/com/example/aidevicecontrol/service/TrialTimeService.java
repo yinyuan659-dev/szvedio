@@ -67,6 +67,18 @@ public class TrialTimeService {
     
     @Autowired
     private RedisTemplate<String, String> redisTemplate;
+
+    /** 会员刚变过（移机等）：丢掉 60 秒激活缓存，下一次心跳按库里的新状态算。 */
+    public void invalidateActivationCache(String username) {
+        if (username == null || username.isBlank()) return;
+        try {
+            redisTemplate.delete(USER_ACTIVATED_PREFIX + username);
+            redisTemplate.delete(USER_ACTIVATED_PREFIX + username + ":level");
+            redisTemplate.delete(USER_TYPE_PREFIX + username);
+        } catch (Exception e) {
+            logger.warn("清激活缓存失败: {} {}", username, e.getMessage());
+        }
+    }
     
     /**
      * 每秒调用一次，统计试用时间

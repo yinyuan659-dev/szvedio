@@ -527,9 +527,7 @@ public class AdminController {
                 it.put("nickname", r[5]);
                 String deviceId = r[6] != null ? r[6].toString().toLowerCase() : "";
                 // 类型：iOS / Android / Android-otg（与 TransferService.platformClass 同口径）
-                it.put("platform", deviceId.isEmpty() ? "-" : (!deviceId.startsWith("android") ? "iOS" : (deviceId.endsWith("otg") ? "Android-otg"
-                        : deviceId.startsWith(com.example.aidevicecontrol.service.SrtDeviceIdMigration.SRT_PREFIX) ? "Android-srt"
-                        : com.example.aidevicecontrol.util.DevicePlatform.isCs(deviceId) ? "Android-cs" : "Android")));
+                it.put("platform", deviceId.isEmpty() ? "-" : com.example.aidevicecontrol.util.DevicePlatform.displayName(deviceId));
                 it.put("agentUsername", r[7]);
                 it.put("agentNickname", r[8]);
                 Integer uActivated = r[9] != null ? ((Number) r[9]).intValue() : null;
@@ -1947,10 +1945,7 @@ public class AdminController {
         // §57.6：android 前缀 + otg 后缀 = OTG 专版（android-otg App 设备号末尾带 otg）→ android_otg
         if (user.getUserType() == com.example.aidevicecontrol.enums.UserType.VIP_VIEW
                 || user.getUserType() == com.example.aidevicecontrol.enums.UserType.ANDROID_VIEW) {
-            userMap.put("platform", isOtgDeviceId(user.getDeviceId()) ? "android_otg"
-                    : com.example.aidevicecontrol.service.SrtDeviceIdMigration.isSrtDeviceId(user.getDeviceId()) ? "android_srt"
-                    : com.example.aidevicecontrol.util.DevicePlatform.isCs(user.getDeviceId()) ? "android_cs"
-                    : (isAndroidDeviceId(user.getDeviceId()) ? "android" : "ios"));
+            userMap.put("platform", com.example.aidevicecontrol.util.DevicePlatform.userListPlatform(user.getDeviceId()));
         } else {
             userMap.put("platform", "pc");
             userMap.putAll(com.example.aidevicecontrol.service.PcOriginalService.status(user));

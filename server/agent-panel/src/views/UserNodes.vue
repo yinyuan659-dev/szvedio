@@ -22,7 +22,7 @@
       <el-table :data="rows" v-loading="loading" stripe style="width: 100%; margin-top: 12px;" empty-text="搜索账号后显示（只显示你有权限操作的账号）">
         <el-table-column prop="username" label="账号" min-width="140" />
         <el-table-column prop="nickname" label="昵称" min-width="120" />
-        <el-table-column prop="platform" label="平台" width="90" />
+        <el-table-column prop="platform" label="平台" width="110" />
         <el-table-column label="激活" width="80">
           <template #default="{ row }">
             <el-tag :type="row.activated ? 'success' : 'info'" size="small">{{ row.activated ? '已激活' : '未激活' }}</el-tag>

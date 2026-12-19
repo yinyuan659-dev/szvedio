@@ -64,6 +64,9 @@ public class TransferService {
     @Autowired
     private SrtPointsService srtPointsService;
 
+    @Autowired
+    private MembershipPushService membershipPushService;
+
     @Value("${activation.code-expire-days:30}")
     private int codeExpireDays;
 
@@ -72,7 +75,7 @@ public class TransferService {
      *   按 deviceId 判定，不看 UserType 枚举、不看 otg_activated：
      *   - android 前缀 + otg 后缀 = OTG（android-otg App DeviceIDManager 生成 "android"+32hex+"otg"）；
      *   - androidsrt 前缀 = Android-SRT（srtapp），只能与 Android-SRT 互移，跨设备开关也不放行；
-     *   - android 前缀（其余，含 androidcs 前缀的 jfhcs —— 和金凤凰同一套代码，只是包名不同）= Android；
+     *   - android 前缀（其余，含 androidcs 的 jfhcs、androidjfq 的 jfh2 —— 和金凤凰同一套代码，只是包名不同）= Android；
      *   - 其余 = iOS。
      *   原 §59b 用 UserType.VIP_VIEW 判 iOS + otg_activated 判 OTG 有两个洞：
      *   ① 历史 Android 账号可能注册成 VIP_VIEW 枚举 → 被错判成 iOS，可与真 iOS 互移；
@@ -160,7 +163,7 @@ public class TransferService {
         m.put("id", u.getId());
         m.put("username", u.getUsername());
         m.put("nickname", u.getNickname());
-        m.put("platform", platformLabel(u));
+        m.put("platform", com.example.aidevicecontrol.util.DevicePlatform.displayName(u.getDeviceId()));
         m.put("deviceModel", u.getDeviceModel());
         m.put("member", member);
         m.put("activationLevelName", member ? u.getActivationLevelName() : null);
@@ -182,14 +185,9 @@ public class TransferService {
         }).orElse("代理#" + agentId + "（已删除）");
     }
 
-    /** 按设备号前缀判平台（同 AgentDeviceUserController） */
+    /** 按设备号前缀判平台，叫法和用户管理一致（DevicePlatform.displayName） */
     private static String platformLabel(User u) {
-        String d = u.getDeviceId() == null ? "" : u.getDeviceId().toLowerCase();
-        if (!d.startsWith("android")) return "iOS";
-        if (d.endsWith("otg")) return "OTG";
-        if (d.startsWith("androidsrt")) return "健康养生";
-        if (d.startsWith("androidcs")) return "金凤凰cs";
-        return "金凤凰";
+        return com.example.aidevicecontrol.util.DevicePlatform.displayName(u == null ? null : u.getDeviceId());
     }
 
     /** 移机日志备注：原画质(全码)有没有转、流量搬了多少（没有就返回「流量不跟随」） */
@@ -591,7 +589,7 @@ public class TransferService {
             if (!allowCrossPlatform) {
                 throw new RuntimeException("平台不一致无法移机：账号A(" + nicknameOrUsernameA + ")是 " + platA
                         + " 账号，账号B(" + nicknameOrUsernameB + ")是 " + platB
-                        + " 账号。只允许 iOS→iOS、Android（金凤凰 / 金凤凰cs）→Android、OTG→OTG、Android-SRT→Android-SRT（其它跨设备需总后台开通跨设备移机）");
+                        + " 账号。只允许 iOS→iOS、Android / Android-cs / Android-jfq 互移、Android-otg→Android-otg、Android-srt→Android-srt（其它跨设备需总后台开通跨设备移机）");
             }
             logger.info("§94 跨设备移机放行：{}({}) -> {}({})",
                     nicknameOrUsernameA, platA, nicknameOrUsernameB, platB);
@@ -665,6 +663,8 @@ public class TransferService {
         
         logger.info("移机完成：账号A({})变为普通用户, 账号B({})获得等级={}, 激活等级={}", 
                 userA.getUsername(), userB.getUsername(), oldMembershipTypeA, oldActivationLevelA);
+
+        membershipPushService.pushAfterCommit(userA.getUsername(), userB.getUsername());
         
         // 获取用户昵称（用于日志显示）
         String nicknameA = userA.getNickname() != null ? userA.getNickname() : userA.getUsername();

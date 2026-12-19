@@ -362,6 +362,7 @@ public class DeviceBindingController {
                 return ResponseEntity.badRequest().body(captchaErr);
             }
             String secondaryPassword = strOf(requestBody.get("secondaryPassword"));
+            String remark = strOf(requestBody.get("remark"));
             
             // 参数校验
             if (controlUsername == null || controlUsername.isEmpty()) {
@@ -375,7 +376,7 @@ public class DeviceBindingController {
             }
             
             Map<String, Object> result = bindingService.manualBindDeviceByNickname(
-                    controlUsername, deviceNickname, password, secondaryPassword);
+                    controlUsername, deviceNickname, password, secondaryPassword, remark);
             
             return ResponseEntity.ok(result);
         } catch (Exception e) {

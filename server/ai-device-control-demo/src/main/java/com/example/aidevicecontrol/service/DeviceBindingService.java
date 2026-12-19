@@ -245,6 +245,12 @@ public class DeviceBindingService {
     @Transactional
     public Map<String, Object> manualBindDeviceByNickname(String controlUsername, String deviceNickname, 
             String password, String secondaryPassword) {
+        return manualBindDeviceByNickname(controlUsername, deviceNickname, password, secondaryPassword, null);
+    }
+
+    @Transactional
+    public Map<String, Object> manualBindDeviceByNickname(String controlUsername, String deviceNickname, 
+            String password, String secondaryPassword, String remark) {
         
         // 1. 查找控制端用户
         Optional<User> controlUserOpt = userRepository.findByUsername(controlUsername);
@@ -334,6 +340,11 @@ public class DeviceBindingService {
         binding.setDeviceVerifyTime(LocalDateTime.now());
         binding.setControlVerifyTime(LocalDateTime.now());
         binding.setBindCompleteTime(LocalDateTime.now());
+        if (remark != null) {
+            String trimmed = remark.trim();
+            if (trimmed.length() > 200) trimmed = trimmed.substring(0, 200);
+            binding.setRemark(trimmed.isEmpty() ? null : trimmed);
+        }
         bindingRepository.save(binding);
         
         // 7. 更新控制端用户的 deviceId
@@ -659,6 +670,7 @@ public class DeviceBindingService {
                 bindingInfo.put("activationLevelName", deviceUser.getActivationLevelName());
                 bindingInfo.put("activationExpireAt", deviceUser.getActivationExpireAt());
                 bindingInfo.put("srtFull", srtPointsService.isSrtFullUsable(deviceUser));   // PC 设备列表：Android-srt 开通全码显示「原画质」
+                putExpireFields(bindingInfo, deviceUser);
                 
                 // 判断是否是日试用码激活
                 boolean isDailyTrial = false;
@@ -1054,14 +1066,36 @@ public class DeviceBindingService {
                 }
                 if (OtgTrialService.isOtgDeviceId(deviceId)) level = Math.max(level, OtgTrialService.otgLevel(deviceUser));
                 statusInfo.put("activationLevel", level);
+                statusInfo.put("activated", activeAndValid);
                 // 切换账号弹框：Android-srt 开通 SRT全码 显示「原画质」（最高等级）
                 statusInfo.put("srtFull", srtPointsService.isSrtFullUsable(deviceUser));
+                boolean dailyTrial = false;
+                if (deviceUser.getActivationCodeId() != null) {
+                    ActivationCode code = activationCodeRepository.findById(deviceUser.getActivationCodeId()).orElse(null);
+                    dailyTrial = code != null && code.getCodeType() != null && code.getCodeType() == 3;
+                }
+                statusInfo.put("isDailyTrial", dailyTrial);
+                putExpireFields(statusInfo, deviceUser);
 
                 result.add(statusInfo);
             }
         }
         
         return result;
+    }
+
+    /** 切换账号列表：到期时间、是否已到期。永久会员 expire 为空。 */
+    private static void putExpireFields(Map<String, Object> m, User deviceUser) {
+        if (deviceUser == null) {
+            m.put("activationExpireAt", null);
+            m.put("activationExpired", false);
+            return;
+        }
+        m.put("activationExpireAt", deviceUser.getActivationExpireAt());
+        boolean expired = deviceUser.getActivated() != null && deviceUser.getActivated() == 1
+                && deviceUser.getActivationExpireAt() != null
+                && !deviceUser.isActivationValid();
+        m.put("activationExpired", expired);
     }
 }
 

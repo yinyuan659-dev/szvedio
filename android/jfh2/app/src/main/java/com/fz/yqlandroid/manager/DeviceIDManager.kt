@@ -57,25 +57,42 @@ object DeviceIDManager {
      * - 包名: 区分不同应用
      * - 盐值: 增加安全性
      */
-    // 🔥 平台前缀：与iOS共用同一套接口，靠此前缀区分平台。jfhcs 用 androidcs（仍以 android 开头，
-    //   后端/PC 的安卓判断不受影响），总后台据此显示 Android-cs，并和金凤凰（android 前缀）分开计 SRT全码
-    //   金凤凰2（jfh2）沿用 androidcs：后台 / PC 里和 jfhcs 一样显示 Android-cs；设备号哈希里带包名，同一台手机上两个 App 的设备号不同
-    private const val PLATFORM_PREFIX = "androidcs"
+    // 🔥 平台前缀：与iOS共用同一套接口，靠此前缀区分平台。
+    //   新装用 androidjfq（后台 / PC 显示 Android-jfq）。已经用过 androidcs 号的安装继续用旧号，
+    //   避免升级后设备号变了登不上。设备号第一次选定后写入 install_prefs，以后读存的。
+    private const val NEW_PREFIX = "androidjfq"
+    private const val OLD_PREFIX = "androidcs"
+    private const val PREF_DEVICE_ID = "persisted_device_id"
 
     private fun generatePersistentID(context: Context): String {
+        val prefs = context.getSharedPreferences("install_prefs", Context.MODE_PRIVATE)
+        val saved = prefs.getString(PREF_DEVICE_ID, null)
+        if (!saved.isNullOrBlank()) return saved
+
+        val prefix = if (isLegacyInstall(context, prefs)) OLD_PREFIX else NEW_PREFIX
         val androidId = getAndroidID(context)
-        if (isInvalidAndroidID(androidId)) {
+        val id = if (isInvalidAndroidID(androidId)) {
             Log.w(TAG, "⚠️ §110 ANDROID_ID 无效(raw=[$androidId])，可能是系统隐私保护/双开/改机，改用本机随机设备号")
-            return getFallbackDeviceID(context)
+            getFallbackDeviceID(context, prefix)
+        } else {
+            val packageName = context.packageName
+            val salt = "HuoFengHuang_2024_DeviceID" // 固定盐值
+            val combined = "$androidId-$packageName-$salt"
+            prefix + sha256(combined).take(32).uppercase()
         }
-        val packageName = context.packageName
-        val salt = "HuoFengHuang_2024_DeviceID" // 固定盐值
-        
-        // 组合: ANDROID_ID-包名-盐值
-        val combined = "$androidId-$packageName-$salt"
-        
-        // SHA256 哈希，取前32位（与iOS一致），再加 android 前缀区分平台
-        return PLATFORM_PREFIX + sha256(combined).take(32).uppercase()
+        prefs.edit().putString(PREF_DEVICE_ID, id).apply()
+        return id
+    }
+
+    /** 升级前已经跑过的安装：留下过旧设备号、登录痕迹或安装实例，继续用 androidcs。不创建 install_id。 */
+    private fun isLegacyInstall(context: Context, installPrefs: android.content.SharedPreferences): Boolean {
+        val fallback = installPrefs.getString("fallback_device_id", null)
+        if (!fallback.isNullOrBlank() && fallback.startsWith(OLD_PREFIX, ignoreCase = true)) return true
+        if (!installPrefs.getString("install_id", null).isNullOrBlank()) return true
+        val tokenDevice = context.getSharedPreferences("token_prefs", Context.MODE_PRIVATE)
+            .getString("device_id", null)
+        if (!tokenDevice.isNullOrBlank() && tokenDevice.startsWith(OLD_PREFIX, ignoreCase = true)) return true
+        return java.io.File(context.filesDir, "login_records.log").let { it.exists() && it.length() > 0 }
     }
     
     /**
@@ -127,11 +144,11 @@ object DeviceIDManager {
 
     // ANDROID_ID 无效时的兜底设备号：首次生成随机值存 SharedPreferences，卸载重装/清数据会变
     @Synchronized
-    private fun getFallbackDeviceID(context: Context): String {
+    private fun getFallbackDeviceID(context: Context, prefix: String): String {
         val prefs = context.getSharedPreferences("install_prefs", Context.MODE_PRIVATE)
         var id = prefs.getString("fallback_device_id", null)
         if (id.isNullOrBlank()) {
-            id = PLATFORM_PREFIX + java.util.UUID.randomUUID().toString().replace("-", "").uppercase()
+            id = prefix + java.util.UUID.randomUUID().toString().replace("-", "").uppercase()
             prefs.edit().putString("fallback_device_id", id).apply()
             Log.d(TAG, "🆕 生成兜底设备ID: ${id.take(15)}...")
         }

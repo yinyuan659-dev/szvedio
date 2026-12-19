@@ -9763,6 +9763,80 @@ Rectangle {
             }
         }
     }
+    // 后端 TryDisconnect 带的会员字段。手机离线时 CONFIG_STATE 不会来，移机后靠这一条把 PC 从原画质拉下来。
+    function applyMembershipFromBackend(state) {
+        if (!state) return
+        var memberLevelChanged = false
+        if (state.activated !== undefined) {
+            mainPage.memberActivated = !!state.activated
+            memberLevelChanged = true
+            if (!state.activated && (state.activationLevel === undefined || state.activationLevel === null))
+                mainPage.memberActivationLevel = 0
+        }
+        if (state.activationLevel !== undefined && state.activationLevel !== null) {
+            mainPage.memberActivationLevel = state.activationLevel
+            memberLevelChanged = true
+        }
+        if (state.activationLevelName !== undefined) {
+            mainPage.memberActivationLevelName = state.activationLevelName
+        }
+        if (state.qualityAccess !== undefined && Array.isArray(state.qualityAccess)) {
+            mainPage.memberQualityAccess = state.qualityAccess
+            memberLevelChanged = true
+        }
+        if (state.isDailyTrial !== undefined) {
+            mainPage.isDailyTrial = state.isDailyTrial
+        }
+        if (state.activationRemainingSeconds !== undefined) {
+            mainPage.activationRemainingSeconds = state.activationRemainingSeconds
+        }
+        if (memberLevelChanged) {
+            var maxFlicker = getMaxFlickerValue()
+            var newValue = Math.max(shutterCfg.min, Math.min(iosCameraSettingsPopup.flickerValue, maxFlicker))
+            if (iosCameraSettingsPopup.flickerValue !== newValue)
+                iosCameraSettingsPopup.flickerValue = newValue
+            var curName = qualityButtonText.qname
+            var curType = iosCameraSettingsPopup.qualityType
+            if (curName && !isQualityAccessible(curName, curType)) {
+                var fallbackType = "standard"
+                var fallbackName = I18n.q("高清")
+                lastQualitySwitchMs = 0
+                iosCameraSettingsPopup.qualityType = fallbackType
+                qualityButtonText.qname = fallbackName
+            }
+        }
+    }
+    function deviceExpireDaysLeft(d) {
+        if (!d) return null
+        var exp = d.activationExpireAt
+        if (exp === undefined || exp === null || exp === "" || exp === "null") return null
+        var expDate = new Date(exp)
+        if (isNaN(expDate.getTime())) return null
+        return Math.ceil((expDate - new Date()) / (1000 * 60 * 60 * 24))
+    }
+    function deviceExpireDaysText(d) {
+        if (!d) return ""
+        var lvl = d.activationLevel || 0
+        if (d.activationExpired === true) return I18n.t("dev.expired")
+        if (d.isDailyTrial) return ""
+        if (lvl === 0 && d.activated !== true) return ""
+        var days = deviceExpireDaysLeft(d)
+        if (days === null) {
+            if (d.activated === true || lvl > 0) return I18n.t("dev.permanent")
+            return ""
+        }
+        if (days < 0) return I18n.t("dev.expired")
+        if (days === 0) return I18n.t("dev.expire_today")
+        return days + I18n.t("m.days_suffix")
+    }
+    function deviceExpireDaysColor(d) {
+        var days = deviceExpireDaysLeft(d)
+        if (d && d.activationExpired === true) return "#D32F2F"
+        if (days === null) return "#757575"
+        if (days < 0 || days <= 7) return "#D32F2F"
+        if (days <= 30) return "#E65100"
+        return "#757575"
+    }
     // ============ 按推流分辨率限观看人数（SRS / SRT 各一套，后端拉流鉴权真正拦；PC 这里提示 + 切高档前拦）============
     function resBucket(w, h) {
         var e = Math.max(w, h)
@@ -11579,10 +11653,11 @@ Rectangle {
                 CameraCapsStore.applyCaps(message.caps)
             }
         }
-        // ============ TryDisconnect：后端每条手机心跳回一条，只取 SRT直推流量（剩余流量 / 各档位消耗）============
+        // ============ TryDisconnect：后端每条手机心跳回一条；移机后也会立刻推一条。取流量，并刷新会员 / 全码 ============
         else if (msgType === "TryDisconnect") {
             if (expectedDeviceId && expectedDeviceId === msgDeviceId) {
                 applySrtAccount(message, true)
+                applyMembershipFromBackend(message)
                 applyViewerLimits(message.streamViewerLimits)
                 if (message.level5Name) I18n.level5Name = message.level5Name
                 applySrtLatencyDefaults(message.srtLatencyDefaults)
@@ -11670,7 +11745,7 @@ Rectangle {
         modal: true
         anchors.centerIn: parent
         width: 360
-        height: 420
+        height: 500
         padding: 20
         
         property string errorText: ""
@@ -11780,6 +11855,38 @@ Rectangle {
                     PwEye {}
                 }
             }
+
+            // 备注（可选）：绑上后就是切换账号那一行的备注
+            Column {
+                spacing: 6
+                width: parent.width
+
+                Text {
+                    text: I18n.t("mb.remark")
+                    font.family: "PingFang HK"
+                    font.pixelSize: 14
+                    color: "#333333"
+                }
+
+                TextField {
+                    id: manualBindRemarkField
+                    width: parent.width
+                    height: 40
+                    placeholderText: I18n.t("mb.remark_ph")
+                    maximumLength: 200
+                    color: "#263238"
+                    placeholderTextColor: "#999999"
+                    background: Rectangle {
+                        color: "#E8F5E9"
+                        radius: 6
+                        border.color: manualBindRemarkField.activeFocus ? "#607AFB" : "#E0E0E0"
+                        border.width: 1
+                    }
+                    leftPadding: 12
+                    rightPadding: 12
+                    verticalAlignment: TextInput.AlignVCenter
+                }
+            }
             
             // 错误提示
             Text {
@@ -11866,6 +11973,7 @@ Rectangle {
             deviceNicknameField.text = ""
             devicePasswordField.text = ""
             secondaryPasswordField.text = ""
+            manualBindRemarkField.text = ""
             errorText = ""
             isBinding = false
         }
@@ -11909,7 +12017,7 @@ Rectangle {
 
         manualBindDialog.isBinding = true
         manualBindDialog.errorText = ""
-        HttpClient.manualBind(nickname, "", secondaryPassword)
+        HttpClient.manualBind(nickname, "", secondaryPassword, manualBindRemarkField.text.trim())
     }
     
     // HttpClient 绑定信号处理
@@ -14260,7 +14368,7 @@ Rectangle {
                             if (modelData.remark) {
                                 baseName = baseName + " (" + modelData.remark + ")"
                             }
-                            // ⭐ 设备后面标注来源（iOS / Android / Android-srt / Android-cs / Android-otg）——按 deviceId 判断
+                            // ⭐ 设备后面标注来源（iOS / Android / Android-srt / Android-cs / Android-jfq / Android-otg）——按 deviceId 判断
                             return baseName + " · " + HttpClient.deviceTypeLabel(modelData.deviceId || "")
                         }
                         
@@ -14330,10 +14438,10 @@ Rectangle {
                             //         0=试用, 1=高清, 2=超清, 3=超高清, 4=超高帧
                             //         (跟 mainPage.memberActivationLevel 的注释、相机设定档位的 5 个按钮完全一致)
                             //   颜色按等级递进: 试用=灰, 高清=绿, 超清=蓝, 超高清=橙, 超高帧=红
-                            //   Android-srt / Android-cs 开通了 SRT全码 → 显示「原画质」，按最高等级配色（后端在线列表带 srtFull；金凤凰后端恒为 false）
+                            //   Android-srt / Android-cs / Android-jfq 开通了 SRT全码 → 显示「原画质」，按最高等级配色（后端在线列表带 srtFull；金凤凰后端恒为 false）
                             Rectangle {
                                 readonly property bool srtFullTop: modelData.srtFull === true
-                                    && ["Android-srt", "Android-cs"].indexOf(HttpClient.deviceTypeLabel(modelData.deviceId || "")) >= 0
+                                    && ["Android-srt", "Android-cs", "Android-jfq"].indexOf(HttpClient.deviceTypeLabel(modelData.deviceId || "")) >= 0
                                 visible: srtFullTop || (modelData.activationLevel !== undefined && modelData.activationLevel !== null)
                                 width: levelBadgeText.implicitWidth + 12
                                 height: 20
@@ -14382,6 +14490,16 @@ Rectangle {
                                         return "#757575"
                                     }
                                 }
+                            }
+
+                            // 会员剩余天数：试用 / 日试用没有到期时间则不显示；永久 / 已到期 / N天。颜色同顶栏（≤7 红、≤30 橙）
+                            Text {
+                                readonly property string daysText: mainPage.deviceExpireDaysText(modelData)
+                                visible: daysText !== ""
+                                text: daysText
+                                font.family: "PingFang HK"
+                                font.pixelSize: 11
+                                color: mainPage.deviceExpireDaysColor(modelData)
                             }
                             
                             // 当前使用标记

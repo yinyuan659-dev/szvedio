@@ -183,7 +183,7 @@ Rectangle {
                     var maskedName = devNickname.length > 3 ? devNickname.substring(0, 3) + "**" : devNickname
                     displayText = maskedName + "(" + remark + ")"
                 }
-                // ⭐ 设备后面标注来源（iOS / Android / Android-srt / Android-cs / Android-otg）——按 deviceId 判断
+                // ⭐ 设备后面标注来源（iOS / Android / Android-srt / Android-cs / Android-jfq / Android-otg）——按 deviceId 判断
                 displayText += " · " + HttpClient.deviceTypeLabel(device.deviceId || "")
                 displayList.push(displayText)
             }

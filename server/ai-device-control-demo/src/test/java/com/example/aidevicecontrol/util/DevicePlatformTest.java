@@ -1,0 +1,37 @@
+package com.example.aidevicecontrol.util;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DevicePlatformTest {
+
+    @Test
+    void displayName_matchesUserAdminLabels() {
+        assertEquals("iOS", DevicePlatform.displayName("588EEE9AE9DE81BD50F92B08D68FA6F1"));
+        assertEquals("Android", DevicePlatform.displayName("androidEC5F1C8B1868FC699E08D5CCF094A125"));
+        assertEquals("Android-otg", DevicePlatform.displayName("androidEC5F1C8B1868FC699E08D5CCF094A125otg"));
+        assertEquals("Android-srt", DevicePlatform.displayName("androidsrtABC"));
+        assertEquals("Android-cs", DevicePlatform.displayName("androidcsABC"));
+        assertEquals("Android-jfq", DevicePlatform.displayName("androidjfqABC"));
+        assertEquals("-", DevicePlatform.displayName(""));
+        assertEquals("-", DevicePlatform.displayName(null));
+    }
+
+    @Test
+    void isJfh_excludesJfqAndCs() {
+        assertTrue(DevicePlatform.isJfh("androidABC"));
+        assertFalse(DevicePlatform.isJfh("androidcsABC"));
+        assertFalse(DevicePlatform.isJfq("androidcsABC"));
+        assertTrue(DevicePlatform.isJfq("androidjfqABC"));
+        assertFalse(DevicePlatform.isJfh("androidjfqABC"));
+        assertFalse(DevicePlatform.isCs("androidjfqABC"));
+    }
+
+    @Test
+    void userListPlatform_hasJfq() {
+        assertEquals("android_jfq", DevicePlatform.userListPlatform("androidjfqABC"));
+        assertEquals("android_cs", DevicePlatform.userListPlatform("androidcsABC"));
+        assertEquals("android", DevicePlatform.userListPlatform("androidABC"));
+    }
+}

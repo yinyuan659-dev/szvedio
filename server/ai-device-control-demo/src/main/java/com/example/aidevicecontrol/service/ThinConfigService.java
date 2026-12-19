@@ -221,6 +221,38 @@ public class ThinConfigService {
     }
 
     /**
+     * 会员 / 全码变了以后：记住的档位如果当前账号已经不能用，改成可用档并下发给手机和 PC。
+     * 移机把原画质转走后走这里，避免 PC 还停在高档。
+     */
+    public void downgradeIfNeeded(String deviceId, String reason) {
+        if (deviceId == null || deviceId.isBlank()) return;
+        try {
+            ThinRemoteConfig config = thinConfigRepository.findByDeviceId(deviceId).orElse(null);
+            if (config == null || config.getType() == null) return;
+            User user = findDeviceUser(deviceId);
+            int level = 0;
+            if (user != null && user.isActivationValid() && user.getActivationLevel() != null) {
+                level = user.getActivationLevel();
+            }
+            boolean srtFull = srtPointsService.isSrtFullUsable(user);
+            String type = config.getType();
+            if (isQualityTypeAccessible(type, level, srtFull)
+                    && !(SrtTrafficConfig.isFullCodeProfile(type) && user != null && user.srtHighBlocked())) {
+                return;
+            }
+            String fallback = freeFallbackType(user, srtFull);
+            config.setType(fallback);
+            thinConfigRepository.save(config);
+            try {
+                redisTemplate.delete(REDIS_KEY_PREFIX + deviceId);
+            } catch (Exception ignored) {}
+            pushDowngrade(deviceId, fallback, reason + "，" + type + " → " + fallback);
+        } catch (Exception e) {
+            logger.warn("档位按新会员状态校验失败: deviceId={}, {}", deviceId, e.getMessage());
+        }
+    }
+
+    /**
      * 推流中流量用完：给手机下发降档（和 PC 切档同一条 CONFIG_UPDATE ptype=type），库里记住的档位不改。
      * PC 也订阅这个频道，档位显示跟手机心跳 curType 走。
      */

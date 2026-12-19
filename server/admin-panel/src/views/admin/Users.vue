@@ -74,6 +74,7 @@
             <el-option label="Android-SRT" value="ANDROID_SRT_VIEW" />
             <!-- jfhcs（金凤凰 cs 版）：设备号 androidcs 前缀 -->
             <el-option label="Android-cs" value="ANDROID_CS_VIEW" />
+            <el-option label="Android-jfq" value="ANDROID_JFQ_VIEW" />
             <el-option label="控制端" value="VIP_CONTROL" />
           </el-select>
         </el-form-item>
@@ -181,6 +182,8 @@
                     style="color: #fff; border: none;">Android-SRT</el-tag>
             <el-tag v-else-if="row.platform === 'android_cs'" size="small" color="#d97706"
                     style="color: #fff; border: none;">Android-cs</el-tag>
+            <el-tag v-else-if="row.platform === 'android_jfq'" size="small" color="#0f766e"
+                    style="color: #fff; border: none;">Android-jfq</el-tag>
             <el-tag v-else size="small" :type="getUserTypeTagType(row)">
               {{ getUserTypeName(row) }}
             </el-tag>
@@ -531,7 +534,7 @@
         <template v-if="isDeviceUser(actionsRow.userType)">
           <div class="act-group-title">会员 / 设备</div>
           <div class="act-grid">
-            <el-button v-if="['android','android_otg','android_srt','android_cs'].includes(actionsRow.platform)" @click="runAction('viewModel')"><el-icon><Cellphone /></el-icon>查看机型</el-button>
+            <el-button v-if="['android','android_otg','android_srt','android_cs','android_jfq'].includes(actionsRow.platform)" @click="runAction('viewModel')"><el-icon><Cellphone /></el-icon>查看机型</el-button>
             <el-button @click="runAction('changeLevel')"><el-icon><Trophy /></el-icon>改等级</el-button>
             <el-button @click="runAction('changeExpire')"><el-icon><Timer /></el-icon>改到期</el-button>
             <el-button @click="runAction('transferChain')"><el-icon><Sort /></el-icon>移机记录</el-button>
@@ -1809,6 +1812,7 @@ const handleDeleteUser = async (user) => {
   const typeName = user.platform === 'android_otg' ? 'Android-OTG'
                  : user.platform === 'android_srt' ? 'Android-SRT'
                  : user.platform === 'android_cs' ? 'Android-cs'
+                 : user.platform === 'android_jfq' ? 'Android-jfq'
                  : (user.platform === 'android' ? 'Android' : 'iOS')
   try {
     await ElMessageBox.confirm(
@@ -1867,6 +1871,7 @@ const getUserTypeName = (row) => {
     if (row.platform === 'android_otg') return 'Android-OTG'  // §57.6
     if (row.platform === 'android_srt') return 'Android-SRT'
     if (row.platform === 'android_cs') return 'Android-cs'
+    if (row.platform === 'android_jfq') return 'Android-jfq'
     return row.platform === 'android' ? 'Android设备端' : 'iOS设备端'
   }
   return row.userType

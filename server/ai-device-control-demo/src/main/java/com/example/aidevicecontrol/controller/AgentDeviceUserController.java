@@ -290,14 +290,9 @@ public class AgentDeviceUserController {
         return m;
     }
 
-    /** 按设备号前缀判平台（安卓账号多数 user_type 也是 VIP_VIEW） */
+    /** 按设备号前缀判平台，叫法和用户管理一致 */
     private static String platform(User u) {
-        String d = u.getDeviceId() == null ? "" : u.getDeviceId().toLowerCase();
-        if (!d.startsWith("android")) return "iOS";
-        if (d.endsWith("otg")) return "OTG";
-        if (d.startsWith("androidsrt")) return "健康养生";
-        if (d.startsWith("androidcs")) return "金凤凰cs";
-        return "金凤凰";
+        return com.example.aidevicecontrol.util.DevicePlatform.displayName(u == null ? null : u.getDeviceId());
     }
 
     private Agent currentAgent() {

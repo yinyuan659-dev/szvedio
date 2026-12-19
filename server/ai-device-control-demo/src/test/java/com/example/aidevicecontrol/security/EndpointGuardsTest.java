@@ -142,7 +142,7 @@ class EndpointGuardsTest {
     @Test
     void manualBindRequiresCaptchaWhenSwitchOn() throws Exception {
         DeviceBindingService bs = mock(DeviceBindingService.class);
-        when(bs.manualBindDeviceByNickname(anyString(), anyString(), any(), anyString())).thenReturn(Map.of("success", true));
+        when(bs.manualBindDeviceByNickname(anyString(), anyString(), any(), anyString(), any())).thenReturn(Map.of("success", true));
         DeviceBindingController c = bindingController(bs, mock(AclAuditService.class));
         CaptchaService cap = mock(CaptchaService.class);
         ReflectionTestUtils.setField(c, "captchaService", cap);
@@ -162,7 +162,7 @@ class EndpointGuardsTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"controlUsername\":\"alice\",\"deviceNickname\":\"phone1\",\"secondaryPassword\":\"888888\",\"captchaId\":\"MATH_1\",\"captchaAnswer\":\"7\"}"))
                 .andExpect(status().isOk());
-        verify(bs).manualBindDeviceByNickname(eq("alice"), eq("phone1"), isNull(), eq("888888"));
+        verify(bs).manualBindDeviceByNickname(eq("alice"), eq("phone1"), isNull(), eq("888888"), isNull());
     }
 
     // ---------- /api/activation/activate ----------

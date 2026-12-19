@@ -1332,13 +1332,16 @@ void HttpClient::verifyControl(int bindingId, const QString &secondaryPassword)
     });
 }
 
-void HttpClient::manualBind(const QString &deviceNickname, const QString &password, const QString &secondaryPassword)
+void HttpClient::manualBind(const QString &deviceNickname, const QString &password, const QString &secondaryPassword,
+                            const QString &remark)
 {
     QJsonObject body;
     body["controlUsername"] = m_loggedInUsername;
     body["deviceNickname"] = deviceNickname;
     body["password"] = password;
     body["secondaryPassword"] = secondaryPassword;
+    const QString trimmed = remark.trimmed();
+    if (!trimmed.isEmpty()) body["remark"] = trimmed.left(200);
     sendManualBind(body);
 }
 

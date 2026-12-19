@@ -136,12 +136,14 @@ public:
     Q_INVOKABLE bool isAndroidDeviceId(const QString &deviceId) const {
         return deviceId.trimmed().startsWith(QStringLiteral("android"), Qt::CaseInsensitive);
     }
-    // 列表显示用的细分来源：androidsrt 前缀 = srtapp(Android-srt)，androidcs 前缀 = jfhcs(Android-cs)，android 前缀 + otg 后缀 = OTG 专版(Android-otg)，
+    // 列表显示用的细分来源：androidsrt 前缀 = srtapp(Android-srt)，androidcs 前缀 = jfhcs(Android-cs)，
+    //   androidjfq 前缀 = jfh2 新装(Android-jfq)，android 前缀 + otg 后缀 = OTG 专版(Android-otg)，
     //   其余 android 前缀 = Android，无前缀 = iOS（与总后台用户类型同口径）。只用于显示，平台路由仍看 isAndroidDeviceId。
     Q_INVOKABLE QString deviceTypeLabel(const QString &deviceId) const {
         const QString d = deviceId.trimmed();
         if (!isAndroidDeviceId(d)) return QStringLiteral("iOS");
         if (d.startsWith(QStringLiteral("androidsrt"), Qt::CaseInsensitive)) return QStringLiteral("Android-srt");
+        if (d.startsWith(QStringLiteral("androidjfq"), Qt::CaseInsensitive)) return QStringLiteral("Android-jfq");
         if (d.startsWith(QStringLiteral("androidcs"), Qt::CaseInsensitive)) return QStringLiteral("Android-cs");
         if (d.endsWith(QStringLiteral("otg"), Qt::CaseInsensitive)) return QStringLiteral("Android-otg");
         return QStringLiteral("Android");
@@ -185,7 +187,8 @@ public:
     Q_INVOKABLE void verifyControl(int bindingId, const QString &secondaryPassword);
     
     // 手动绑定设备
-    Q_INVOKABLE void manualBind(const QString &deviceNickname, const QString &password, const QString &secondaryPassword);
+    Q_INVOKABLE void manualBind(const QString &deviceNickname, const QString &password, const QString &secondaryPassword,
+                               const QString &remark = QString());
     
     // 批量查询在线状态（用于切换账号）
     Q_INVOKABLE void getOnlineStatus(const QStringList &controlUsernames);

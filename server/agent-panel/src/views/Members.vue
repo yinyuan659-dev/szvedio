@@ -60,7 +60,7 @@
           </template>
         </el-table-column>
         <!-- §104 平台类型（Android / iOS / OTG，按 deviceId 判定） -->
-        <el-table-column label="类型" width="80">
+        <el-table-column label="类型" width="110">
           <template #default="{ row }">
             <el-tag :type="getPlatformType(row)" size="small" effect="plain">{{ getPlatform(row) }}</el-tag>
           </template>
@@ -1189,18 +1189,20 @@ const getLevelName = (level) => {
 }
 
 // §104 平台类型：与后端 TransferService.platformClass 同口径——
-//   deviceId 以 android 开头=Android，再以 otg 结尾=OTG、以 androidsrt 开头=SRT（srtapp）、以 androidcs 开头=Android-cs（jfhcs），否则=iOS；无 deviceId 显示 -
+//   叫法和用户管理 / 移机页一致：iOS / Android / Android-otg / Android-srt / Android-cs / Android-jfq
 const getPlatform = (row) => {
   const id = (row?.deviceId || '').toLowerCase()
   if (!id) return '-'
   if (!id.startsWith('android')) return 'iOS'
-  if (id.endsWith('otg')) return 'OTG'
+  if (id.endsWith('otg')) return 'Android-otg'
+  if (id.startsWith('androidsrt')) return 'Android-srt'
+  if (id.startsWith('androidjfq')) return 'Android-jfq'
   if (id.startsWith('androidcs')) return 'Android-cs'
-  return id.startsWith('androidsrt') ? 'SRT' : 'Android'
+  return 'Android'
 }
 const getPlatformType = (row) => {
   const p = getPlatform(row)
-  return p === 'iOS' ? '' : p === 'OTG' ? 'warning' : p === 'SRT' ? 'danger' : p === 'Android' ? 'success' : p === 'Android-cs' ? 'primary' : 'info'
+  return p === 'iOS' ? '' : p === 'Android-otg' ? 'warning' : p === 'Android-srt' ? 'danger' : p === 'Android' ? 'success' : (p === 'Android-cs' || p === 'Android-jfq') ? 'primary' : 'info'
 }
 
 const isExpired = (dateStr) => {
