@@ -120,7 +120,7 @@ struct ActivateView: View {
             InfoRow("剩余配额", "\(remaining(member, level))")
             TextField("备注，可不填", text: $remark)
         } footer: {
-            Text(usesOtgQuota(member) ? "该账号是 OTG 专版，扣 OTG 配额。" : "扣所属二级代理的配额。")
+            Text(usesOtgQuota(member) ? "该账号是 OTG 专版，扣 OTG 配额。" : (auth.isAgent ? "扣你的配额。" : "扣所属二级代理的配额。"))
         }
         Section {
             SubmitButton(title: "开通", disabled: remaining(member, level) <= 0) { confirm(member) }
@@ -161,6 +161,7 @@ struct UpgradeView: View {
     @StateObject private var runner = ActionRunner()
     @State private var member: Member?
     @State private var target = 0
+    @State private var code = ""
     private let fixed: Bool
     private let onDone: () -> Void
 
@@ -211,7 +212,7 @@ struct UpgradeView: View {
                 }
             }
         } footer: {
-            Text("可以越级，只扣 1 个目标等级的升级配额；二级代理有现成的升级码时先用现成的。到期时间不变。" + (member.isOtg ? "该账号是 OTG 专版，扣 OTG 升级配额。" : ""))
+            Text("可以越级，只扣 1 个目标等级的升级配额；名下有现成的升级码时先用现成的。到期时间不变。" + (member.isOtg ? "该账号是 OTG 专版，扣 OTG 升级配额。" : ""))
         }
         Section {
             SubmitButton(title: "升级", disabled: !targets(member).contains(target)) {
@@ -221,6 +222,32 @@ struct UpgradeView: View {
                     submit(member)
                 }
             }
+        }
+        Section {
+            TextField("升级码", text: $code).plainInput()
+            SubmitButton(title: "用升级码升级", disabled: code.trimmed.isEmpty) {
+                runner.ask("用升级码升级 \(member.nickname)？",
+                           message: "升到升级码对应的等级，升级码用掉后不能再用，不能撤销。",
+                           button: "确认升级") {
+                    submitCode(member)
+                }
+            }
+        } header: {
+            Text("或者用升级码")
+        } footer: {
+            Text("升级码的等级要比当前等级高，可以越级，到期时间不变。" + (member.isOtg ? "该账号是 OTG 专版，只能用 OTG 升级码。" : ""))
+        }
+    }
+
+    private func submitCode(_ member: Member) {
+        let value = code.trimmed
+        runner.run {
+            let json = try await APIClient.shared.post("/agent/members/upgrade-with-code", ["userId": member.id, "upgradeCode": value])
+            await auth.refreshProfile()
+            return json["message"].string ?? "升级成功"
+        } after: {
+            onDone()
+            dismiss()
         }
     }
 
@@ -267,7 +294,7 @@ struct ChangeLevelView: View {
                     TextField("\(Level.name(level))激活码", text: $code).plainInput()
                 }
             } footer: {
-                Text(needsCode ? "升级或同级变更需要对应等级的激活码，向二级代理要。" : "降级和改为试用不需要激活码。")
+                Text(needsCode ? "升级或同级变更需要对应等级的激活码。" : "降级和改为试用不需要激活码。")
             }
             Section {
                 SubmitButton(title: "修改", disabled: needsCode && code.trimmed.isEmpty) {

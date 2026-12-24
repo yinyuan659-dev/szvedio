@@ -28,6 +28,7 @@
 		EAD87015F362077FADA39FD6 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 350F005C0B409B6DCF269BC7 /* SettingsView.swift */; };
 		B491AD405A8D3232161656FB /* TrafficView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E32DB50D3E3C16477723616 /* TrafficView.swift */; };
 		88370F1751A793FFE3BCEFCD /* TransferView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D53927D7AA015B882ECCF65 /* TransferView.swift */; };
+		A4D1E0F2B7C35896A1204E72 /* AgentManageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4D1E0F2B7C35896A1204E71 /* AgentManageView.swift */; };
 		7AB780DB9AC7C213A548CA17 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F59A55B1B7D853F0372F4F2C /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -53,6 +54,7 @@
 		350F005C0B409B6DCF269BC7 /* SettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		5E32DB50D3E3C16477723616 /* TrafficView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TrafficView.swift; sourceTree = "<group>"; };
 		4D53927D7AA015B882ECCF65 /* TransferView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TransferView.swift; sourceTree = "<group>"; };
+		A4D1E0F2B7C35896A1204E71 /* AgentManageView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AgentManageView.swift; sourceTree = "<group>"; };
 		F59A55B1B7D853F0372F4F2C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		FC90E3BC923EE076785D1852 /* JfhAdmin.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = JfhAdmin.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -125,6 +127,7 @@
 				350F005C0B409B6DCF269BC7 /* SettingsView.swift */,
 				5E32DB50D3E3C16477723616 /* TrafficView.swift */,
 				4D53927D7AA015B882ECCF65 /* TransferView.swift */,
+				A4D1E0F2B7C35896A1204E71 /* AgentManageView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -219,6 +222,7 @@
 				EAD87015F362077FADA39FD6 /* SettingsView.swift in Sources */,
 				B491AD405A8D3232161656FB /* TrafficView.swift in Sources */,
 				88370F1751A793FFE3BCEFCD /* TransferView.swift in Sources */,
+				A4D1E0F2B7C35896A1204E72 /* AgentManageView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

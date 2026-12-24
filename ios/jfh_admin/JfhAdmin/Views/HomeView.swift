@@ -54,7 +54,7 @@ struct HomeView: View {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(auth.displayName).font(.title3.bold())
-                    Text("子帐户 · 所属二级代理 \(auth.agentName)")
+                    Text(auth.isAgent ? "二级代理" : "子帐户 · 所属二级代理 \(auth.agentName)")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
@@ -77,7 +77,7 @@ struct HomeView: View {
             Section {
                 InfoRow("流量余额", Format.gb(auth.quota("points")))
             } footer: {
-                Text("以上都是所属二级代理的余额，和其他子帐户共用。")
+                Text(auth.isAgent ? "以上是你的余额，名下子帐户用的也是这些。" : "以上都是所属二级代理的余额，和其他子帐户共用。")
             }
         }
         .navigationTitle("记事本")
@@ -105,6 +105,9 @@ struct HomeView: View {
             }
             if auth.canDevicePage {
                 NavigationLink(destination: DeviceView()) { Label("用户节点 / 设备重置", systemImage: "iphone.gen1") }
+            }
+            if auth.canManageAgents {
+                NavigationLink(destination: AgentManageView()) { Label("代理管理", systemImage: "person.3") }
             }
             if auth.can("permMessages") {
                 NavigationLink(destination: MessagesView()) { Label("留言管理", systemImage: "bubble.left.and.bubble.right") }

@@ -41,7 +41,7 @@ struct TrafficView: View {
             Section {
                 TextField("用户ID / 账号 / 昵称", text: $user).plainInput()
             } footer: {
-                Text(auth.can("canRechargeAllMembers") ? "充值：全网会员都能充，不改变归属。" : "充值：只能充所属二级代理名下的会员。")
+                Text(auth.can("canRechargeAllMembers") ? "充值：全网会员都能充，不改变归属。" : (auth.isAgent ? "充值：只能充自己名下的会员。" : "充值：只能充所属二级代理名下的会员。"))
             }
             Section("充值流量") {
                 TextField("流量（GB）", text: $amount).keyboardType(.decimalPad)
@@ -66,7 +66,7 @@ struct TrafficView: View {
         guard let value = gigabytes else { return }
         let target = user.trimmed
         let body: [String: Any] = ["user": target, "amount": value, "reason": reason.trimmed]
-        runner.ask("给 \(target) 充值 \(amount.trimmed)GB？", message: "从所属二级代理的流量余额里扣。", button: "确认充值") {
+        runner.ask("给 \(target) 充值 \(amount.trimmed)GB？", message: auth.isAgent ? "从你的流量余额里扣。" : "从所属二级代理的流量余额里扣。", button: "确认充值") {
             send("/agent/srt-points/grant-to-user", body, success: "充值成功")
         }
     }

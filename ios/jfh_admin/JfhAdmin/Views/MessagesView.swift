@@ -34,7 +34,10 @@ struct UserMessage: Identifiable {
 }
 
 struct MessagesView: View {
+    @EnvironmentObject private var auth: AuthStore
+    @StateObject private var runner = ActionRunner()
     @StateObject private var pager = Pager<UserMessage>()
+    @State private var editor: TextEditorSheet.Content?
     /// -1 = 全部
     @State private var status = 0
     @State private var loaded = false
@@ -67,6 +70,15 @@ struct MessagesView: View {
         }
         .navigationTitle("留言管理")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if auth.isAgent {
+                    Button("字数") { editLimit() }
+                }
+            }
+        }
+        .sheet(item: $editor) { content in TextEditorSheet(content: content) }
+        .feedback(runner)
         .onChange(of: status) { _ in load() }
         .onAppear {
             if !loaded {
@@ -76,6 +88,21 @@ struct MessagesView: View {
                 stale = false
                 Task { await pager.reload() }
             }
+        }
+    }
+
+    /// 客户端留言最多能写多少字，全平台共用一个值
+    private func editLimit() {
+        runner.run {
+            let json = try await APIClient.shared.get("/admin/messages/config")
+            editor = TextEditorSheet.Content(title: "留言最大字数", placeholder: "10-1000", text: "\(json["maxLength"].int)", limit: 4, multiline: false, allowEmpty: false,
+                                             note: "范围 10-1000。对所有客户生效，不只是你名下的。") { text in
+                guard let value = Int(text), (10...1000).contains(value) else {
+                    throw APIError(status: 0, message: "请输入 10 到 1000 的整数")
+                }
+                _ = try await APIClient.shared.post("/admin/messages/config", ["maxLength": value])
+            }
+            return nil
         }
     }
 
@@ -93,6 +120,7 @@ struct MessagesView: View {
 }
 
 struct MessageDetailView: View {
+    @EnvironmentObject private var auth: AuthStore
     @Environment(\.dismiss) private var dismiss
     @StateObject private var runner = ActionRunner()
     @State private var reply = ""
@@ -135,12 +163,19 @@ struct MessageDetailView: View {
             } header: {
                 Text("回复客户")
             } footer: {
-                Text("客户看到的回复人是所属二级代理。")
+                Text(auth.isAgent ? "客户看到的回复人是你。" : "客户看到的回复人是所属二级代理。")
             }
             if message.status != 2 {
                 Section {
                     Button("关闭留言", role: .destructive) {
                         runner.ask("关闭这条留言？", message: "关闭后表示已处理完。", button: "关闭", destructive: true) { close() }
+                    }
+                }
+            }
+            if auth.isAgent {
+                Section {
+                    Button("删除留言", role: .destructive) {
+                        runner.ask("删除这条留言？", message: "删除后不能恢复。", button: "删除", destructive: true) { remove() }
                     }
                 }
             }
@@ -158,6 +193,16 @@ struct MessageDetailView: View {
             reply = ""
             onChanged()
             return "回复成功"
+        }
+    }
+
+    private func remove() {
+        runner.run {
+            try await APIClient.shared.delete("/admin/messages/\(message.id)")
+            onChanged()
+            return "留言已删除"
+        } after: {
+            dismiss()
         }
     }
 

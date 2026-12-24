@@ -73,6 +73,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/**").access(agentAdminAccess) // 总后台接口：管理员；子代理只放行总后台开通给它的那几页接口（AgentAdminAccess）
                         .requestMatchers("/api/agent/login").permitAll()          // 代理后台登录
                         .requestMatchers("/api/agent/sub/login").permitAll()      // 子帐户登录（iOS 管理端）
+                        .requestMatchers("/api/agent/app-login").permitAll()      // iOS 管理端统一登录（二级代理 / 子帐户都走这里）
                         .requestMatchers("/api/agent/**").hasAuthority("AGENT")   // 代理后台接口只认代理 token
                         .requestMatchers("/api/activation/device/**").permitAll() // 设备状态查询
                         .requestMatchers(HttpMethod.GET, "/api/activation/trial/config").permitAll() // 试用配置（只读）

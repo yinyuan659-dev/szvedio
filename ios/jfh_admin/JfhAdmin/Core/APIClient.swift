@@ -34,9 +34,19 @@ final class APIClient {
         return try await authorized(method: "POST", path: path, query: [:], body: body)
     }
 
+    func put(_ path: String, _ body: [String: Any] = [:]) async throws -> JSON {
+        return try await authorized(method: "PUT", path: path, query: [:], body: body)
+    }
+
+    @discardableResult
+    func delete(_ path: String) async throws -> JSON {
+        return try await authorized(method: "DELETE", path: path, query: [:], body: nil)
+    }
+
     /// 登录不带 token
     func login(username: String, password: String) async throws -> JSON {
-        return try await send(method: "POST", path: "/agent/sub/login", query: [:],
+        // 统一登录：二级代理和子帐户都走这里，后端分辨身份
+        return try await send(method: "POST", path: "/agent/app-login", query: [:],
                               body: ["username": username, "password": password], token: nil)
     }
 

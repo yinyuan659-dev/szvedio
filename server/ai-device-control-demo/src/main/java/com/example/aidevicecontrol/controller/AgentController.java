@@ -19,6 +19,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -165,7 +166,64 @@ public class AgentController {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
     }
-    
+
+    /**
+     * iOS 管理端统一登录：一个登录框，二级代理和子帐户都走这里。
+     * 先按二级代理认（代理和子帐户用户名各自独立，代理优先），不是再按子帐户认。
+     * 返回 token + accountKind（agent / sub）；其余信息 iOS 用 /api/agent/profile 取。
+     */
+    @PostMapping("/app-login")
+    public ResponseEntity<?> appLogin(@RequestBody Map<String, String> body,
+                                      jakarta.servlet.http.HttpServletRequest req) {
+        String username = body.get("username");
+        String password = body.get("password");
+        if (username == null || username.isBlank() || password == null || password.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "账号和密码不能为空"));
+        }
+        username = username.trim();
+        String guardKey = "applogin:" + username;
+        String blocked = loginGuardService.checkBlocked(guardKey);
+        if (blocked != null) return ResponseEntity.status(429).body(Map.of("error", blocked));
+        try {
+            // 1) 二级代理
+            Optional<Agent> agentOpt = agentService.authenticate(username, password);
+            if (agentOpt.isPresent()) {
+                loginGuardService.recordSuccess(guardKey);
+                Agent agent = agentOpt.get();
+                Map<String, Object> r = new LinkedHashMap<>();
+                r.put("token", jwtUtil.generateToken(agent.getUsername(), "AGENT", null));
+                r.put("accountKind", "agent");
+                r.put("username", agent.getUsername());
+                r.put("nickname", agent.getNickname());
+                r.put("canManageSubAccounts", Boolean.TRUE.equals(agent.getCanManageSubAccounts()));
+                return ResponseEntity.ok(r);
+            }
+            // 2) 子帐户
+            com.example.aidevicecontrol.entity.AgentSubAccount s =
+                    subAccountService.login(username, password, loginGuardService.clientIp(req));
+            if (s != null) {
+                loginGuardService.recordSuccess(guardKey);
+                Agent agent = agentRepository.findById(s.getAgentId())
+                        .orElseThrow(() -> new RuntimeException("所属二级代理不存在"));
+                com.example.aidevicecontrol.security.SubAccountContext.Current cur = subAccountService.contextOf(s, agent);
+                com.example.aidevicecontrol.security.SubAccountContext.set(cur);
+                try {
+                    Map<String, Object> r = new LinkedHashMap<>();
+                    r.put("token", subAccountService.issueToken(s));
+                    r.put("accountKind", "sub");
+                    r.putAll(subAccountService.describeSelf(cur, agent));
+                    return ResponseEntity.ok(r);
+                } finally {
+                    com.example.aidevicecontrol.security.SubAccountContext.clear();
+                }
+            }
+            loginGuardService.recordFailure(guardKey);
+            return ResponseEntity.badRequest().body(Map.of("error", "账号或密码错误"));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage() == null ? "登录失败" : e.getMessage()));
+        }
+    }
+
     /**
      * 获取当前代理信息
      */
@@ -179,6 +237,16 @@ public class AgentController {
             if (sub != null) {
                 detail.putAll(subAccountService.describeSelf(sub, agentRepository.findById(agentId)
                         .orElseThrow(() -> new RuntimeException("代理不存在"))));
+                detail.put("accountKind", "sub");
+            } else {
+                // 二级代理本人：权限表用和子帐户同一套键（没有子帐户上下文时 effective 返回的就是代理自己的全部权限），
+                // iOS 据此点亮会员 / 移机 / PC 等页面；canManageSubAccounts 决定显不显示「子帐户管理」入口
+                com.example.aidevicecontrol.entity.Agent self = agentRepository.findById(agentId)
+                        .orElseThrow(() -> new RuntimeException("代理不存在"));
+                detail.put("permissions", com.example.aidevicecontrol.security.SubAccountPerms.effective(self));
+                detail.put("accountKind", "agent");
+                detail.put("identityName", "二级代理");
+                detail.put("canManageSubAccounts", Boolean.TRUE.equals(self.getCanManageSubAccounts()));
             }
             return ResponseEntity.ok(detail);
         } catch (Exception e) {

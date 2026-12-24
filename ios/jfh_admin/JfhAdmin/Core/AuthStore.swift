@@ -49,13 +49,28 @@ final class AuthStore: ObservableObject {
 
     var displayName: String {
         guard let p = profile else { return savedUsername }
+        if p["accountKind"].string == "agent" {
+            return p["nickname"].string ?? p["username"].string ?? savedUsername
+        }
         return p["subNickname"].string ?? p["subUsername"].string ?? savedUsername
     }
 
     var agentName: String { return profile?["agentName"].text ?? "" }
 
+    /// 二级代理本人登录（而不是它名下的子帐户）
+    var isAgent: Bool { return profile?["accountKind"].string == "agent" }
+
+    /// 二级代理能不能管理自己的子帐户（总后台可关）；子帐户登录时恒为 false
+    var canManageSubAccounts: Bool { return profile?["canManageSubAccounts"].bool ?? false }
+
+    /// 二级代理能不能管理下级代理（总后台单独开通，默认关）；子帐户永远没有
+    var canManageAgents: Bool { return isAgent && (profile?["canManageAgents"].bool ?? false) }
+
     /// 日志里会记成的样子
-    var identityText: String { return "子帐户(\(displayName))-二级代理(\(agentName))" }
+    var identityText: String {
+        if isAgent { return "二级代理(\(displayName))" }
+        return "子帐户(\(displayName))-二级代理(\(agentName))"
+    }
 
     func quota(_ key: String) -> Int { return profile?[key].int ?? 0 }
 
@@ -87,9 +102,12 @@ final class AuthStore: ObservableObject {
     }
 
     func changePassword(old: String, new: String) async throws {
-        let json = try await APIClient.shared.post("/agent/sub/change-password", ["oldPassword": old, "newPassword": new])
+        // 二级代理走 /agent/change-password，子帐户走 /agent/sub/change-password
+        let path = isAgent ? "/agent/change-password" : "/agent/sub/change-password"
+        let json = try await APIClient.shared.post(path, ["oldPassword": old, "newPassword": new])
         if hasSavedPassword { Keychain.set(new, for: Key.password) }
-        try accept(json)
+        // 二级代理改密码接口不返回新 token（只返回 message），沿用当前登录即可
+        if json["token"].string != nil { try accept(json) }
     }
 
     func logout(kicked: Bool) {
