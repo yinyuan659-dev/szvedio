@@ -455,7 +455,8 @@ public class MemberService {
                         activationMethod = "代理后台激活";
                         activatorType = "AGENT";
                     }
-                    activatorName = firstActivation.getOperatorName();
+                    activatorName = firstActivation.getSubOperator() != null
+                            ? firstActivation.getSubOperator() : firstActivation.getOperatorName();
                 } else if ("LEVEL_CHANGE_BY_ADMIN".equals(changeType)) {
                     activationMethod = "总代理后台激活";
                     activatorType = "ADMIN";
@@ -1621,7 +1622,8 @@ public class MemberService {
                 lockLeft == null ? "" : "，并解除登录锁定（原剩 " + lockLeft + " 秒）");
         tokenRevocationService.revokeAll(user.getUsername());
         passwordAuditService.append(user.getUsername(), "登录密码+绑定码",
-                "代理重置 MemberService.resetMemberPasswordByAgent", "代理:" + agent.getUsername(),
+                "代理重置 MemberService.resetMemberPasswordByAgent",
+                com.example.aidevicecontrol.security.SubAccountContext.operatorOr("代理:" + agent.getUsername()),
                 oldLoginPlain + " / " + oldSecPlain, password);
     }
 }

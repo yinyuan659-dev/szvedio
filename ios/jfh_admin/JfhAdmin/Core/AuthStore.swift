@@ -1,0 +1,166 @@
+import Foundation
+
+/// 登录状态 + 当前子帐户的资料、权限、配额
+@MainActor
+final class AuthStore: ObservableObject {
+    static let shared = AuthStore()
+
+    @Published private(set) var isLoggedIn = false
+    /// /agent/profile 的返回：配额是所属二级代理的，permissions 是本子帐户的实际权限
+    @Published private(set) var profile: JSON?
+    @Published private(set) var profileError: String?
+    /// 被动退出登录（被禁用 / 密码被改 / 过期），登录页弹「请联系客服」，不显示具体原因
+    @Published var kickedOut = false
+
+    private(set) var token: String?
+    private var permissions: [String: Int] = [:]
+    private var tokenDeadline = Date.distantPast
+    private var reloginTask: Task<Void, Error>?
+
+    private enum Key {
+        static let token = "token"
+        static let password = "password"
+        static let username = "admin_username"
+        static let deadline = "admin_token_deadline"
+    }
+
+    private init() {
+        token = Keychain.get(Key.token)
+        tokenDeadline = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: Key.deadline))
+        isLoggedIn = token != nil
+    }
+
+    // MARK: - 权限
+
+    /// 开关型权限
+    func can(_ key: String) -> Bool { return (permissions[key] ?? 0) > 0 }
+
+    /// 范围型权限：0 无 / 1 名下 / 2 全网
+    func scope(_ key: String) -> Int { return permissions[key] ?? 0 }
+
+    var canSearchMember: Bool { return can("canManageMembers") || can("canActivateMembers") }
+    var canPcPage: Bool { return can("canUsePc") || can("canChangePcLevel") || can("canChangePcExpire") || can("permPcRename") }
+    var canDevicePage: Bool { return scope("permResetOverride") > 0 || scope("permStreamNode") > 0 }
+
+    // MARK: - 资料
+
+    var savedUsername: String { return UserDefaults.standard.string(forKey: Key.username) ?? "" }
+    var hasSavedPassword: Bool { return Keychain.get(Key.password) != nil }
+
+    var displayName: String {
+        guard let p = profile else { return savedUsername }
+        return p["subNickname"].string ?? p["subUsername"].string ?? savedUsername
+    }
+
+    var agentName: String { return profile?["agentName"].text ?? "" }
+
+    /// 日志里会记成的样子
+    var identityText: String { return "子帐户(\(displayName))-二级代理(\(agentName))" }
+
+    func quota(_ key: String) -> Int { return profile?[key].int ?? 0 }
+
+    func refreshProfile() async {
+        guard isLoggedIn else { return }
+        do {
+            let json = try await APIClient.shared.get("/agent/profile")
+            guard isLoggedIn else { return }
+            permissions = json["permissions"].intMap
+            Level.five = json["level5Name"].string ?? Level.five
+            profile = json
+            profileError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            profileError = error.localizedDescription
+        }
+    }
+
+    // MARK: - 登录
+
+    func login(username: String, password: String, remember: Bool) async throws {
+        let json = try await APIClient.shared.login(username: username, password: password)
+        UserDefaults.standard.set(username, forKey: Key.username)
+        Keychain.set(remember ? password : nil, for: Key.password)
+        try accept(json)
+        kickedOut = false
+        await refreshProfile()
+    }
+
+    func changePassword(old: String, new: String) async throws {
+        let json = try await APIClient.shared.post("/agent/sub/change-password", ["oldPassword": old, "newPassword": new])
+        if hasSavedPassword { Keychain.set(new, for: Key.password) }
+        try accept(json)
+    }
+
+    func logout(kicked: Bool) {
+        token = nil
+        Keychain.set(nil, for: Key.token)
+        // 被动退出（密码被改 / 被禁用）时存的密码已经没用了；自己点退出的也一起清
+        Keychain.set(nil, for: Key.password)
+        UserDefaults.standard.removeObject(forKey: Key.deadline)
+        tokenDeadline = Date.distantPast
+        permissions = [:]
+        profile = nil
+        profileError = nil
+        kickedOut = kicked
+        isLoggedIn = false
+    }
+
+    private func accept(_ json: JSON) throws {
+        guard let newToken = json["token"].string else {
+            throw APIError(status: 0, message: "登录返回异常，请稍后再试")
+        }
+        token = newToken
+        Keychain.set(newToken, for: Key.token)
+        // 用「有效时长」推算本机上的到期时刻，手机时间不准也不受影响
+        tokenDeadline = Date().addingTimeInterval(AuthStore.lifetime(of: newToken))
+        UserDefaults.standard.set(tokenDeadline.timeIntervalSince1970, forKey: Key.deadline)
+        isLoggedIn = true
+    }
+
+    // MARK: - 过期自动续登（后端凭证 24 小时有效）
+
+    var tokenExpiringSoon: Bool {
+        return token != nil && Date().addingTimeInterval(300) > tokenDeadline
+    }
+
+    /// 用记住的密码重新登录；同时有多个请求过期时只登录一次
+    func relogin() async throws {
+        if let running = reloginTask {
+            return try await running.value
+        }
+        let task = Task { try await self.performRelogin() }
+        reloginTask = task
+        defer { reloginTask = nil }
+        try await task.value
+    }
+
+    private func performRelogin() async throws {
+        guard let password = Keychain.get(Key.password), !savedUsername.isEmpty else {
+            logout(kicked: true)
+            throw CancellationError()
+        }
+        do {
+            try accept(try await APIClient.shared.login(username: savedUsername, password: password))
+        } catch let error as APIError {
+            // 400 = 密码不对 / 被禁用；没网、被限流、服务器忙时保留登录状态，下次再试
+            if error.status == 400 {
+                logout(kicked: true)
+                throw CancellationError()
+            }
+            throw error
+        }
+    }
+
+    private static func lifetime(of token: String) -> TimeInterval {
+        let fallback: TimeInterval = 23 * 3600
+        let parts = token.split(separator: ".")
+        guard parts.count == 3 else { return fallback }
+        var base64 = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while base64.count % 4 != 0 { base64 += "=" }
+        guard let data = Data(base64Encoded: base64) else { return fallback }
+        let json = JSON(try? JSONSerialization.jsonObject(with: data))
+        let seconds = json["exp"].int - json["iat"].int
+        return seconds > 0 ? TimeInterval(seconds) : fallback
+    }
+}

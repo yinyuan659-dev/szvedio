@@ -32,6 +32,9 @@
                 {{ row.failReason || '-' }}
               </template>
             </el-table-column>
+            <el-table-column label="子帐户操作" width="210" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.subOperator || '-' }}</template>
+            </el-table-column>
             <el-table-column prop="ipAddress" label="IP地址" width="130" />
             <el-table-column prop="createdAt" label="时间" width="165">
               <template #default="{ row }">
@@ -59,7 +62,9 @@
               </template>
             </el-table-column>
             <el-table-column prop="reason" label="原因" show-overflow-tooltip />
-            <el-table-column prop="adminUsername" label="操作人" width="150" />
+            <el-table-column label="操作人" width="210" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.subOperator || row.adminUsername || '-' }}</template>
+            </el-table-column>
             <el-table-column prop="createdAt" label="时间" width="165">
               <template #default="{ row }">
                 {{ formatDate(row.createdAt) }}
@@ -92,6 +97,9 @@
               <template #default="{ row }">
                 <span class="code-text">{{ row.activationCode || '-' }}</span>
               </template>
+            </el-table-column>
+            <el-table-column label="操作人" width="210" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.subOperator || row.operatorName || '-' }}</template>
             </el-table-column>
             <el-table-column prop="remark" label="备注" show-overflow-tooltip />
             <el-table-column prop="createdAt" label="时间" width="165">
@@ -130,6 +138,9 @@
               <template #default="{ row }">
                 <span class="code-text">{{ row.transferCode || '-' }}</span>
               </template>
+            </el-table-column>
+            <el-table-column label="子帐户操作" width="210" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.subOperator || '-' }}</template>
             </el-table-column>
             <el-table-column prop="ipAddress" label="IP地址" width="130" />
             <el-table-column prop="createdAt" label="时间" width="165">

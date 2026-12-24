@@ -244,6 +244,28 @@ export function getMyPointsLogs(params) {
   return request.get('/agent/srt-points/my-logs', { params })
 }
 
+// ==================== 子帐户（登录 iOS 管理端用） ====================
+
+export function getSubAccounts() {
+  return request.get('/agent/sub-accounts')
+}
+
+export function createSubAccount(data) {
+  return request.post('/agent/sub-accounts', data)
+}
+
+export function updateSubAccount(id, data) {
+  return request.put(`/agent/sub-accounts/${id}`, data)
+}
+
+export function resetSubAccountPassword(id, data) {
+  return request.post(`/agent/sub-accounts/${id}/reset-password`, data)
+}
+
+export function deleteSubAccount(id) {
+  return request.delete(`/agent/sub-accounts/${id}`)
+}
+
 // ==================== 代理管理 ====================
 
 // 获取我管理的代理列表（由总后台指定）

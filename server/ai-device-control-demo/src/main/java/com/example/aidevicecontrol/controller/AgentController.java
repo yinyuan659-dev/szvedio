@@ -69,6 +69,9 @@ public class AgentController {
 
     @Autowired
     private com.example.aidevicecontrol.service.MemberOwnership memberOwnership;
+
+    @Autowired
+    private com.example.aidevicecontrol.service.AgentSubAccountService subAccountService;
     
     /**
      * 代理登录
@@ -171,6 +174,12 @@ public class AgentController {
         try {
             Long agentId = getAgentIdFromToken(authHeader);
             Map<String, Object> detail = agentService.getAgentDetail(agentId);
+            // 子帐户登录的：配额是所属二级代理的，另带子帐户自己的信息和实际权限
+            com.example.aidevicecontrol.security.SubAccountContext.Current sub = com.example.aidevicecontrol.security.SubAccountContext.get();
+            if (sub != null) {
+                detail.putAll(subAccountService.describeSelf(sub, agentRepository.findById(agentId)
+                        .orElseThrow(() -> new RuntimeException("代理不存在"))));
+            }
             return ResponseEntity.ok(detail);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
@@ -336,6 +345,7 @@ public class AgentController {
                 item.put("success", log.getSuccess() == 1);
                 item.put("failReason", log.getFailReason());
                 item.put("ipAddress", log.getIpAddress());
+                item.put("subOperator", log.getSubOperator());   // 子帐户(xx)-二级代理(yy)；二级代理本人操作的为空
                 item.put("createdAt", log.getCreatedAt());
                 return item;
             }).collect(java.util.stream.Collectors.toList());
@@ -528,6 +538,7 @@ public class AgentController {
                 item.put("fromAgentName", log.getUserAAgentName());
                 item.put("remark", log.getRemark());   // §109 移机备注
                 item.put("ipAddress", log.getIpAddress());
+                item.put("subOperator", log.getSubOperator());   // 子帐户(xx)-二级代理(yy)；二级代理本人操作的为空
                 item.put("createdAt", log.getCreatedAt());
                 return item;
             }).collect(java.util.stream.Collectors.toList());
@@ -740,6 +751,9 @@ public class AgentController {
                 item.put("newLevel", log.getNewLevel());
                 item.put("activationCode", log.getActivationCode());
                 item.put("remark", log.getRemark());
+                item.put("operatorName", log.getOperatorName());
+                item.put("operatorType", log.getOperatorType());
+                item.put("subOperator", log.getSubOperator());
                 item.put("createdAt", log.getCreatedAt());
                 return item;
             }).collect(java.util.stream.Collectors.toList());

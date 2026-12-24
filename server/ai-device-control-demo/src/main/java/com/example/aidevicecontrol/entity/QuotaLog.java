@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
     @Index(name = "idx_agent_id", columnList = "agent_id"),
     @Index(name = "idx_created_at", columnList = "created_at")
 })
-public class QuotaLog {
+public class QuotaLog extends SubAccountStamped {
     
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

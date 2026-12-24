@@ -75,6 +75,10 @@ public class TokenRevocationService {
         if (username == null || "ADMIN".equals(userType) || "AGENT".equals(userType)) {
             return null;
         }
+        // 子帐户的 token 只能走 HTTP 接口（JwtAuthenticationFilter 单独校验），WebSocket / 远程控制这些一律不认
+        if (JwtUtil.SUB_ACCOUNT_TYPE.equals(userType)) {
+            return "子帐户只能用于管理端";
+        }
         // PC remote control host connection: not an account (no token, nothing to revoke or ban); see AuthHandshakeInterceptor
         if (username.startsWith(RemoteControlService.HOST_USER_PREFIX)) {
             return null;

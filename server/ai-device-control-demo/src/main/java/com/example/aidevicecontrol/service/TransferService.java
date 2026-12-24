@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
@@ -133,7 +134,49 @@ public class TransferService {
         Map<String, Object> r = new HashMap<>();
         r.put("a", previewOne(agent, keyA, "用户A"));
         r.put("b", previewOne(agent, keyB, "用户B"));
+        r.put("blockReason", previewBlockReason(r));
         return r;
+    }
+
+    /** 两个账号都查到（且有权看）才判断能不能移；能移 / 还判断不了返回 null */
+    private String previewBlockReason(Map<String, Object> preview) {
+        if (!(((Map<?, ?>) preview.get("a")).get("id") instanceof Long idA)
+                || !(((Map<?, ?>) preview.get("b")).get("id") instanceof Long idB)) {
+            return null;
+        }
+        User a = userRepository.findById(idA).orElse(null);
+        User b = userRepository.findById(idB).orElse(null);
+        return a == null || b == null ? null : transferBlockReason(a, b, LocalDateTime.now());
+    }
+
+    /**
+     * 会员能不能从 A 移到 B：能移返回 null，不能移返回给操作人看的原因。预览和执行共用，别只改一边。
+     *   - A 已过期：过期清理每小时才跑一次，这段空档里 activated 还是 1，不能只看它；
+     *   - B 有没过期的会员：移机是整份覆盖，B 原来的会员会直接没了。到期为空按永久算，一样拦。
+     * 起因：12-21 11:47 YYDS1112（过期 19 分钟的日试用）移到 zj943102，把后者到 2027-09-27 的年卡冲掉了。
+     */
+    static String transferBlockReason(User userA, User userB, LocalDateTime now) {
+        LocalDateTime expireA = userA.getActivationExpireAt();
+        if (expireA != null && !now.isBefore(expireA)) {
+            return "账号A(" + showName(userA) + ")的会员已于 " + expireA.format(EXPIRE_FORMAT) + " 过期，不能移机";
+        }
+        LocalDateTime expireB = userB.getActivationExpireAt();
+        boolean memberB = userB.getActivated() != null && userB.getActivated() == 1;
+        if (memberB && (expireB == null || now.isBefore(expireB))) {
+            String levelB = userB.getActivationLevelName();
+            return "账号B(" + showName(userB) + ")还有没过期的会员（" + (levelB != null ? levelB : "会员")
+                    + "，到期 " + (expireB != null ? expireB.format(EXPIRE_FORMAT) : "永久")
+                    + "），移机会把它覆盖掉。账号A的会员到期 "
+                    + (expireA != null ? expireA.format(EXPIRE_FORMAT) : "永久")
+                    + "。请先核对两个账号有没有填反；确实要覆盖，先把账号B改为试用再移";
+        }
+        return null;
+    }
+
+    private static final DateTimeFormatter EXPIRE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    private static String showName(User u) {
+        return u.getNickname() != null && !u.getNickname().isEmpty() ? u.getNickname() : u.getUsername();
     }
 
     private Map<String, Object> previewOne(Agent agent, String key, String label) {
@@ -285,15 +328,18 @@ public class TransferService {
                 nicknameB,
                 agentId, null, agentName, "AGENT", ipAddress);
         if (trimmedRemark != null) logA.setRemark(logA.getRemark() + " | 备注: " + trimmedRemark);
+        logA.setOldExpireAt((LocalDateTime) result.get("userAOldExpireAt"));
         memberChangeLogRepository.save(logA);
         
         // 记录会员变更日志（转入方）
         Integer newLevelB = (Integer) result.get("userBNewActivationLevel");
         MemberChangeLog logB = MemberChangeLog.transferIn(
-                (Long) result.get("userBId"), nicknameB, newLevelB,
+                (Long) result.get("userBId"), nicknameB, (Integer) result.get("userBOldActivationLevel"), newLevelB,
                 nicknameA,
                 agentId, null, agentName, "AGENT", ipAddress);
         if (trimmedRemark != null) logB.setRemark(logB.getRemark() + " | 备注: " + trimmedRemark);
+        logB.setOldExpireAt((LocalDateTime) result.get("userBOldExpireAt"));
+        logB.setNewExpireAt((LocalDateTime) result.get("userAOldExpireAt"));
         memberChangeLogRepository.save(logB);
         
         logger.info("代理 {} 直接移机(自动消耗): {} -> {}", agent.getUsername(), nicknameA, nicknameB);
@@ -461,14 +507,17 @@ public class TransferService {
                 (Long) result.get("userAId"), nicknameA, oldLevelA,
                 nicknameB,
                 agentId, null, agentName, "AGENT", ipAddress);
+        logA.setOldExpireAt((LocalDateTime) result.get("userAOldExpireAt"));
         memberChangeLogRepository.save(logA);
         
         // 记录会员变更日志（转入方：账号B，使用昵称）
         Integer newLevelB = (Integer) result.get("userBNewActivationLevel");
         MemberChangeLog logB = MemberChangeLog.transferIn(
-                (Long) result.get("userBId"), nicknameB, newLevelB,
+                (Long) result.get("userBId"), nicknameB, (Integer) result.get("userBOldActivationLevel"), newLevelB,
                 nicknameA,
                 agentId, null, agentName, "AGENT", ipAddress);
+        logB.setOldExpireAt((LocalDateTime) result.get("userBOldExpireAt"));
+        logB.setNewExpireAt((LocalDateTime) result.get("userAOldExpireAt"));
         memberChangeLogRepository.save(logB);
         
         logger.info("代理 {} 完成移机: {} -> {}", agent.getUsername(), nicknameA, nicknameB);
@@ -511,14 +560,17 @@ public class TransferService {
                 (Long) result.get("userAId"), nicknameA, oldLevelA,
                 nicknameB,
                 null, adminId, adminName, "ADMIN", ipAddress);
+        logA.setOldExpireAt((LocalDateTime) result.get("userAOldExpireAt"));
         memberChangeLogRepository.save(logA);
         
         // 记录会员变更日志（转入方：账号B，使用昵称）
         Integer newLevelB = (Integer) result.get("userBNewActivationLevel");
         MemberChangeLog logB = MemberChangeLog.transferIn(
-                (Long) result.get("userBId"), nicknameB, newLevelB,
+                (Long) result.get("userBId"), nicknameB, (Integer) result.get("userBOldActivationLevel"), newLevelB,
                 nicknameA,
                 null, adminId, adminName, "ADMIN", ipAddress);
+        logB.setOldExpireAt((LocalDateTime) result.get("userBOldExpireAt"));
+        logB.setNewExpireAt((LocalDateTime) result.get("userAOldExpireAt"));
         memberChangeLogRepository.save(logB);
         
         logger.info("管理员 {} 完成移机: {} -> {}", adminName, nicknameA, nicknameB);
@@ -532,7 +584,7 @@ public class TransferService {
      * 移机逻辑：
      * 1. 只针对 iOS (VIP_VIEW) / Android 设备端账号
      * 2. 账号A必须是会员（非试用）
-     * 3. 账号B不限制（普通会员即可）
+     * 3. 账号A的会员不能已过期；账号B不能有没过期的会员（见 transferBlockReason）
      * 4. 移机后：账号A变为试用，账号B获得账号A原来的会员等级
      * 5. 记录会员等级变更日志
      * 6. §99：代理归属跟会员走——A 的 activationCodeId 搬给 B（B 归 A 的代理），A 清空（试用一律归总代理）
@@ -603,7 +655,11 @@ public class TransferService {
             throw new RuntimeException("账号A必须是会员才能移机，当前是普通用户: " + nicknameOrUsernameA);
         }
         
-        // 账号B不限制会员等级，普通会员即可接收移机
+        // A 已过期 / B 还有没过期的会员 → 不让移（B 的会员会被整份覆盖）
+        String blockReason = transferBlockReason(userA, userB, LocalDateTime.now());
+        if (blockReason != null) {
+            throw new RuntimeException(blockReason);
+        }
         
         // 保存账号A原来的会员信息
         MembershipType oldMembershipTypeA = userA.getMembershipType();
@@ -617,7 +673,9 @@ public class TransferService {
         
         // 保存账号B原来的会员信息（用于日志）
         MembershipType oldMembershipTypeB = userB.getMembershipType();
-        Integer oldActivationLevelB = userB.getActivationLevel();
+        Integer oldActivationLevelB = userB.getActivated() != null && userB.getActivated() == 1
+                ? userB.getActivationLevel() : null;
+        LocalDateTime oldActivationExpireAtB = userB.getActivationExpireAt();
         
         logger.info("开始移机：账号A({}) 等级={}, 激活等级={}, 激活时间={} -> 账号B({}) 等级={}", 
                 userA.getUsername(), oldMembershipTypeA, oldActivationLevelA, oldActivationTimeA,
@@ -683,6 +741,8 @@ public class TransferService {
         result.put("userANewMembershipType", MembershipType.TRIAL.name());
         result.put("userBOldMembershipType", oldMembershipTypeB.name());
         result.put("userBOldActivationLevel", oldActivationLevelB);
+        result.put("userAOldExpireAt", oldActivationExpireAtA);
+        result.put("userBOldExpireAt", oldActivationExpireAtB);
         result.put("userBNewMembershipType", oldMembershipTypeA.name());
         result.put("userBNewActivationLevel", oldActivationLevelA);
         result.put("srtFullMoved", srtFullMoved);
@@ -803,7 +863,7 @@ public class TransferService {
             hop.put("operatorType", log.getOperatorType());   // AGENT / ADMIN
             hop.put("operatorName", log.getOperatorType() != null && log.getOperatorType().equals("ADMIN")
                     ? (log.getOperatorName() != null ? log.getOperatorName() : "总后台")
-                    : log.getOperatorName());
+                    : (log.getSubOperator() != null ? log.getSubOperator() : log.getOperatorName()));
             hop.put("fromAgentId", log.getUserAAgentId());     // 转出方A当时的归属代理（从谁）
             hop.put("fromAgentName", log.getUserAAgentName() != null ? log.getUserAAgentName() : "总后台/无代理");
             hop.put("transferCode", log.getTransferCode());
@@ -869,7 +929,7 @@ public class TransferService {
             String agentName = agentRepository.findById(agentId)
                     .map(a -> a.getNickname() != null && !a.getNickname().isEmpty() ? a.getNickname() : a.getUsername())
                     .orElse("代理#" + agentId);
-            origin.put("openedByName", agentName);
+            origin.put("openedByName", firstAct.getSubOperator() != null ? firstAct.getSubOperator() : agentName);
         } else {
             origin.put("openedByType", "ADMIN");
             origin.put("openedByAgentId", null);

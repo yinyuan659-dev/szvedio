@@ -246,6 +246,9 @@
           <el-table-column prop="newExpireAt" label="到期时间" width="160">
             <template #default="{row}">{{ row.newExpireAt ? formatDate(row.newExpireAt) : '-' }}</template>
           </el-table-column>
+          <el-table-column label="子帐户操作" width="210" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.subOperator || '-' }}</template>
+          </el-table-column>
           <el-table-column prop="createdAt" label="操作时间" width="160">
             <template #default="{row}">{{ formatDate(row.createdAt) }}</template>
           </el-table-column>

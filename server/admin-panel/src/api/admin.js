@@ -50,6 +50,13 @@ export const setLoginPublishMode = (data) => request.post('/admin/login-publish-
 // 总后台功能下放给子代理（重置设备覆盖 / 推流节点 / 留言 / 运营配置 / SRT 节点 / SRT 参数 / SRS 节点）
 export const setAgentExtraPermissions = (id, data) => request.post(`/admin/agents/${id}/extra-permissions`, data)
 
+// 子帐户（二级代理名下，登录 iOS 管理端用）
+export const getSubAccounts = (agentId) => request.get('/admin/sub-accounts', { params: { agentId } })
+export const createSubAccount = (agentId, data) => request.post('/admin/sub-accounts', data, { params: { agentId } })
+export const updateSubAccount = (id, data) => request.put(`/admin/sub-accounts/${id}`, data)
+export const resetSubAccountPassword = (id, data) => request.post(`/admin/sub-accounts/${id}/reset-password`, data)
+export const deleteSubAccount = (id) => request.delete(`/admin/sub-accounts/${id}`)
+
 // 代理管理列表 (管理员帮代理添加/移除管理的代理)
 export const getAgentManagedAgents = (id) => request.get(`/admin/agents/${id}/managed-agents`)
 export const addManagedAgentByAdmin = (id, data) => request.post(`/admin/agents/${id}/managed-agents/add`, data)

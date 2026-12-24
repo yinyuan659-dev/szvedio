@@ -41,9 +41,9 @@
           {{ row.reason || '-' }}
         </template>
       </el-table-column>
-      <el-table-column prop="adminUsername" label="操作人" width="120" v-if="userStore.isAdmin">
+      <el-table-column prop="adminUsername" label="操作人" width="210" v-if="userStore.isAdmin">
         <template #default="{ row }">
-          {{ row.adminUsername || '-' }}
+          {{ row.subOperator || row.adminUsername || '-' }}
         </template>
       </el-table-column>
       <el-table-column prop="createdAt" label="时间" width="180">

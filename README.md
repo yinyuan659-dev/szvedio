@@ -15,6 +15,7 @@
 | `android/android-otg` | OTG 安卓 | https://github.com/yinyuan1990/android-otg.git | main | `2574fe4` | 2026-11-07 16:49 |
 | `android/test-android` | 测试 安卓 | https://github.com/yinyuan1990/test-android.git | main | `57c9a8d` | 2026-10-08 23:40 |
 | `ios/srs_yql` | iOS（要在 Mac 上用 Xcode 编译） | https://github.com/yinyuan1990/srs_yql.git | srs-yql-fz | `8952ce7` | 2026-11-12 17:19 |
+| `ios/jfh_admin` | iOS 管理端（二级代理名下的子帐户用，2026-12-23 新建，Bundle ID `com.ai.yql.admin`，要在 Mac 上用 Xcode 编译） | 只在本仓库，没有单独的仓库 | | | |
 | `pc/Aifs` | PC 主版 | https://github.com/yinyuan1990/aifs-pc.git | master | `71a9231` | 2026-12-03 23:37 |
 | `pc/aifs-pc-otg` | PC-OTG | https://github.com/yinyuan1990/aifs-pc-otg.git | master | `bd8ef19` | 2026-12-02 19:22 |
 | `server/ai-device-control-demo` | 后端 | https://github.com/yinyuan1990/houduan-jfh.git | master | `f0c708c` | 2026-12-05 17:10 |

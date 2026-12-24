@@ -139,6 +139,9 @@
                 <span class="fail-reason">{{ row.failReason || '-' }}</span>
               </template>
             </el-table-column>
+            <el-table-column label="子帐户操作" width="210" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.subOperator || '-' }}</template>
+            </el-table-column>
             <el-table-column prop="ipAddress" label="IP" width="130" />
             <el-table-column label="设备信息" width="150">
               <template #default="{ row }">
@@ -190,10 +193,10 @@
                 <span class="code-text">{{ row.activationCode || '-' }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="操作人" width="100">
+            <el-table-column label="操作人" width="210" show-overflow-tooltip>
               <template #default="{ row }">
                 <el-tag :type="row.operatorType === 'ADMIN' ? 'danger' : 'primary'" size="small">
-                  {{ row.operatorName }}
+                  {{ row.subOperator || row.operatorName }}
                 </el-tag>
               </template>
             </el-table-column>
@@ -251,8 +254,8 @@
             <el-table-column label="新到期" width="155">
               <template #default="{ row }">{{ formatDate(row.newExpireAt) }}</template>
             </el-table-column>
-            <el-table-column label="操作人" width="100">
-              <template #default="{ row }">{{ row.operator || '-' }}</template>
+            <el-table-column label="操作人" width="210" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.subOperator || row.operator || '-' }}</template>
             </el-table-column>
             <el-table-column label="备注" width="200">
               <template #default="{ row }">
@@ -304,17 +307,17 @@
                 <span v-else>-</span>
               </template>
             </el-table-column>
-            <el-table-column label="操作人" width="100">
+            <el-table-column label="操作人" width="210" show-overflow-tooltip>
               <template #default="{ row }">
                 <el-tag :type="row.operatorType === 'ADMIN' ? 'danger' : 'primary'" size="small">
-                  {{ row.operatorName }}
+                  {{ row.subOperator || row.operatorName }}
                 </el-tag>
               </template>
             </el-table-column>
             <el-table-column label="操作类型" width="80">
               <template #default="{ row }">
                 <el-tag :type="row.operatorType === 'ADMIN' ? 'danger' : 'warning'" size="small">
-                  {{ row.operatorType === 'ADMIN' ? '管理员' : '代理' }}
+                  {{ row.operatorType === 'ADMIN' ? '管理员' : (row.subOperator ? '子帐户' : '代理') }}
                 </el-tag>
               </template>
             </el-table-column>
@@ -366,7 +369,9 @@
               </template>
             </el-table-column>
             <el-table-column prop="reason" label="原因" width="200" />
-            <el-table-column prop="adminUsername" label="管理员" width="100" />
+            <el-table-column label="操作人" width="210" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.subOperator || row.adminUsername || '-' }}</template>
+            </el-table-column>
             <el-table-column label="时间" width="155">
               <template #default="{ row }">{{ formatDate(row.createdAt) }}</template>
             </el-table-column>
@@ -577,6 +582,9 @@
               </template>
             </el-table-column>
             <el-table-column prop="agentUsername" label="代理" width="100" />
+            <el-table-column label="子帐户操作" width="210" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.subOperator || '-' }}</template>
+            </el-table-column>
             <el-table-column prop="usedByUsername" label="使用者" width="120">
               <template #default="{ row }">{{ row.usedByUsername || '-' }}</template>
             </el-table-column>

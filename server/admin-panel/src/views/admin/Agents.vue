@@ -129,7 +129,7 @@
           {{ formatDate(row.createdAt) }}
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="540" fixed="right">
+      <el-table-column label="操作" width="620" fixed="right">
         <template #default="{ row }">
           <el-button type="primary" size="small" @click="showQuotaDialog(row)">
             分配配额
@@ -145,6 +145,9 @@
           </el-button>
           <el-button size="small" @click="showPermissionDialog(row)">
             权限
+          </el-button>
+          <el-button size="small" @click="showSubAccounts(row)">
+            子帐户
           </el-button>
           <el-button 
             :type="row.status === 1 ? 'danger' : 'success'" 
@@ -246,6 +249,11 @@
       </template>
     </el-dialog>
     
+    <!-- 子帐户（登录 iOS 管理端用） -->
+    <el-dialog v-model="subAccountVisible" :title="`子帐户 - ${currentAgent?.nickname || currentAgent?.username || ''}`" width="1080px" destroy-on-close>
+      <SubAccountPanel v-if="currentAgent" :api="subAccountApi" :agent-id="currentAgent.id" />
+    </el-dialog>
+
     <!-- 重置密码对话框 -->
     <el-dialog v-model="resetPasswordDialogVisible" title="重置密码" width="400px">
       <el-form ref="resetPasswordFormRef" :model="resetPasswordForm" :rules="resetPasswordRules" label-width="80px">
@@ -357,6 +365,10 @@
         <el-form-item label="登录推流方式">
           <el-switch v-model="permissionForm.permLoginMode" active-text="开启" inactive-text="关闭" />
           <div style="font-size: 12px; color: #909399; margin-top: 5px;">iOS / Android 主登录按钮走 SRS 还是 SRT（全网生效）；不开子代理看不到</div>
+        </el-form-item>
+        <el-form-item label="子帐户管理">
+          <el-switch v-model="permissionForm.canManageSubAccounts" active-text="开启" inactive-text="关闭" />
+          <div style="font-size: 12px; color: #909399; margin-top: 5px;">默认开启：该代理可在自己后台开子帐户（登录 iOS 管理端用）并分配权限，子帐户的权限不会超过该代理自己的。关闭后只有总后台能开，已开的子帐户不受影响</div>
         </el-form-item>
         <el-form-item label="修改PC账号">
           <el-switch v-model="permissionForm.permPcRename" active-text="开启" inactive-text="关闭" />
@@ -613,7 +625,8 @@
 import { LEVEL_NAMES } from '@/utils/levels'
 import { ref, reactive, onMounted, watch, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getAgents, createAgent, updateAgent, allocateQuota, resetAgentPassword, setAgentManagePermission, setAgentTransferPermission, setAgentManageMembersPermission, setAgentViewLogsPermission, setAgentViewMemberPasswordPermission, setAgentViewAllMemberPasswordPermission, setAgentResetMembersPermission, setAgentViewMemberListPermission, setAgentUpgradeMembersPermission, setAgentChangeMemberLevelPermission, setAgentRemarkMembersPermission, setAgentBanMembersPermission, setAgentViewTransferLogPermission, setAgentChangePcLevelPermission, setAgentChangePcExpirePermission, setAgentTransferGlobalPermission, setAgentTransferCrossPlatformPermission, setAgentExtraPermissions, setAgentRemark, getAgentManagedAgents, addManagedAgentByAdmin, removeManagedAgentByAdmin, getAvailableAgentsForManager } from '@/api/admin'
+import SubAccountPanel from '@/components/SubAccountPanel.vue'
+import { getSubAccounts, createSubAccount, updateSubAccount, resetSubAccountPassword, deleteSubAccount, getAgents, createAgent, updateAgent, allocateQuota, resetAgentPassword, setAgentManagePermission, setAgentTransferPermission, setAgentManageMembersPermission, setAgentViewLogsPermission, setAgentViewMemberPasswordPermission, setAgentViewAllMemberPasswordPermission, setAgentResetMembersPermission, setAgentViewMemberListPermission, setAgentUpgradeMembersPermission, setAgentChangeMemberLevelPermission, setAgentRemarkMembersPermission, setAgentBanMembersPermission, setAgentViewTransferLogPermission, setAgentChangePcLevelPermission, setAgentChangePcExpirePermission, setAgentTransferGlobalPermission, setAgentTransferCrossPlatformPermission, setAgentExtraPermissions, setAgentRemark, getAgentManagedAgents, addManagedAgentByAdmin, removeManagedAgentByAdmin, getAvailableAgentsForManager } from '@/api/admin'
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -662,6 +675,20 @@ const resetPasswordRules = {
   newPassword: [{ required: true, message: '请输入新密码', trigger: 'blur' }]
 }
 
+// 子帐户
+const subAccountVisible = ref(false)
+const subAccountApi = {
+  list: () => getSubAccounts(currentAgent.value.id),
+  create: (data) => createSubAccount(currentAgent.value.id, data),
+  update: updateSubAccount,
+  resetPassword: resetSubAccountPassword,
+  remove: deleteSubAccount
+}
+const showSubAccounts = (agent) => {
+  currentAgent.value = agent
+  subAccountVisible.value = true
+}
+
 // 权限设置
 const permissionDialogVisible = ref(false)
 const permissionForm = reactive({
@@ -683,6 +710,7 @@ const permissionForm = reactive({
   permSrsNodes: false,
   permLoginMode: false,
   permPcRename: false,
+  canManageSubAccounts: true,    // 子帐户管理（默认开启）
   // 重置密码 / 备注 / 封禁 / 移机记录 的全网范围（默认关 = 只能操作自己名下的会员，每项单独开）
   canResetAllMembers: false,
   canRemarkAllMembers: false,
@@ -899,7 +927,8 @@ const showPermissionDialog = (agent) => {
   permissionForm.canTransferCrossPlatform = agent.canTransferCrossPlatform === true
   extraPermLoading = true
   for (const k of EXTRA_PERM_KEYS) {
-    if (k === 'permSrtFullScope' || k === 'permLv5Scope') permissionForm[k] = Number(agent[k]) === 2 ? 2 : 1
+    if (k === 'canManageSubAccounts') permissionForm[k] = agent[k] !== false   // 默认开启
+    else if (k === 'permSrtFullScope' || k === 'permLv5Scope') permissionForm[k] = Number(agent[k]) === 2 ? 2 : 1
     else permissionForm[k] = (k === 'permResetOverride' || k === 'permStreamNode') ? (Number(agent[k]) || 0) : agent[k] === true
   }
   nextTick(() => { extraPermLoading = false })
@@ -1004,7 +1033,7 @@ watch(() => permissionForm.canTransferCrossPlatform, async (newVal) => {
 })
 
 // 总后台功能下放：切换即自动保存（打开弹框回填时不保存）
-const EXTRA_PERM_KEYS = ['permResetOverride', 'permStreamNode', 'permSrtFullScope', 'permLv5Scope', 'permMessages', 'permAppOps', 'permSrtNodes', 'permSrtParams', 'permSrsNodes', 'permLoginMode', 'permPcRename',
+const EXTRA_PERM_KEYS = ['permResetOverride', 'permStreamNode', 'permSrtFullScope', 'permLv5Scope', 'permMessages', 'permAppOps', 'permSrtNodes', 'permSrtParams', 'permSrsNodes', 'permLoginMode', 'permPcRename', 'canManageSubAccounts',
   'canResetAllMembers', 'canRemarkAllMembers', 'canBanAllMembers', 'canViewAllTransferLog', 'canUpgradeAllMembers', 'canRechargeAllMembers']
 let extraPermLoading = false
 for (const key of EXTRA_PERM_KEYS) {

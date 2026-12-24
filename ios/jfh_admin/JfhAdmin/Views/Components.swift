@@ -1,0 +1,113 @@
+import SwiftUI
+
+/// 分页列表：空态、出错重试、滚到底加载更多、下拉刷新
+struct PagedList<Item: Identifiable, Row: View>: View {
+    @ObservedObject private var pager: Pager<Item>
+    private let emptyText: String
+    private let row: (Item) -> Row
+
+    init(pager: Pager<Item>, emptyText: String, @ViewBuilder row: @escaping (Item) -> Row) {
+        self.pager = pager
+        self.emptyText = emptyText
+        self.row = row
+    }
+
+    var body: some View {
+        List {
+            ForEach(pager.items) { item in
+                row(item).onAppear { pager.loadMoreIfNeeded(item) }
+            }
+            footer
+        }
+        .listStyle(.plain)
+        .refreshable { await pager.reload() }
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if pager.loading {
+            HStack { Spacer(); ProgressView(); Spacer() }
+                .listRowSeparator(.hidden)
+        } else if let text = pager.errorText {
+            VStack(spacing: 8) {
+                Text(text).font(.footnote).foregroundColor(.secondary).multilineTextAlignment(.center)
+                Button("重试") { Task { await pager.reload() } }
+            }
+            .frame(maxWidth: .infinity)
+            .listRowSeparator(.hidden)
+        } else if pager.items.isEmpty {
+            Text(emptyText)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
+                .listRowSeparator(.hidden)
+        } else {
+            Text("共 \(pager.total) 条")
+                .font(.footnote)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity)
+                .listRowSeparator(.hidden)
+        }
+    }
+}
+
+/// 左标题右内容，内容可长按复制
+struct InfoRow: View {
+    let title: String
+    let value: String
+
+    init(_ title: String, _ value: String?) {
+        self.title = title
+        self.value = value ?? "-"
+    }
+
+    var body: some View {
+        HStack(alignment: .top) {
+            Text(title).foregroundColor(.secondary)
+            Spacer(minLength: 16)
+            Text(value).multilineTextAlignment(.trailing).textSelection(.enabled)
+        }
+    }
+}
+
+struct Tag: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundColor(color)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.13), in: Capsule())
+    }
+}
+
+/// 表单底部的主按钮
+struct SubmitButton: View {
+    let title: String
+    var disabled: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).fontWeight(.semibold).frame(maxWidth: .infinity)
+        }
+        .disabled(disabled)
+    }
+}
+
+extension View {
+    /// 账号 / 昵称 / 激活码输入：不要自动大写和纠错
+    func plainInput() -> some View {
+        return self
+            .textInputAutocapitalization(.never)
+            .disableAutocorrection(true)
+    }
+}
+
+extension String {
+    var trimmed: String { return trimmingCharacters(in: .whitespacesAndNewlines) }
+}

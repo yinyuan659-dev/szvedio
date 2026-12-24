@@ -15,7 +15,7 @@ import java.time.LocalDateTime;
     @Index(name = "idx_agent_id", columnList = "agent_id"),
     @Index(name = "idx_created_at", columnList = "created_at")
 })
-public class MemberChangeLog {
+public class MemberChangeLog extends SubAccountStamped {
     
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -225,6 +225,7 @@ public class MemberChangeLog {
      * 移机日志 - 接收方（接收会员等级）
      * @param userId 接收用户ID
      * @param username 接收用户名
+     * @param oldLevel 接收方移机前的真实等级（普通用户传 null / 0），不能写死试用——以前写死过，出事时账对不上
      * @param newLevel 新等级
      * @param sourceUsername 转出方用户名
      * @param agentId 代理ID（可为null）
@@ -233,7 +234,7 @@ public class MemberChangeLog {
      * @param operatorType 操作人类型 AGENT/ADMIN
      * @param ipAddress IP地址
      */
-    public static MemberChangeLog transferIn(Long userId, String username, Integer newLevel,
+    public static MemberChangeLog transferIn(Long userId, String username, Integer oldLevel, Integer newLevel,
                                               String sourceUsername,
                                               Long agentId, Long adminId,
                                               String operatorName, String operatorType, String ipAddress) {
@@ -241,15 +242,15 @@ public class MemberChangeLog {
         log.userId = userId;
         log.username = username;
         log.changeType = "TRANSFER_IN";
-        log.oldLevel = 0;  // 原为试用
+        log.oldLevel = oldLevel != null ? oldLevel : 0;
         log.newLevel = newLevel;
         log.agentId = agentId;
         log.adminId = adminId;
         log.operatorName = operatorName;
         log.operatorType = operatorType;
         log.ipAddress = ipAddress;
-        log.remark = String.format("移机转入: %s(试用) -> %s(%s), 从 %s 接收等级", 
-                username, username, getLevelName(newLevel), sourceUsername);
+        log.remark = String.format("移机转入: %s(%s) -> %s(%s), 从 %s 接收等级", 
+                username, getLevelName(oldLevel), username, getLevelName(newLevel), sourceUsername);
         return log;
     }
     

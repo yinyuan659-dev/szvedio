@@ -31,6 +31,9 @@
         </template>
       </el-table-column>
       <el-table-column prop="ipAddress" label="IP地址" width="140" />
+      <el-table-column label="子帐户操作" width="210" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.subOperator || '-' }}</template>
+      </el-table-column>
       <el-table-column prop="createdAt" label="时间" width="180">
         <template #default="{ row }">
           {{ formatDate(row.createdAt) }}

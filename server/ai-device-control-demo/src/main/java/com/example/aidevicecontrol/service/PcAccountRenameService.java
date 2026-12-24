@@ -119,7 +119,7 @@ public class PcAccountRenameService {
         memberChangeLogRepository.save(log);
         if (pw != null) {
             passwordAuditService.append(finalName, "登录密码", "改 PC 账号 PcAccountRenameService.rename",
-                    (agentId != null ? "代理" : "总后台") + operatorName, oldPlain, pw);
+                    com.example.aidevicecontrol.security.SubAccountContext.operatorOr((agentId != null ? "代理" : "总后台") + operatorName), oldPlain, pw);
         }
 
         final List<String> kickPhones = phones;

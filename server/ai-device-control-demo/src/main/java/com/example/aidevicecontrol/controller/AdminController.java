@@ -1282,6 +1282,7 @@ public class AdminController {
             if (request.containsKey("permSrtParams")) agent.setPermSrtParams(Boolean.parseBoolean(String.valueOf(request.get("permSrtParams"))));
             if (request.containsKey("permSrsNodes")) agent.setPermSrsNodes(Boolean.parseBoolean(String.valueOf(request.get("permSrsNodes"))));
             if (request.containsKey("permLoginMode")) agent.setPermLoginMode(Boolean.parseBoolean(String.valueOf(request.get("permLoginMode"))));
+            if (request.containsKey("canManageSubAccounts")) agent.setCanManageSubAccounts(Boolean.parseBoolean(String.valueOf(request.get("canManageSubAccounts"))));
             if (request.containsKey("permPcRename")) agent.setPermPcRename(Boolean.parseBoolean(String.valueOf(request.get("permPcRename"))));
             // 重置密码 / 备注 / 封禁 / 移机记录 的全网范围（默认关 = 只能操作自己名下的会员），每项单独开
             if (request.containsKey("canResetAllMembers")) agent.setCanResetAllMembers(Boolean.parseBoolean(String.valueOf(request.get("canResetAllMembers"))));
@@ -4425,6 +4426,7 @@ public class AdminController {
                 m.put("deviceInfo", log.getDeviceInfo());
                 m.put("success", log.getSuccess());
                 m.put("failReason", log.getFailReason());
+                m.put("subOperator", log.getSubOperator());
                 m.put("createdAt", log.getCreatedAt());
                 return m;
             }).toList();
@@ -4481,6 +4483,7 @@ public class AdminController {
                 m.put("operatorType", log.getOperatorType());
                 m.put("remark", log.getRemark());
                 m.put("ipAddress", log.getIpAddress());
+                m.put("subOperator", log.getSubOperator());
                 m.put("createdAt", log.getCreatedAt());
                 return m;
             }).toList();
@@ -4540,6 +4543,7 @@ public class AdminController {
                 m.put("durationMonths", log.getDurationMonths());
                 m.put("operator", log.getOperator());
                 m.put("remark", log.getRemark());
+                m.put("subOperator", log.getSubOperator());
                 m.put("createdAt", log.getCreatedAt());
                 return m;
             }).toList();

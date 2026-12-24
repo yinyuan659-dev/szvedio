@@ -19,13 +19,14 @@
             </el-form-item>
             <el-form-item label="账号信息">
               <TransferAccountCompare :a="preview.a" :b="preview.b" :loading="previewLoading" />
+              <el-alert v-if="preview.blockReason" type="error" :closable="false" show-icon :title="preview.blockReason" style="margin-top: 8px" />
             </el-form-item>
             <el-form-item label="流量">
               <el-checkbox v-model="transferForm.carryTraffic">流量一起移走</el-checkbox>
               <div class="tip">不勾：流量余额留在账号A。原画质（SRT全码）始终跟会员一起转到账号B。</div>
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="handleTransfer" :loading="loading">
+              <el-button type="primary" @click="handleTransfer" :loading="loading" :disabled="!!preview.blockReason">
                 <el-icon><Sort /></el-icon>
                 执行移机
               </el-button>
@@ -55,11 +56,13 @@
             <el-table-column prop="operatorType" label="操作类型" width="90">
               <template #default="{ row }">
                 <el-tag :type="row.operatorType === 'ADMIN' ? 'success' : 'primary'" size="small">
-                  {{ row.operatorType === 'ADMIN' ? '管理员' : '客户' }}
+                  {{ row.operatorType === 'ADMIN' ? '管理员' : (row.subOperator ? '子帐户' : '客户') }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="operatorName" label="操作人" width="120" />
+            <el-table-column label="操作人" width="210" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.subOperator || row.operatorName || '-' }}</template>
+            </el-table-column>
             <el-table-column prop="transferCode" label="移机码" width="180">
               <template #default="{ row }">
                 <span class="code">{{ row.transferCode || '-' }}</span>
@@ -117,13 +120,14 @@ const rules = {
 }
 
 // 输入停 0.6 秒后查两个账号的机型 / 会员等级 / 到期时间 / 备注
-const preview = reactive({ a: null, b: null })
+const preview = reactive({ a: null, b: null, blockReason: null })   // blockReason：后端判断不能移的原因
 const previewLoading = ref(false)
 let previewTimer = null
 let previewSeq = 0
 const loadPreview = async () => {
   const a = transferForm.usernameA.trim()
   const b = transferForm.usernameB.trim()
+  preview.blockReason = null
   if (!a && !b) { preview.a = null; preview.b = null; return }
   const seq = ++previewSeq
   previewLoading.value = true
@@ -132,6 +136,7 @@ const loadPreview = async () => {
     if (seq !== previewSeq) return
     preview.a = a ? res.a : null
     preview.b = b ? res.b : null
+    preview.blockReason = a && b ? (res.blockReason || null) : null
   } catch (e) {
     console.error(e)
   } finally {
@@ -173,6 +178,7 @@ const handleTransfer = async () => {
     transferForm.carryTraffic = true
     preview.a = null
     preview.b = null
+    preview.blockReason = null
     
     // 刷新日志
     loadLogs()

@@ -40,6 +40,31 @@ public class JwtUtil {
                 .compact();
     }
     
+    /** 子帐户（iOS 管理端）的令牌类型；subject = 所属二级代理账号 */
+    public static final String SUB_ACCOUNT_TYPE = "AGENT_SUB";
+
+    public String generateSubAccountToken(String agentUsername, Long subAccountId, int version) {
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("userType", SUB_ACCOUNT_TYPE);
+        claims.put("subId", subAccountId);
+        claims.put("subVer", version);
+        return Jwts.builder()
+                .setClaims(claims)
+                .setSubject(agentUsername)
+                .setIssuedAt(new Date())
+                .setExpiration(new Date(System.currentTimeMillis() + expiration))
+                .signWith(getSigningKey())
+                .compact();
+    }
+
+    public Long getSubAccountIdFromToken(String token) {
+        return getClaimsFromToken(token).get("subId") instanceof Number n ? n.longValue() : null;
+    }
+
+    public int getSubAccountVersionFromToken(String token) {
+        return getClaimsFromToken(token).get("subVer") instanceof Number n ? n.intValue() : -1;
+    }
+
     /**
      * 从令牌中获取用户名
      */

@@ -1,0 +1,298 @@
+import SwiftUI
+
+/// 按完整昵称找会员（开通 / 升级共用）
+struct MemberFinder: View {
+    @Binding var found: Member?
+    @ObservedObject var runner: ActionRunner
+    @State private var nickname = ""
+
+    var body: some View {
+        Section {
+            HStack {
+                TextField("会员的完整昵称", text: $nickname)
+                    .plainInput()
+                    .submitLabel(.search)
+                    .onSubmit(search)
+                Button("查找", action: search).disabled(nickname.trimmed.isEmpty)
+            }
+        } footer: {
+            Text("要输入完整昵称，全网都能查到。")
+        }
+    }
+
+    private func search() {
+        let name = nickname.trimmed
+        guard !name.isEmpty else { return }
+        runner.run {
+            let json = try await APIClient.shared.get("/agent/members/search", ["nickname": name])
+            guard json["found"].bool else {
+                found = nil
+                throw APIError(status: 0, message: json["message"].string ?? "没有找到该会员")
+            }
+            found = Member(json)
+            return nil
+        }
+    }
+}
+
+struct MemberSummary: View {
+    let member: Member
+
+    var body: some View {
+        Section("会员") {
+            InfoRow("昵称", member.nickname)
+            InfoRow("类型", member.platform)
+            InfoRow("当前等级", member.levelText)
+            if member.activated { InfoRow("到期", Format.time(member.expireAt)) }
+            InfoRow("日试用次数", "\(member.dailyTrialCount)")
+        }
+    }
+}
+
+// MARK: - 开通
+
+struct ActivateView: View {
+    @EnvironmentObject private var auth: AuthStore
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var runner = ActionRunner()
+    @State private var member: Member?
+    /// 1 = 普通激活（1 年），3 = 日试用（1 天）
+    @State private var codeType = 1
+    @State private var level = 1
+    @State private var remark = ""
+    private let fixed: Bool
+    private let onDone: () -> Void
+
+    init(member: Member?, onDone: @escaping () -> Void = {}) {
+        _member = State(initialValue: member)
+        fixed = member != nil
+        self.onDone = onDone
+    }
+
+    var body: some View {
+        Form {
+            if !fixed {
+                MemberFinder(found: $member, runner: runner)
+            }
+            if let member = member {
+                MemberSummary(member: member)
+                if member.activated {
+                    Section {
+                        Text("该会员已经开通，要改等级请用「升级」。").foregroundColor(.secondary)
+                    }
+                } else {
+                    options(member)
+                }
+            }
+        }
+        .navigationTitle("开通会员")
+        .navigationBarTitleDisplayMode(.inline)
+        .feedback(runner)
+    }
+
+    private func usesOtgQuota(_ member: Member) -> Bool { return member.isOtg && codeType == 1 }
+
+    private func levels(_ member: Member) -> [Int] { return usesOtgQuota(member) ? [1, 2, 3, 4] : [1, 2, 3, 4, 5] }
+
+    private func remaining(_ member: Member, _ level: Int) -> Int {
+        if codeType == 3 { return auth.quota("quotaDailyTrial") }
+        if usesOtgQuota(member) { return auth.quota("quotaOtg\(level)") }
+        let keys = [1: "quotaSd", 2: "quotaHd", 3: "quotaFhd", 4: "quota4k", 5: "quotaLv5"]
+        return auth.quota(keys[level] ?? "")
+    }
+
+    @ViewBuilder
+    private func options(_ member: Member) -> some View {
+        Section {
+            Picker("类型", selection: $codeType) {
+                Text("正式 1 年").tag(1)
+                Text("日试用 1 天").tag(3)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: codeType) { _ in
+                if !levels(member).contains(level) { level = 4 }
+            }
+            Picker("等级", selection: $level) {
+                ForEach(levels(member), id: \.self) { item in
+                    Text((usesOtgQuota(member) ? "OTG-\(item) " : "") + Level.name(item)).tag(item)
+                }
+            }
+            InfoRow("剩余配额", "\(remaining(member, level))")
+            TextField("备注，可不填", text: $remark)
+        } footer: {
+            Text(usesOtgQuota(member) ? "该账号是 OTG 专版，扣 OTG 配额。" : "扣所属二级代理的配额。")
+        }
+        Section {
+            SubmitButton(title: "开通", disabled: remaining(member, level) <= 0) { confirm(member) }
+        }
+    }
+
+    private func confirm(_ member: Member) {
+        let period = codeType == 3 ? "日试用 1 天" : "正式 1 年"
+        let quotaName = codeType == 3 ? "日试用" : (usesOtgQuota(member) ? "OTG-\(level)" : Level.name(level))
+        runner.ask("给 \(member.nickname) 开通？",
+                   message: "\(Level.name(level))，\(period)。会扣 1 个\(quotaName)配额，不能撤销。",
+                   button: "确认开通") {
+            submit(member)
+        }
+    }
+
+    private func submit(_ member: Member) {
+        var body: [String: Any] = ["userId": member.id, "level": level, "codeType": codeType]
+        if !remark.trimmed.isEmpty { body["remark"] = remark.trimmed }
+        let request = body
+        runner.run {
+            let json = try await APIClient.shared.post("/agent/members/activate", request)
+            await auth.refreshProfile()
+            return json["message"].string ?? "开通成功"
+        } after: {
+            // 等用户看完提示再通知上一页刷新：上一页一刷新，进来的那个按钮可能就没了，会把这页直接弹回去
+            onDone()
+            dismiss()
+        }
+    }
+}
+
+// MARK: - 升级
+
+struct UpgradeView: View {
+    @EnvironmentObject private var auth: AuthStore
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var runner = ActionRunner()
+    @State private var member: Member?
+    @State private var target = 0
+    private let fixed: Bool
+    private let onDone: () -> Void
+
+    init(member: Member?, onDone: @escaping () -> Void = {}) {
+        _member = State(initialValue: member)
+        fixed = member != nil
+        self.onDone = onDone
+    }
+
+    var body: some View {
+        Form {
+            if !fixed {
+                MemberFinder(found: $member, runner: runner)
+            }
+            if let member = member {
+                MemberSummary(member: member)
+                if !member.activated {
+                    Section { Text("该会员还没开通，请先用「开通会员」。").foregroundColor(.secondary) }
+                } else if targets(member).isEmpty {
+                    Section { Text("已经是最高等级。").foregroundColor(.secondary) }
+                } else {
+                    options(member)
+                }
+            }
+        }
+        .navigationTitle("升级会员")
+        .navigationBarTitleDisplayMode(.inline)
+        .feedback(runner)
+    }
+
+    private func targets(_ member: Member) -> [Int] {
+        return [2, 3, 4, 5].filter { $0 > member.level && $0 <= member.maxLevel }
+    }
+
+    private func remaining(_ member: Member, _ level: Int) -> Int {
+        if member.isOtg { return auth.quota("quotaOtgUpgrade\(level)") }
+        let keys = [2: "quotaUpgradeHd", 3: "quotaUpgradeFhd", 4: "quotaUpgrade4k", 5: "quotaUpgradeLv5"]
+        return auth.quota(keys[level] ?? "")
+    }
+
+    @ViewBuilder
+    private func options(_ member: Member) -> some View {
+        Section {
+            Picker("升到", selection: $target) {
+                Text("请选择").tag(0)
+                ForEach(targets(member), id: \.self) { level in
+                    Text("\(Level.name(level))（剩 \(remaining(member, level))）").tag(level)
+                }
+            }
+        } footer: {
+            Text("可以越级，只扣 1 个目标等级的升级配额；二级代理有现成的升级码时先用现成的。到期时间不变。" + (member.isOtg ? "该账号是 OTG 专版，扣 OTG 升级配额。" : ""))
+        }
+        Section {
+            SubmitButton(title: "升级", disabled: !targets(member).contains(target)) {
+                runner.ask("把 \(member.nickname) 升级？",
+                           message: "\(Level.name(member.level)) → \(Level.name(target))，会用掉 1 个升级配额，不能撤销。",
+                           button: "确认升级") {
+                    submit(member)
+                }
+            }
+        }
+    }
+
+    private func submit(_ member: Member) {
+        let level = target
+        runner.run {
+            let json = try await APIClient.shared.post("/agent/members/upgrade", ["userId": member.id, "level": level])
+            await auth.refreshProfile()
+            return json["message"].string ?? "升级成功"
+        } after: {
+            // 等用户看完提示再通知上一页刷新：上一页一刷新，进来的那个按钮可能就没了，会把这页直接弹回去
+            onDone()
+            dismiss()
+        }
+    }
+}
+
+// MARK: - 改等级（降级 / 改试用不用码；升级或同级要激活码，和网页后台一样）
+
+struct ChangeLevelView: View {
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var runner = ActionRunner()
+    @State private var level: Int
+    @State private var code = ""
+    private let member: Member
+    private let onDone: () -> Void
+
+    init(member: Member, onDone: @escaping () -> Void) {
+        self.member = member
+        self.onDone = onDone
+        _level = State(initialValue: member.activated ? max(member.level - 1, 0) : 0)
+    }
+
+    private var needsCode: Bool { return level > 0 && !(member.activated && level < member.level) }
+
+    var body: some View {
+        Form {
+            MemberSummary(member: member)
+            Section {
+                Picker("新等级", selection: $level) {
+                    ForEach(0...member.maxLevel, id: \.self) { item in Text(Level.name(item)).tag(item) }
+                }
+                if needsCode {
+                    TextField("\(Level.name(level))激活码", text: $code).plainInput()
+                }
+            } footer: {
+                Text(needsCode ? "升级或同级变更需要对应等级的激活码，向二级代理要。" : "降级和改为试用不需要激活码。")
+            }
+            Section {
+                SubmitButton(title: "修改", disabled: needsCode && code.trimmed.isEmpty) {
+                    runner.ask("修改 \(member.nickname) 的等级？",
+                               message: "\(member.levelText) → \(Level.name(level))" + (level == 0 ? "，会员资格会被取消。" : "。"),
+                               button: "确认修改", destructive: true) { submit() }
+                }
+            }
+        }
+        .navigationTitle("改等级")
+        .navigationBarTitleDisplayMode(.inline)
+        .feedback(runner)
+    }
+
+    private func submit() {
+        var body: [String: Any] = ["level": level]
+        if needsCode { body["activationCode"] = code.trimmed }
+        let request = body
+        runner.run {
+            let json = try await APIClient.shared.post("/agent/members/\(member.id)/change-level", request)
+            return json["message"].string ?? "修改成功"
+        } after: {
+            // 等用户看完提示再通知上一页刷新：上一页一刷新，进来的那个按钮可能就没了，会把这页直接弹回去
+            onDone()
+            dismiss()
+        }
+    }
+}

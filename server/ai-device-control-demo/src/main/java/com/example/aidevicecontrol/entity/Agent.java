@@ -1,5 +1,6 @@
 package com.example.aidevicecontrol.entity;
 
+import com.example.aidevicecontrol.security.SubAccountContext;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -338,6 +339,11 @@ public class Agent {
     @Column(name = "perm_pc_rename")
     private Boolean permPcRename = false;
 
+    // ========== 子帐户管理（iOS 管理端的登录账号） ==========
+    // 二级代理能不能自己开 / 改子帐户。NULL 兜底 true = 默认能开，总后台「客户管理→权限」可单独关掉某个代理。
+    @Column(name = "can_manage_sub_accounts")
+    private Boolean canManageSubAccounts = true;
+
     /** 总后台「客户管理」备注（只总后台可见可改） */
     @Column(name = "remark", length = 500)
     private String remark;
@@ -629,115 +635,120 @@ public class Agent {
     public Integer getStatus() { return status; }
     public void setStatus(Integer status) { this.status = status; }
     
+    // ⚠️ 以下权限 getter 都过 SubAccountContext：子帐户的请求取「二级代理有 且 分配给子帐户了」，其它请求原样返回。
+    //    以后新加权限字段，getter 也要照这个写（没登记进 SubAccountPerms 的，子帐户一律没有）。
+    public Boolean getCanManageSubAccounts() { return SubAccountContext.limit(id, "canManageSubAccounts", canManageSubAccounts != null ? canManageSubAccounts : true); }
+    public void setCanManageSubAccounts(Boolean v) { this.canManageSubAccounts = v; }
+
     // ========== 代理管理权限 Getter/Setter ==========
-    public Boolean getCanManageAgents() { return canManageAgents != null ? canManageAgents : false; }
+    public Boolean getCanManageAgents() { return SubAccountContext.limit(id, "canManageAgents", canManageAgents != null ? canManageAgents : false); }
     public void setCanManageAgents(Boolean canManageAgents) { this.canManageAgents = canManageAgents; }
     
     // ========== 移机权限 Getter/Setter（NULL 兜底 true=默认开启） ==========
-    public Boolean getCanTransfer() { return canTransfer != null ? canTransfer : true; }
+    public Boolean getCanTransfer() { return SubAccountContext.limit(id, "canTransfer", canTransfer != null ? canTransfer : true); }
     public void setCanTransfer(Boolean canTransfer) { this.canTransfer = canTransfer; }
 
-    public Boolean getCanManageMembers() { return canManageMembers != null ? canManageMembers : true; }
+    public Boolean getCanManageMembers() { return SubAccountContext.limit(id, "canManageMembers", canManageMembers != null ? canManageMembers : true); }
     public void setCanManageMembers(Boolean canManageMembers) { this.canManageMembers = canManageMembers; }
 
-    public Boolean getCanViewOperationLogs() { return canViewOperationLogs != null ? canViewOperationLogs : true; }
+    public Boolean getCanViewOperationLogs() { return SubAccountContext.limit(id, "canViewOperationLogs", canViewOperationLogs != null ? canViewOperationLogs : true); }
     public void setCanViewOperationLogs(Boolean canViewOperationLogs) { this.canViewOperationLogs = canViewOperationLogs; }
 
     // ========== 查看会员密码 / 搜索会员 / 重置会员 权限 Getter/Setter（NULL 兜底 true=默认开启） ==========
-    public Boolean getCanViewMemberPassword() { return canViewMemberPassword != null ? canViewMemberPassword : true; }
+    public Boolean getCanViewMemberPassword() { return SubAccountContext.limit(id, "canViewMemberPassword", canViewMemberPassword != null ? canViewMemberPassword : true); }
     public void setCanViewMemberPassword(Boolean canViewMemberPassword) { this.canViewMemberPassword = canViewMemberPassword; }
-    public Boolean getCanViewAllMemberPassword() { return canViewAllMemberPassword != null && canViewAllMemberPassword; }
+    public Boolean getCanViewAllMemberPassword() { return SubAccountContext.limit(id, "canViewAllMemberPassword", canViewAllMemberPassword != null && canViewAllMemberPassword); }
     public void setCanViewAllMemberPassword(Boolean canViewAllMemberPassword) { this.canViewAllMemberPassword = canViewAllMemberPassword; }
 
     public Boolean getCanSearchMembers() { return canSearchMembers != null ? canSearchMembers : true; }
     public void setCanSearchMembers(Boolean canSearchMembers) { this.canSearchMembers = canSearchMembers; }
 
-    public Boolean getCanResetMembers() { return canResetMembers != null ? canResetMembers : true; }
+    public Boolean getCanResetMembers() { return SubAccountContext.limit(id, "canResetMembers", canResetMembers != null ? canResetMembers : true); }
     public void setCanResetMembers(Boolean canResetMembers) { this.canResetMembers = canResetMembers; }
 
     // §58 会员管理细分权限（NULL 兜底 true=默认开启）
-    public Boolean getCanViewMemberList() { return canViewMemberList != null ? canViewMemberList : true; }
+    public Boolean getCanViewMemberList() { return SubAccountContext.limit(id, "canViewMemberList", canViewMemberList != null ? canViewMemberList : true); }
     public void setCanViewMemberList(Boolean canViewMemberList) { this.canViewMemberList = canViewMemberList; }
 
-    public Boolean getCanUpgradeMembers() { return canUpgradeMembers != null ? canUpgradeMembers : true; }
+    public Boolean getCanUpgradeMembers() { return SubAccountContext.limit(id, "canUpgradeMembers", canUpgradeMembers != null ? canUpgradeMembers : true); }
     public void setCanUpgradeMembers(Boolean canUpgradeMembers) { this.canUpgradeMembers = canUpgradeMembers; }
 
-    public Boolean getCanChangeMemberLevel() { return canChangeMemberLevel != null ? canChangeMemberLevel : true; }
+    public Boolean getCanChangeMemberLevel() { return SubAccountContext.limit(id, "canChangeMemberLevel", canChangeMemberLevel != null ? canChangeMemberLevel : true); }
     public void setCanChangeMemberLevel(Boolean canChangeMemberLevel) { this.canChangeMemberLevel = canChangeMemberLevel; }
 
-    public Boolean getCanRemarkMembers() { return canRemarkMembers != null ? canRemarkMembers : true; }
+    public Boolean getCanRemarkMembers() { return SubAccountContext.limit(id, "canRemarkMembers", canRemarkMembers != null ? canRemarkMembers : true); }
     public void setCanRemarkMembers(Boolean canRemarkMembers) { this.canRemarkMembers = canRemarkMembers; }
 
-    public Boolean getCanBanMembers() { return canBanMembers != null ? canBanMembers : true; }
+    public Boolean getCanBanMembers() { return SubAccountContext.limit(id, "canBanMembers", canBanMembers != null ? canBanMembers : true); }
     public void setCanBanMembers(Boolean canBanMembers) { this.canBanMembers = canBanMembers; }
 
-    public Boolean getCanViewTransferLog() { return canViewTransferLog != null ? canViewTransferLog : true; }
+    public Boolean getCanViewTransferLog() { return SubAccountContext.limit(id, "canViewTransferLog", canViewTransferLog != null ? canViewTransferLog : true); }
     public void setCanViewTransferLog(Boolean canViewTransferLog) { this.canViewTransferLog = canViewTransferLog; }
 
     // 重置密码 / 备注 / 封禁 / 移机记录 的全网范围：NULL 兜底 false = 默认只能操作自己名下的会员
-    public Boolean getCanResetAllMembers() { return canResetAllMembers != null && canResetAllMembers; }
+    public Boolean getCanResetAllMembers() { return SubAccountContext.limit(id, "canResetAllMembers", canResetAllMembers != null && canResetAllMembers); }
     public void setCanResetAllMembers(Boolean v) { this.canResetAllMembers = v; }
 
-    public Boolean getCanRemarkAllMembers() { return canRemarkAllMembers != null && canRemarkAllMembers; }
+    public Boolean getCanRemarkAllMembers() { return SubAccountContext.limit(id, "canRemarkAllMembers", canRemarkAllMembers != null && canRemarkAllMembers); }
     public void setCanRemarkAllMembers(Boolean v) { this.canRemarkAllMembers = v; }
 
-    public Boolean getCanBanAllMembers() { return canBanAllMembers != null && canBanAllMembers; }
+    public Boolean getCanBanAllMembers() { return SubAccountContext.limit(id, "canBanAllMembers", canBanAllMembers != null && canBanAllMembers); }
     public void setCanBanAllMembers(Boolean v) { this.canBanAllMembers = v; }
 
-    public Boolean getCanViewAllTransferLog() { return canViewAllTransferLog != null && canViewAllTransferLog; }
+    public Boolean getCanViewAllTransferLog() { return SubAccountContext.limit(id, "canViewAllTransferLog", canViewAllTransferLog != null && canViewAllTransferLog); }
     public void setCanViewAllTransferLog(Boolean v) { this.canViewAllTransferLog = v; }
 
-    public Boolean getCanUpgradeAllMembers() { return canUpgradeAllMembers != null && canUpgradeAllMembers; }
+    public Boolean getCanUpgradeAllMembers() { return SubAccountContext.limit(id, "canUpgradeAllMembers", canUpgradeAllMembers != null && canUpgradeAllMembers); }
     public void setCanUpgradeAllMembers(Boolean v) { this.canUpgradeAllMembers = v; }
 
-    public Boolean getCanRechargeAllMembers() { return canRechargeAllMembers != null && canRechargeAllMembers; }
+    public Boolean getCanRechargeAllMembers() { return SubAccountContext.limit(id, "canRechargeAllMembers", canRechargeAllMembers != null && canRechargeAllMembers); }
     public void setCanRechargeAllMembers(Boolean v) { this.canRechargeAllMembers = v; }
 
     // §59d PC端等级修改/延长等级时间：NULL 兜底 false=默认关闭（新增能力，给了才可用）
-    public Boolean getCanChangePcLevel() { return canChangePcLevel != null && canChangePcLevel; }
+    public Boolean getCanChangePcLevel() { return SubAccountContext.limit(id, "canChangePcLevel", canChangePcLevel != null && canChangePcLevel); }
     public void setCanChangePcLevel(Boolean canChangePcLevel) { this.canChangePcLevel = canChangePcLevel; }
 
-    public Boolean getCanChangePcExpire() { return canChangePcExpire != null && canChangePcExpire; }
+    public Boolean getCanChangePcExpire() { return SubAccountContext.limit(id, "canChangePcExpire", canChangePcExpire != null && canChangePcExpire); }
     public void setCanChangePcExpire(Boolean canChangePcExpire) { this.canChangePcExpire = canChangePcExpire; }
 
     // §94 全网移机 / 三端移机：NULL 兜底 false=默认关闭（新增能力，给了才可用）
-    public Boolean getCanTransferGlobal() { return canTransferGlobal != null && canTransferGlobal; }
+    public Boolean getCanTransferGlobal() { return SubAccountContext.limit(id, "canTransferGlobal", canTransferGlobal != null && canTransferGlobal); }
     public void setCanTransferGlobal(Boolean canTransferGlobal) { this.canTransferGlobal = canTransferGlobal; }
 
-    public Boolean getCanTransferCrossPlatform() { return canTransferCrossPlatform != null && canTransferCrossPlatform; }
+    public Boolean getCanTransferCrossPlatform() { return SubAccountContext.limit(id, "canTransferCrossPlatform", canTransferCrossPlatform != null && canTransferCrossPlatform); }
     public void setCanTransferCrossPlatform(Boolean canTransferCrossPlatform) { this.canTransferCrossPlatform = canTransferCrossPlatform; }
 
-    public int getPermResetOverride() { return permResetOverride == null ? 0 : permResetOverride; }
+    public int getPermResetOverride() { return SubAccountContext.limitScope(id, "permResetOverride", permResetOverride == null ? 0 : permResetOverride, 0); }
     public void setPermResetOverride(Integer v) { this.permResetOverride = v; }
 
-    public int getPermStreamNode() { return permStreamNode == null ? 0 : permStreamNode; }
+    public int getPermStreamNode() { return SubAccountContext.limitScope(id, "permStreamNode", permStreamNode == null ? 0 : permStreamNode, 0); }
     public void setPermStreamNode(Integer v) { this.permStreamNode = v; }
 
-    public int getPermSrtFullScope() { return permSrtFullScope != null && permSrtFullScope == 2 ? 2 : 1; }
+    public int getPermSrtFullScope() { return SubAccountContext.limitScope(id, "permSrtFullScope", permSrtFullScope != null && permSrtFullScope == 2 ? 2 : 1, 1); }
     public void setPermSrtFullScope(Integer v) { this.permSrtFullScope = v; }
 
-    public int getPermLv5Scope() { return permLv5Scope != null && permLv5Scope == 2 ? 2 : 1; }
+    public int getPermLv5Scope() { return SubAccountContext.limitScope(id, "permLv5Scope", permLv5Scope != null && permLv5Scope == 2 ? 2 : 1, 1); }
     public void setPermLv5Scope(Integer v) { this.permLv5Scope = v; }
 
-    public boolean getPermMessages() { return Boolean.TRUE.equals(permMessages); }
+    public boolean getPermMessages() { return SubAccountContext.limit(id, "permMessages", Boolean.TRUE.equals(permMessages)); }
     public void setPermMessages(Boolean v) { this.permMessages = v; }
 
-    public boolean getPermAppOps() { return Boolean.TRUE.equals(permAppOps); }
+    public boolean getPermAppOps() { return SubAccountContext.limit(id, "permAppOps", Boolean.TRUE.equals(permAppOps)); }
     public void setPermAppOps(Boolean v) { this.permAppOps = v; }
 
-    public boolean getPermSrtNodes() { return Boolean.TRUE.equals(permSrtNodes); }
+    public boolean getPermSrtNodes() { return SubAccountContext.limit(id, "permSrtNodes", Boolean.TRUE.equals(permSrtNodes)); }
     public void setPermSrtNodes(Boolean v) { this.permSrtNodes = v; }
 
-    public boolean getPermSrtParams() { return Boolean.TRUE.equals(permSrtParams); }
+    public boolean getPermSrtParams() { return SubAccountContext.limit(id, "permSrtParams", Boolean.TRUE.equals(permSrtParams)); }
     public void setPermSrtParams(Boolean v) { this.permSrtParams = v; }
 
-    public boolean getPermSrsNodes() { return Boolean.TRUE.equals(permSrsNodes); }
+    public boolean getPermSrsNodes() { return SubAccountContext.limit(id, "permSrsNodes", Boolean.TRUE.equals(permSrsNodes)); }
     public void setPermSrsNodes(Boolean v) { this.permSrsNodes = v; }
 
-    public boolean getPermLoginMode() { return Boolean.TRUE.equals(permLoginMode); }
+    public boolean getPermLoginMode() { return SubAccountContext.limit(id, "permLoginMode", Boolean.TRUE.equals(permLoginMode)); }
     public void setPermLoginMode(Boolean v) { this.permLoginMode = v; }
 
-    public boolean getPermPcRename() { return Boolean.TRUE.equals(permPcRename); }
+    public boolean getPermPcRename() { return SubAccountContext.limit(id, "permPcRename", Boolean.TRUE.equals(permPcRename)); }
     public void setPermPcRename(Boolean v) { this.permPcRename = v; }
 
     public String getRemark() { return remark; }
@@ -746,6 +757,7 @@ public class Agent {
     /** 子代理下放权限一次性取出（登录 / 详情 / 总后台权限面板共用） */
     public java.util.Map<String, Object> extraPermissions() {
         java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("canManageSubAccounts", getCanManageSubAccounts());
         m.put("permResetOverride", getPermResetOverride());
         m.put("permStreamNode", getPermStreamNode());
         m.put("permSrtFullScope", getPermSrtFullScope());

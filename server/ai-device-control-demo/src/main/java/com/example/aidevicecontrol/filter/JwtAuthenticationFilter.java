@@ -1,5 +1,7 @@
 package com.example.aidevicecontrol.filter;
 
+import com.example.aidevicecontrol.security.SubAccountAccess;
+import com.example.aidevicecontrol.security.SubAccountContext;
 import com.example.aidevicecontrol.util.JwtUtil;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -25,6 +27,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     @Autowired
     private com.example.aidevicecontrol.service.TokenRevocationService tokenRevocationService;
+
+    @Autowired
+    private com.example.aidevicecontrol.service.AgentSubAccountService subAccountService;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -62,6 +67,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // userType（ADMIN / AGENT / 各类用户）作为权限，SecurityConfig 据此限制 /api/admin/**、/api/agent/**
                 List<SimpleGrantedAuthority> authorities = new ArrayList<>();
                 String userType = jwtUtil.getUserTypeFromToken(token);
+                if (JwtUtil.SUB_ACCOUNT_TYPE.equals(userType)) {
+                    doSubAccount(token, request, response, filterChain);
+                    return;
+                }
                 String reject = tokenRevocationService.rejectReason(username, userType, token);
                 if (reject != null) {
                     System.out.println("⛔ JwtFilter: 拒绝 token user=" + username + "：" + reject);
@@ -89,5 +98,41 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         filterChain.doFilter(request, response);
         System.out.println("🔍 JwtFilter: 请求处理完成, 响应状态=" + response.getStatus());
+    }
+
+    /**
+     * 子帐户（iOS 管理端）：凭证无效 401（code 1401，App 退回登录页），接口没放行 / 没这项权限 403（code 1403）。
+     * 通过后按所属二级代理的身份往下走，SubAccountContext 负责把权限收窄、给日志留名。
+     */
+    private void doSubAccount(String token, HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        com.example.aidevicecontrol.service.AgentSubAccountService.Session session;
+        try {
+            session = subAccountService.authenticate(token);
+        } catch (Exception e) {
+            writeError(response, 401, 1401, e.getMessage());
+            return;
+        }
+        try {
+            SubAccountContext.set(session.context());
+            if (!SubAccountAccess.allowed(request.getMethod(), request.getRequestURI(), session.agent())) {
+                writeError(response, 403, 1403, "您没有这项权限，请联系上级开通");
+                return;
+            }
+            UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                    session.agent().getUsername(), null, List.of(new SimpleGrantedAuthority("AGENT")));
+            auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+            SecurityContextHolder.getContext().setAuthentication(auth);
+            chain.doFilter(request, response);
+        } finally {
+            SubAccountContext.clear();
+        }
+    }
+
+    private static void writeError(HttpServletResponse response, int status, int code, String message) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        String m = message == null ? "登录已失效，请重新登录" : message.replace("\\", "").replace("\"", "").replace("\n", " ");
+        response.getWriter().write("{\"error\":\"" + m + "\",\"code\":" + code + "}");
     }
 }

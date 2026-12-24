@@ -61,7 +61,9 @@
               </template>
             </el-table-column>
             <el-table-column prop="reason" label="原因" show-overflow-tooltip />
-            <el-table-column prop="adminUsername" label="操作人" width="120" />
+            <el-table-column label="操作人" width="210" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.subOperator || row.adminUsername || '-' }}</template>
+            </el-table-column>
             <el-table-column prop="createdAt" label="时间" width="165">
               <template #default="{ row }">
                 {{ formatDate(row.createdAt) }}
@@ -95,11 +97,13 @@
                 <span class="code-text">{{ row.activationCode || '-' }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="operatorName" label="操作人" width="120" />
+            <el-table-column label="操作人" width="210" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.subOperator || row.operatorName || '-' }}</template>
+            </el-table-column>
             <el-table-column prop="operatorType" label="操作类型" width="90">
               <template #default="{ row }">
                 <el-tag size="small" :type="row.operatorType === 'ADMIN' ? 'danger' : 'warning'">
-                  {{ row.operatorType === 'ADMIN' ? '管理员' : '客户' }}
+                  {{ row.operatorType === 'ADMIN' ? '管理员' : (row.subOperator ? '子帐户' : '客户') }}
                 </el-tag>
               </template>
             </el-table-column>
@@ -138,7 +142,7 @@
             <el-table-column prop="operatorType" label="操作类型" width="90">
               <template #default="{ row }">
                 <el-tag size="small" :type="row.operatorType === 'ADMIN' ? 'danger' : 'warning'">
-                  {{ row.operatorType === 'ADMIN' ? '管理员' : '客户' }}
+                  {{ row.operatorType === 'ADMIN' ? '管理员' : (row.subOperator ? '子帐户' : '客户') }}
                 </el-tag>
               </template>
             </el-table-column>

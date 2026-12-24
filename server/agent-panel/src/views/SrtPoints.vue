@@ -51,7 +51,9 @@
         </el-table-column>
         <el-table-column prop="bizType" label="类型" width="90" />
         <el-table-column prop="reason" label="原因" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="operatorUsername" label="操作人" width="110" />
+        <el-table-column label="操作人" width="210" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.subOperator || row.operatorUsername || '-' }}</template>
+        </el-table-column>
       </el-table>
       <el-pagination
         class="pager"

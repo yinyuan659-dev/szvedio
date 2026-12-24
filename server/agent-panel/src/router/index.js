@@ -67,6 +67,13 @@ const routes = [
         meta: { title: '代理管理', icon: 'UserFilled', requiresManagePermission: true }
       },
       {
+        path: 'sub-accounts',
+        name: 'SubAccounts',
+        component: () => import('@/views/SubAccounts.vue'),
+        // 默认开启，总后台「客户管理→权限→子帐户管理」可按代理关掉
+        meta: { title: '子帐户', icon: 'Avatar', perm: ['canManageSubAccounts'] }
+      },
+      {
         // 流量 / SRT全码：给名下会员充值流量、开 SRT全码、我的流水（受会员管理权限控制）
         path: 'srt-points',
         name: 'SrtPoints',

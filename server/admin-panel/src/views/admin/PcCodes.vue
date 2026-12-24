@@ -138,8 +138,8 @@
           <el-table-column prop="agentUsername" label="代理" width="120">
             <template #default="{row}">{{ row.agentUsername || '-' }}</template>
           </el-table-column>
-          <el-table-column prop="operator" label="操作人" width="120">
-            <template #default="{row}">{{ row.operator || row.agentUsername || '-' }}</template>
+          <el-table-column prop="operator" label="操作人" width="210">
+            <template #default="{row}">{{ row.subOperator || row.operator || row.agentUsername || '-' }}</template>
           </el-table-column>
           <el-table-column prop="remark" label="备注" min-width="150">
             <template #default="{row}">{{ row.remark || '-' }}</template>

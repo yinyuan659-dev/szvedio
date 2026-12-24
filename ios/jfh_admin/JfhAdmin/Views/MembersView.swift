@@ -1,0 +1,393 @@
+import SwiftUI
+
+struct MembersView: View {
+    @EnvironmentObject private var auth: AuthStore
+    @StateObject private var pager = Pager<Member>()
+    @State private var keyword = ""
+    @State private var searched = ""
+    @State private var loaded = false
+    /// 详情页改过东西，回到列表时再刷新（在详情页里直接刷新会让这一行消失、把详情页弹回来）
+    @State private var stale = false
+
+    private var canList: Bool { return auth.can("canViewMemberList") }
+
+    var body: some View {
+        PagedList(pager: pager, emptyText: emptyText) { member in
+            NavigationLink(destination: MemberDetailView(member: member) { stale = true }) {
+                MemberRow(member: member)
+            }
+        }
+        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: "昵称 / 账号 / 设备号，可搜全网")
+        .onSubmit(of: .search) { search() }
+        .onChange(of: keyword) { value in
+            // 点了搜索框的叉：回到自己名下的列表
+            if value.isEmpty && !searched.isEmpty { search() }
+        }
+        .navigationTitle("会员")
+        .toolbar {
+            // iOS 15 的 toolbar 里不能直接写 if，条件放在 ToolbarItem 里面
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if auth.can("canActivateMembers") {
+                    NavigationLink("开通", destination: ActivateView(member: nil))
+                }
+            }
+        }
+        .onAppear {
+            if !loaded {
+                loaded = true
+                search()
+            } else if stale {
+                stale = false
+                Task { await pager.reload() }
+            }
+        }
+    }
+
+    private var emptyText: String {
+        if !searched.isEmpty { return "没有找到“\(searched)”" }
+        return canList ? "名下还没有会员" : "没有浏览会员列表的权限，请搜索具体会员"
+    }
+
+    private func search() {
+        searched = keyword.trimmed
+        let key = searched
+        if key.isEmpty && !canList {
+            pager.clear()
+            return
+        }
+        Task {
+            await pager.start { page, size in
+                var query = ["page": "\(page)", "size": "\(size)"]
+                if !key.isEmpty { query["keyword"] = key }
+                let json = try await APIClient.shared.get("/agent/members", query)
+                return (json["content"].array.map { Member($0) }, json["totalElements"].int)
+            }
+        }
+    }
+}
+
+struct MemberRow: View {
+    let member: Member
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Text(member.nickname).font(.headline).lineLimit(1)
+                Spacer(minLength: 8)
+                if member.banned { Tag(text: "封禁", color: .red) }
+                Tag(text: member.levelText, color: member.activated ? .orange : .gray)
+            }
+            HStack {
+                Text(member.platform)
+                Spacer()
+                Text(member.activated ? "到期 " + Format.time(member.expireAt) : "注册 " + Format.time(member.createdAt))
+            }
+            .font(.footnote)
+            .foregroundColor(.secondary)
+            if let remark = member.remark {
+                Text(remark).font(.footnote).foregroundColor(.secondary).lineLimit(1)
+            }
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+struct MemberDetailView: View {
+    @EnvironmentObject private var auth: AuthStore
+    @StateObject private var runner = ActionRunner()
+    @State private var member: Member
+    @State private var showPassword = false
+    @State private var editor: TextEditorSheet.Content?
+    private let onChanged: () -> Void
+
+    init(member: Member, onChanged: @escaping () -> Void) {
+        _member = State(initialValue: member)
+        self.onChanged = onChanged
+    }
+
+    var body: some View {
+        List {
+            Section {
+                InfoRow("昵称", member.nickname)
+                InfoRow("ID", "\(member.id)")
+                InfoRow("类型", member.platform)
+                InfoRow("等级", member.levelText)
+                InfoRow("到期", member.activated ? Format.time(member.expireAt) : "-")
+                InfoRow("SRT全码", member.srtFull ? "已开通" : "未开通")
+                InfoRow("流量", Format.gb(member.points))
+                InfoRow("日试用次数", "\(member.dailyTrialCount)")
+                InfoRow("状态", member.banned ? "已封禁" : "正常")
+                InfoRow("备注", member.remark)
+                InfoRow("最近登录", Format.time(member.lastLoginAt))
+                InfoRow("注册时间", Format.time(member.createdAt))
+                InfoRow("设备号", member.deviceId.isEmpty ? "-" : member.deviceId)
+            }
+
+            if member.canViewPassword {
+                Section("密码") {
+                    if showPassword {
+                        InfoRow("登录密码", member.password)
+                        InfoRow("管理密码", member.secondaryPassword)
+                    } else {
+                        Button("显示密码") { showPassword = true }
+                    }
+                }
+            }
+
+            levelSection
+            manageSection
+            deviceSection
+        }
+        .navigationTitle(member.nickname)
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await refresh() }
+        .sheet(item: $editor) { content in TextEditorSheet(content: content) }
+        .feedback(runner)
+    }
+
+    // MARK: - 等级
+
+    @ViewBuilder
+    private var levelSection: some View {
+        let canOpen = auth.can("canActivateMembers") && !member.activated
+        let canUp = member.canUpgrade && member.activated && member.level < member.maxLevel
+        if canOpen || canUp || member.canChangeLevel {
+            Section("会员等级") {
+                if canOpen {
+                    NavigationLink("开通", destination: ActivateView(member: member, onDone: changed))
+                }
+                if canUp {
+                    NavigationLink("升级", destination: UpgradeView(member: member, onDone: changed))
+                }
+                if member.canChangeLevel {
+                    NavigationLink("改等级", destination: ChangeLevelView(member: member, onDone: changed))
+                }
+            }
+        }
+    }
+
+    // MARK: - 管理
+
+    @ViewBuilder
+    private var manageSection: some View {
+        if member.canRemark || member.canResetPassword || member.canBan || member.canViewTransferLog {
+            Section("管理") {
+                if member.canRemark {
+                    Button("修改备注") { editRemark() }
+                }
+                if member.canResetPassword {
+                    Button("重置密码") { resetPassword() }
+                }
+                if member.canViewTransferLog {
+                    NavigationLink("移机记录", destination: TransferChainView(userId: member.id))
+                }
+                if member.canBan {
+                    if member.banned {
+                        Button("解封") { setBan(false, reason: nil) }
+                    } else {
+                        Button("封禁", role: .destructive) { askBan() }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var deviceSection: some View {
+        if member.canDeviceOps {
+            Section {
+                DeviceOpButtons(userId: member.id, name: member.nickname, deviceId: member.deviceId, runner: runner, onDone: changed)
+            } header: {
+                Text("设备")
+            } footer: {
+                Text(DeviceOpButtons.hint)
+            }
+        }
+    }
+
+    private func editRemark() {
+        let id = member.id
+        editor = TextEditorSheet.Content(title: "备注", placeholder: "最多 500 字，留空为清空", text: member.remark ?? "", limit: 500, multiline: true, allowEmpty: true) { text in
+            _ = try await APIClient.shared.post("/agent/members/\(id)/set-remark", ["remark": text])
+            changed()
+        }
+    }
+
+    private func resetPassword() {
+        let id = member.id
+        editor = TextEditorSheet.Content(title: "重置密码", placeholder: "新密码，6-20 位", text: "", limit: 20, multiline: false, allowEmpty: false,
+                                         note: "登录密码和管理密码都会改成这个，会员需要重新登录。") { text in
+            _ = try await APIClient.shared.post("/agent/members/\(id)/reset-password", ["newPassword": text])
+            changed()
+        }
+    }
+
+    private func askBan() {
+        editor = TextEditorSheet.Content(title: "封禁 \(member.nickname)", placeholder: "封禁原因，可不填", text: "", limit: 200, multiline: true, allowEmpty: true,
+                                         note: "封禁后会员立刻被踢下线，不能登录。") { text in
+            try await sendBan(true, reason: text)
+        }
+    }
+
+    private func setBan(_ ban: Bool, reason: String?) {
+        runner.ask("解封 \(member.nickname)？", message: "解封后会员可以重新登录。", button: "解封") {
+            runner.run {
+                try await sendBan(ban, reason: reason)
+                return "已解封"
+            }
+        }
+    }
+
+    private func sendBan(_ ban: Bool, reason: String?) async throws {
+        _ = try await APIClient.shared.post("/agent/members/\(member.id)/toggle-ban", ["ban": ban, "reason": reason ?? ""])
+        changed()
+    }
+
+    // MARK: - 刷新
+
+    private func changed() {
+        onChanged()
+        Task {
+            await refresh()
+            await auth.refreshProfile()
+        }
+    }
+
+    /// 没有单个会员的接口，按昵称搜回来再按 ID 对上
+    private func refresh() async {
+        let query = ["page": "0", "size": "50", "keyword": member.nickname]
+        guard let json = try? await APIClient.shared.get("/agent/members", query) else { return }
+        if let fresh = json["content"].array.map({ Member($0) }).first(where: { $0.id == member.id }) {
+            member = fresh
+        }
+    }
+}
+
+/// 单个输入框的弹窗：备注、重置密码、封禁原因、留言回复共用
+struct TextEditorSheet: View {
+    struct Content: Identifiable {
+        let id = UUID()
+        let title: String
+        let placeholder: String
+        let text: String
+        let limit: Int
+        let multiline: Bool
+        let allowEmpty: Bool
+        var note: String? = nil
+        let save: @MainActor (String) async throws -> Void
+    }
+
+    let content: Content
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var runner = ActionRunner()
+    @State private var text: String
+
+    init(content: Content) {
+        self.content = content
+        _text = State(initialValue: content.text)
+    }
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section {
+                    if content.multiline {
+                        ZStack(alignment: .topLeading) {
+                            if text.isEmpty {
+                                Text(content.placeholder).foregroundColor(Color(.placeholderText)).padding(.top, 8).padding(.leading, 5)
+                            }
+                            TextEditor(text: $text).frame(minHeight: 120)
+                        }
+                    } else {
+                        TextField(content.placeholder, text: $text).plainInput()
+                    }
+                } footer: {
+                    if let note = content.note { Text(note) }
+                }
+            }
+            .navigationTitle(content.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("确定") { submit() }.disabled(!content.allowEmpty && text.trimmed.isEmpty)
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .feedback(runner)
+    }
+
+    private func submit() {
+        let value = text.trimmed
+        guard value.count <= content.limit else {
+            runner.warn("最多 \(content.limit) 个字")
+            return
+        }
+        runner.run {
+            try await content.save(value)
+            return nil
+        } after: {
+            dismiss()
+        }
+    }
+}
+
+struct TransferChainView: View {
+    let userId: Int
+    @State private var chain: JSON?
+    @State private var errorText: String?
+
+    private struct Hop: Identifiable {
+        let id: Int
+        let json: JSON
+    }
+
+    private var hops: [Hop] {
+        return (chain?["hops"].array ?? []).enumerated().map { Hop(id: $0.offset, json: $0.element) }
+    }
+
+    var body: some View {
+        List {
+            if let chain = chain {
+                Section("起点账号") {
+                    InfoRow("账号", chain["origin"]["name"].string)
+                    InfoRow("开通时间", Format.time(chain["origin"]["openedAt"].string))
+                    InfoRow("谁开通的", chain["origin"]["openedByName"].string)
+                }
+                if hops.isEmpty {
+                    Text("没有移过机").foregroundColor(.secondary)
+                }
+                ForEach(hops) { hop in
+                    Section("第 \(hop.id + 1) 次") {
+                        InfoRow("从", hop.json["fromName"].string)
+                        InfoRow("到", hop.json["toName"].string)
+                        InfoRow("操作人", hop.json["operatorName"].string)
+                        InfoRow("时间", Format.time(hop.json["createdAt"].string))
+                        if let remark = hop.json["remark"].string { InfoRow("备注", remark) }
+                    }
+                }
+            } else if let text = errorText {
+                Text(text).foregroundColor(.secondary)
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        .navigationTitle("移机记录")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    @MainActor
+    private func load() async {
+        do {
+            chain = try await APIClient.shared.get("/agent/members/\(userId)/transfer-chain")
+            errorText = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+}

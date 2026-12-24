@@ -63,12 +63,12 @@
             <span class="code-text">{{ row.activationCode || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作人" width="120">
+        <el-table-column label="操作人" width="220">
           <template #default="{ row }">
             <div>
-              <span>{{ row.operatorName || '-' }}</span>
+              <span>{{ row.subOperator || row.operatorName || '-' }}</span>
               <el-tag :type="row.operatorType === 'ADMIN' ? 'danger' : 'warning'" size="small" style="margin-left: 5px">
-                {{ row.operatorType === 'ADMIN' ? '总代理' : '代理' }}
+                {{ row.operatorType === 'ADMIN' ? '总代理' : (row.subOperator ? '子帐户' : '代理') }}
               </el-tag>
             </div>
           </template>

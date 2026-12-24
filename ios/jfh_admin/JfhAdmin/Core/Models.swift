@@ -1,0 +1,144 @@
+import Foundation
+
+enum Level {
+    /// 第 5 级名字总后台可以改，登录后从 profile 里取
+    static var five = "超超高帧"
+
+    static func name(_ level: Int?) -> String {
+        switch level ?? 0 {
+        case 0: return "试用"
+        case 1: return "高清"
+        case 2: return "超清"
+        case 3: return "超高清"
+        case 4: return "超高帧"
+        case 5: return five
+        default: return "未知"
+        }
+    }
+
+    /// 配额类型编号，和后端 AgentService.allocateQuota 一致
+    static func quotaTypeName(_ type: Int) -> String {
+        switch type {
+        case 1...4: return name(type)
+        case 5: return "超清升级"
+        case 6: return "超高清升级"
+        case 7: return "超高帧升级"
+        case 8: return "日试用"
+        case 9: return "移机"
+        case 10: return "PC至尊版"
+        case 11: return "OTG码(旧)"
+        case 12: return "SRT全码"
+        case 13...16: return "OTG-\(type - 12)"
+        case 17: return five
+        case 18: return five + "升级"
+        case 19: return "PC原画质"
+        case 20...22: return "OTG-\(type - 18)升级"
+        default: return "类型\(type)"
+        }
+    }
+}
+
+enum Format {
+    /// 后端时间是北京时间、不带时区，如 2026-12-24T05:35:13.757
+    static func time(_ value: String?) -> String {
+        guard let value = value else { return "-" }
+        return String(value.replacingOccurrences(of: "T", with: " ").prefix(16))
+    }
+
+    static func gb(_ mb: Int) -> String {
+        let value = Double(mb) / 1024
+        return value == value.rounded() ? "\(Int(value))GB" : String(format: "%.2fGB", value)
+    }
+
+    static func serverDate(_ value: String?) -> Date? {
+        guard var text = value else { return nil }
+        if text.count == 16 { text += ":00" }   // 整分钟时后端可能不带秒
+        return serverFormatter.date(from: String(text.prefix(19)))
+    }
+
+    static func serverString(_ date: Date) -> String { return serverFormatter.string(from: date) }
+
+    private static let serverFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return f
+    }()
+}
+
+/// 会员：列表接口和按昵称搜索接口共用（搜索接口没有的字段就是默认值）
+struct Member: Identifiable {
+    let id: Int
+    let nickname: String
+    let deviceId: String
+    let banned: Bool
+    let activated: Bool
+    let level: Int
+    let expireAt: String?
+    let lastLoginAt: String?
+    let createdAt: String?
+    let password: String?
+    let secondaryPassword: String?
+    let remark: String?
+    let dailyTrialCount: Int
+    let points: Int
+    let srtFull: Bool
+    // 这一行能做什么由后端按「权限 + 是不是名下」算好
+    let canViewPassword: Bool
+    let canDeviceOps: Bool
+    let canResetPassword: Bool
+    let canRemark: Bool
+    let canBan: Bool
+    let canViewTransferLog: Bool
+    let canUpgrade: Bool
+    let canChangeLevel: Bool
+
+    init(_ j: JSON) {
+        id = j["id"].int
+        nickname = j["nickname"].string ?? "（无昵称）"
+        deviceId = j["deviceId"].text
+        banned = j["banned"].bool
+        activated = j["activated"].int == 1
+        level = j["activationLevel"].int
+        expireAt = j["activationExpireAt"].string
+        lastLoginAt = j["lastLoginAt"].string
+        createdAt = j["createdAt"].string
+        password = j["passwordPlain"].string
+        secondaryPassword = j["secondaryPasswordPlain"].string
+        remark = j["remark"].string
+        dailyTrialCount = j["dailyTrialCount"].int
+        points = j["points"].int
+        srtFull = j["srtFullActivated"].int == 1
+        canViewPassword = j["canViewPassword"].bool
+        canDeviceOps = j["canDeviceOps"].bool
+        canResetPassword = j["canResetPassword"].bool
+        canRemark = j["canRemark"].bool
+        canBan = j["canBan"].bool
+        canViewTransferLog = j["canViewTransferLog"].bool
+        canUpgrade = j["canUpgrade"].bool
+        canChangeLevel = j["canChangeLevel"].bool
+    }
+
+    /// OTG 专版账号：开通 / 升级扣 OTG 配额，最高 OTG-4
+    var isOtg: Bool {
+        let d = deviceId.lowercased()
+        return d.hasPrefix("android") && d.hasSuffix("otg")
+    }
+
+    var maxLevel: Int { return isOtg ? 4 : 5 }
+
+    /// 叫法和网页后台一致
+    var platform: String {
+        let d = deviceId.lowercased()
+        if d.isEmpty { return "-" }
+        if !d.hasPrefix("android") { return "iOS" }
+        if d.hasSuffix("otg") { return "Android-otg" }
+        if d.hasPrefix("androidsrt") { return "Android-srt" }
+        if d.hasPrefix("androidjfq") { return "Android-jfq" }
+        if d.hasPrefix("androidcs") { return "Android-cs" }
+        return "Android"
+    }
+
+    var levelText: String { return activated ? Level.name(level) : "未激活" }
+}

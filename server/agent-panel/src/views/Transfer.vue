@@ -18,6 +18,7 @@
             </el-form-item>
             <el-form-item label="账号信息">
               <TransferAccountCompare :a="preview.a" :b="preview.b" :loading="previewLoading" />
+              <el-alert v-if="preview.blockReason" type="error" :closable="false" show-icon :title="preview.blockReason" style="margin-top: 8px" />
             </el-form-item>
             <el-form-item label="流量">
               <el-checkbox v-model="transferForm.carryTraffic">流量一起移走</el-checkbox>
@@ -27,7 +28,7 @@
               <el-input v-model="transferForm.remark" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="可选，移机备注（会显示在移机记录、移机追踪、操作日志）" />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="handleTransfer" :loading="loading">
+              <el-button type="primary" @click="handleTransfer" :loading="loading" :disabled="!!preview.blockReason">
                 <el-icon><Sort /></el-icon>
                 执行移机
               </el-button>
@@ -42,7 +43,7 @@
             <p>• 账号A（会员）→ 普通用户</p>
             <p>• 账号B（普通用户）→ 获得账号A的会员等级</p>
             <p style="color: #67c23a; margin-top: 8px;">✅ 系统将自动判断移机配额并扣减，无需手动输入移机码</p>
-            <p style="color: #e6a23c; margin-top: 4px;">⚠️ 账号A必须是会员，账号B必须是普通用户</p>
+            <p style="color: #e6a23c; margin-top: 4px;">⚠️ 账号A必须是没过期的会员，账号B必须是普通用户（还有没过期的会员会被拦下）</p>
           </el-alert>
         </el-card>
       </el-col>
@@ -101,13 +102,14 @@ const rules = {
 }
 
 // 输入停 0.6 秒后查两个账号的机型 / 会员等级 / 到期时间 / 备注
-const preview = reactive({ a: null, b: null })
+const preview = reactive({ a: null, b: null, blockReason: null })   // blockReason：后端判断不能移的原因
 const previewLoading = ref(false)
 let previewTimer = null
 let previewSeq = 0
 const loadPreview = async () => {
   const a = transferForm.usernameA.trim()
   const b = transferForm.usernameB.trim()
+  preview.blockReason = null
   if (!a && !b) { preview.a = null; preview.b = null; return }
   const seq = ++previewSeq
   previewLoading.value = true
@@ -116,6 +118,7 @@ const loadPreview = async () => {
     if (seq !== previewSeq) return
     preview.a = a ? res.a : null
     preview.b = b ? res.b : null
+    preview.blockReason = a && b ? (res.blockReason || null) : null
   } catch (e) {
     console.error(e)
   } finally {
@@ -160,6 +163,7 @@ const handleTransfer = async () => {
     transferForm.carryTraffic = true
     preview.a = null
     preview.b = null
+    preview.blockReason = null
     
     // 刷新记录
     loadRecentLogs()

@@ -16,7 +16,7 @@ import java.time.LocalDateTime;
     @Index(name = "idx_pc_log_code_id", columnList = "code_id"),
     @Index(name = "idx_pc_log_agent_id", columnList = "agent_id")
 })
-public class PcActivationLog {
+public class PcActivationLog extends SubAccountStamped {
     
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

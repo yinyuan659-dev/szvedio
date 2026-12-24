@@ -16,7 +16,7 @@ import java.time.LocalDateTime;
         @Index(name = "idx_points_owner", columnList = "owner_type,owner_id"),
         @Index(name = "idx_points_created_at", columnList = "created_at")
 })
-public class PointsLog {
+public class PointsLog extends SubAccountStamped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
