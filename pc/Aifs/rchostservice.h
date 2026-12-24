@@ -84,6 +84,7 @@ public:
     Q_INVOKABLE void refreshPassword();
     /** The settings panel was opened: fetch what may have changed elsewhere (e.g. the protection password). */
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE void clearNotice();
     Q_INVOKABLE void acceptPending();
     Q_INVOKABLE void rejectPending();
     Q_INVOKABLE void endIncoming();
