@@ -85,21 +85,26 @@ public class RemoteControlController {
 
     // ----- Host side (no login: the PC identifies itself with pcDeviceId + hostKey, see RemoteControlService) -----
     //   POST /api/binding/rc/host/register  {pcDeviceId, hostKey, name?, allow?} → {code, allow, tempPassword, protect, incoming?}
-    //        带着有效的登录 token = 顺便告诉后端这台电脑现在登录的是哪个账号（保护密码 = 那个账号的二级密码）
-    //   POST /api/binding/rc/host/password  {pcDeviceId, hostKey}                → same (a new temporary password)
+    //        protect = set / unset：这台电脑的保护密码设置过没有（和登录账号无关）
+    //   POST /api/binding/rc/host/password  {pcDeviceId, hostKey, security}      → same (a new temporary password; security = 本机的保护密码)
+    //   POST /api/binding/rc/host/protect   {pcDeviceId, hostKey, current?, next} → same (第一次设置不用 current)
     //   POST /api/binding/rc/host/end       {pcDeviceId, hostKey, sessionId}     → {message}
 
     @PostMapping("/api/binding/rc/host/register")
-    public ResponseEntity<?> hostRegister(@RequestHeader(value = "Authorization", required = false) String auth,
-                                          @RequestBody Map<String, Object> body, jakarta.servlet.http.HttpServletRequest request) {
+    public ResponseEntity<?> hostRegister(@RequestBody Map<String, Object> body, jakarta.servlet.http.HttpServletRequest request) {
         return runHost(() -> service.hostRegister(str(body.get("pcDeviceId")), str(body.get("hostKey")), str(body.get("name")),
-                body.get("allow") == null ? null : Boolean.parseBoolean(String.valueOf(body.get("allow"))), clientIp(request),
-                loggedInOrNull(auth)));
+                body.get("allow") == null ? null : Boolean.parseBoolean(String.valueOf(body.get("allow"))), clientIp(request)));
     }
 
     @PostMapping("/api/binding/rc/host/password")
     public ResponseEntity<?> hostPassword(@RequestBody Map<String, Object> body) {
-        return runHost(() -> service.hostRefreshPassword(str(body.get("pcDeviceId")), str(body.get("hostKey"))));
+        return runHost(() -> service.hostRefreshPassword(str(body.get("pcDeviceId")), str(body.get("hostKey")), str(body.get("security"))));
+    }
+
+    @PostMapping("/api/binding/rc/host/protect")
+    public ResponseEntity<?> hostProtect(@RequestBody Map<String, Object> body) {
+        return runHost(() -> service.hostSetProtection(str(body.get("pcDeviceId")), str(body.get("hostKey")),
+                str(body.get("current")), str(body.get("next"))));
     }
 
     @PostMapping("/api/binding/rc/host/end")
@@ -108,16 +113,6 @@ public class RemoteControlController {
             service.hostEnd(str(body.get("pcDeviceId")), str(body.get("hostKey")), str(body.get("sessionId")));
             return Map.of("message", "已断开");
         });
-    }
-
-    /** 被控端不登录也能用：没带 token、token 失效都不算错，只是不更新「这台电脑登录的账号」 */
-    private User loggedInOrNull(String auth) {
-        if (auth == null || !auth.startsWith("Bearer ") || auth.length() < 20) return null;
-        try {
-            return pcUser(auth);
-        } catch (RcException e) {
-            return null;
-        }
     }
 
     private ResponseEntity<?> runHost(java.util.function.Supplier<Object> op) {

@@ -34,10 +34,11 @@ import static org.mockito.Mockito.when;
 
 /**
  * Host rules (2026-12-24):
- *   bound (ID + the host account's secondary password) → connects with no password, no consent, whatever the switch says
+ *   bound (ID + that computer's own protection password) → connects with no password, no consent, whatever the switch says
  *   temporary password                                 → connects with no consent; replaced after one use
  *   ID only                                            → consent=true, the person at the host decides
  *   the last two only while the switch is on
+ * The protection password belongs to the computer, has no default, and has nothing to do with the account logged in there.
  */
 class RemoteControlHostTest {
 
@@ -47,39 +48,13 @@ class RemoteControlHostTest {
     static final String HOST_USER = RemoteControlService.HOST_USER_PREFIX + HOST_PC;
     static final String PROTECT = "safe2026";
 
-    static final org.springframework.security.crypto.password.PasswordEncoder ENC =
-            new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4);
-
     MemStore store;
     List<Sent> sent;
     Map<String, RemoteControlDevice> rows;
     List<RemoteControlBinding> bindRows;
     RemoteControlService svc;
     PcAccountDeviceRepository accountDevices;
-    User ctrlUser, ownerUser;
-    Map<Long, User> accounts;
-
-    /** The real PcSecurityService with nothing behind it but the settings defaults (the default password is 888888). */
-    static PcSecurityService pcSecurity() {
-        SystemConfigService config = mock(SystemConfigService.class);
-        when(config.get(anyString(), anyString())).thenAnswer(inv -> inv.getArgument(1));
-        PcSecurityService s = new PcSecurityService();
-        try {
-            for (Map.Entry<String, Object> e : Map.of("systemConfigService", config, "passwordEncoder", ENC).entrySet()) {
-                var f = PcSecurityService.class.getDeclaredField(e.getKey());
-                f.setAccessible(true);
-                f.set(s, e.getValue());
-            }
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
-        return s;
-    }
-
-    static void protect(User u, String password) {
-        u.setPcSecondaryEnabled(password != null);
-        if (password != null) u.setSecondaryPassword(ENC.encode(password));
-    }
+    User ctrlUser;
 
     @BeforeEach
     void setUp() {
@@ -116,26 +91,25 @@ class RemoteControlHostTest {
         ctrlUser = RemoteControlServiceTest.pcUser(2, "Kefu01");
         when(accountDevices.findByUserIdAndPcDeviceId(2L, CTRL_PC))
                 .thenReturn(Optional.of(new PcAccountDevice(ctrlUser, CTRL_PC, "login")));
-        ownerUser = RemoteControlServiceTest.pcUser(7, "Boss01");
-        protect(ownerUser, PROTECT);
-        accounts = new java.util.HashMap<>(Map.of(7L, ownerUser, 2L, ctrlUser));
-        com.example.aidevicecontrol.repository.UserRepository users = mock(com.example.aidevicecontrol.repository.UserRepository.class);
-        when(users.findById(anyLong())).thenAnswer(inv -> Optional.ofNullable(accounts.get((Long) inv.getArgument(0))));
         TodeskNodeService nodes = mock(TodeskNodeService.class);
         when(nodes.hosts()).thenReturn(List.of());
         svc = new RemoteControlService(repo, accountDevices, store, (pc, msg) -> sent.add(new Sent(pc, msg)), nodes,
-                mock(TodeskTurnService.class), bindings, users, pcSecurity());
+                mock(TodeskTurnService.class), bindings);
     }
 
-    Map<String, Object> register(Boolean allow, User loggedIn) {
-        return svc.hostRegister(HOST_PC, KEY, "OFFICE-PC", allow, "1.2.3.4", loggedIn);
+    Map<String, Object> register(Boolean allow) {
+        return svc.hostRegister(HOST_PC, KEY, "OFFICE-PC", allow, "1.2.3.4");
     }
 
-    /** The host program registers with the owner logged in and its WebSocket connects. Returns what the host sees. */
+    Map<String, Object> protect(String current, String next) {
+        return svc.hostSetProtection(HOST_PC, KEY, current, next);
+    }
+
+    /** The host program registers (nobody logged in), its WebSocket connects, its protection password is set. */
     Map<String, Object> hostUp() {
-        Map<String, Object> h = register(null, ownerUser);
+        register(null);
         svc.hostConnected(HOST_PC);
-        return h;
+        return protect(null, PROTECT);
     }
 
     String tempPw() { return rows.get(HOST_PC).getTempPassword(); }
@@ -154,31 +128,32 @@ class RemoteControlHostTest {
 
     @Test
     void hostRegistersWithoutAccountAndKeyIsPinned() {
-        Map<String, Object> h = register(null, null);
+        Map<String, Object> h = register(null);
         assertEquals(9, ((String) h.get("code")).length());
         assertTrue(((String) h.get("tempPassword")).matches("\\d{6}"));
         assertEquals(true, h.get("allow"), "a new host starts with the switch on");
-        assertEquals("none", h.get("protect"), "nobody has logged in on it yet");
-        assertEquals(h, register(null, null), "same key again: same ID, same password");
+        assertEquals("unset", h.get("protect"), "no default protection password");
+        assertEquals(h, register(null), "same key again: same ID, same password");
         // another key for the same PC is refused, everywhere
         String other = "x".repeat(40);
-        assertEquals("RC_HOST_AUTH", errCode(() -> svc.hostRegister(HOST_PC, other, "X", null, "1.2.3.4", ownerUser)));
-        assertEquals("RC_HOST_AUTH", errCode(() -> svc.hostRefreshPassword(HOST_PC, other)));
-        assertNull(rows.get(HOST_PC).getOwnerUserId(), "a refused caller cannot make itself the owner");
+        assertEquals("RC_HOST_AUTH", errCode(() -> svc.hostRegister(HOST_PC, other, "X", null, "1.2.3.4")));
+        assertEquals("RC_HOST_AUTH", errCode(() -> svc.hostRefreshPassword(HOST_PC, other, PROTECT)));
+        assertEquals("RC_HOST_AUTH", errCode(() -> svc.hostSetProtection(HOST_PC, other, null, "evil2026")));
+        assertNull(rows.get(HOST_PC).getProtectPasswordHash(), "a refused caller cannot set the protection password");
         assertFalse(svc.verifyHost(HOST_PC, other));
         assertFalse(svc.verifyHost("PC_NOBODY01", KEY));
         assertTrue(svc.verifyHost(HOST_PC, KEY));
-        assertEquals("RC_HOST_AUTH", errCode(() -> svc.hostRegister(HOST_PC, "short", "X", null, "1.2.3.4", null)));
+        assertEquals("RC_HOST_AUTH", errCode(() -> svc.hostRegister(HOST_PC, "short", "X", null, "1.2.3.4")));
         assertNotEquals(KEY, rows.get(HOST_PC).getHostKeyHash(), "the key itself is not stored");
     }
 
     @Test
     void oneAddressCannotRegisterUnlimitedHosts() {
         for (int i = 0; i < RemoteControlService.NEW_HOSTS_PER_IP_PER_HOUR; i++) {
-            svc.hostRegister("PC_FLOOD" + String.format("%04d", i), KEY, "x", null, "9.9.9.9", null);
+            svc.hostRegister("PC_FLOOD" + String.format("%04d", i), KEY, "x", null, "9.9.9.9");
         }
-        assertEquals("RC_TOO_MANY", errCode(() -> svc.hostRegister("PC_FLOOD9999", KEY, "x", null, "9.9.9.9", null)));
-        svc.hostRegister("PC_OTHERIP01", KEY, "x", null, "8.8.8.8", null);   // another address is not affected
+        assertEquals("RC_TOO_MANY", errCode(() -> svc.hostRegister("PC_FLOOD9999", KEY, "x", null, "9.9.9.9")));
+        svc.hostRegister("PC_OTHERIP01", KEY, "x", null, "8.8.8.8");   // another address is not affected
     }
 
     // ---------- ID only: the person at the host decides ----------
@@ -246,7 +221,7 @@ class RemoteControlHostTest {
         endCurrent();
         assertNotEquals(pw, tempPw());
         assertEquals("RC_BAD_PASSWORD", errCode(() -> svc.connect(ctrlUser, CTRL_PC, code, pw)));
-        assertEquals(tempPw(), register(null, null).get("tempPassword"), "the host fetches the new one with its key");
+        assertEquals(tempPw(), register(null).get("tempPassword"), "the host fetches the new one with its key");
     }
 
     @Test
@@ -261,9 +236,9 @@ class RemoteControlHostTest {
         assertEquals("RC_BAD_PASSWORD", errCode(() -> svc.connect(ctrlUser, CTRL_PC, code, pw)));
         String pw2 = tempPw();
         String sid2 = (String) svc.connect(ctrlUser, CTRL_PC, code, pw2).get("sessionId");
-        assertEquals(pw2, register(null, null).get("tempPassword"), "not while it is still going on");
+        assertEquals(pw2, register(null).get("tempPassword"), "not while it is still going on");
         store.expireNow(RemoteControlService.sessionKey(sid2));
-        assertNotEquals(pw2, register(null, null).get("tempPassword"), "also when the host comes back first");
+        assertNotEquals(pw2, register(null).get("tempPassword"), "also when the host comes back first");
     }
 
     @Test
@@ -278,33 +253,69 @@ class RemoteControlHostTest {
         store.delete(RemoteControlService.failCtrlKey(CTRL_PC));
         assertEquals(1, sentTo(HOST_PC, "password_changed").size());
         assertEquals("RC_TOO_MANY", errCode(() -> svc.connect(ctrlUser, CTRL_PC, code, tempPw())), "even the right password waits out the lock");
-        String fresh = (String) svc.hostRefreshPassword(HOST_PC, KEY).get("tempPassword");   // the person at the host asks for a new one
+        String fresh = (String) svc.hostRefreshPassword(HOST_PC, KEY, PROTECT).get("tempPassword");   // the person at the host asks for a new one
         assertEquals(false, svc.connect(ctrlUser, CTRL_PC, code, fresh).get("consent"));
     }
 
-    // ---------- binding: the host account's secondary password ----------
+    // ---------- protection password: per computer ----------
 
     @Test
-    void bindingNeedsAProtectionPasswordThatIsSetAndNotTheDefault() {
-        String code = (String) register(null, null).get("code");
+    void protectionPasswordHasNoDefaultAndIsSetAtTheHost() {
+        String code = (String) register(null).get("code");
         svc.hostConnected(HOST_PC);
-        assertEquals("RC_SEC_NONE", errCode(() -> svc.bind(ctrlUser, CTRL_PC, code, PROTECT)));
+        for (String guess : List.of(PROTECT, "888888")) {
+            assertEquals("RC_SEC_OFF", errCode(() -> svc.bind(ctrlUser, CTRL_PC, code, guess)), "not set yet: nothing to match, 888888 included");
+        }
+        for (String bad : List.of("", "12345", "a".repeat(5) + "-1", "x1".repeat(11))) {
+            assertEquals("RC_SEC_FORMAT", errCode(() -> protect(null, bad)));
+        }
+        assertEquals("RC_SEC_WEAK", errCode(() -> protect(null, "888888")));
+        assertEquals("unset", register(null).get("protect"));
 
-        protect(ownerUser, null);
-        assertEquals("off", register(null, ownerUser).get("protect"));
-        assertEquals("RC_SEC_OFF", errCode(() -> svc.bind(ctrlUser, CTRL_PC, code, PROTECT)));
+        Map<String, Object> h = protect(null, PROTECT);
+        assertEquals("set", h.get("protect"));
+        assertFalse(h.toString().contains(PROTECT));
+        assertNotEquals(PROTECT, rows.get(HOST_PC).getProtectPasswordHash(), "only a hash is stored");
 
-        protect(ownerUser, "888888");
-        assertEquals("default", register(null, null).get("protect"));
-        assertEquals("RC_SEC_OFF", errCode(() -> svc.bind(ctrlUser, CTRL_PC, code, "888888")), "an outsider is not told that it is the default");
-
-        protect(ownerUser, PROTECT);
-        assertEquals("ok", register(null, null).get("protect"));
         assertEquals("RC_SEC_FORMAT", errCode(() -> svc.bind(ctrlUser, CTRL_PC, code, "12")));
         assertEquals("RC_SEC_BAD", errCode(() -> svc.bind(ctrlUser, CTRL_PC, code, "000000")));
         assertTrue(bindRows.isEmpty());
         assertEquals(code, svc.bind(ctrlUser, CTRL_PC, code, PROTECT).get("code"));
         assertEquals("kefu01", bindRows.get(0).getCtrlUsername(), "kept per account, lower case");
+    }
+
+    @Test
+    void changingTheProtectionPasswordNeedsTheCurrentOne() {
+        hostUp();
+        assertEquals("RC_SEC_BAD", errCode(() -> protect(null, "other2026")));
+        assertEquals("RC_SEC_BAD", errCode(() -> protect("wrong1", "other2026")));
+        assertEquals("set", protect(PROTECT, "other2026").get("protect"));
+        assertEquals("RC_SEC_BAD", errCode(() -> protect(PROTECT, "third2026")), "the old one is gone");
+    }
+
+    @Test
+    void changingTheTemporaryPasswordNeedsTheProtectionPassword() {
+        register(null);
+        String pw = tempPw();
+        assertEquals("RC_SEC_UNSET", errCode(() -> svc.hostRefreshPassword(HOST_PC, KEY, "888888")), "set one first");
+        protect(null, PROTECT);
+        assertEquals("RC_SEC_BAD", errCode(() -> svc.hostRefreshPassword(HOST_PC, KEY, null)));
+        assertEquals("RC_SEC_BAD", errCode(() -> svc.hostRefreshPassword(HOST_PC, KEY, "wrong1")));
+        assertEquals(pw, tempPw(), "refused: unchanged");
+        String fresh = (String) svc.hostRefreshPassword(HOST_PC, KEY, PROTECT).get("tempPassword");
+        assertTrue(fresh.matches("\\d{6}"));
+        assertEquals(fresh, tempPw());
+    }
+
+    @Test
+    void outsidersCannotLockTheHostOutOfItsOwnSettings() {
+        String code = (String) hostUp().get("code");
+        for (int i = 0; i < RemoteControlService.SEC_MAX_FAILS; i++) errCode(() -> svc.bind(ctrlUser, CTRL_PC, code, "wrong1"));
+        assertEquals("RC_SEC_LOCKED", errCode(() -> svc.bind(ctrlUser, CTRL_PC, code, PROTECT)));
+        svc.hostRefreshPassword(HOST_PC, KEY, PROTECT);   // still works at the host
+        for (int i = 0; i < RemoteControlService.SEC_MAX_FAILS; i++) errCode(() -> svc.hostRefreshPassword(HOST_PC, KEY, "wrong1"));
+        assertEquals("RC_SEC_LOCKED", errCode(() -> svc.hostRefreshPassword(HOST_PC, KEY, PROTECT)));
+        assertEquals("RC_SEC_LOCKED", errCode(() -> protect(PROTECT, "other2026")), "one lock for both");
     }
 
     @Test
@@ -317,7 +328,7 @@ class RemoteControlHostTest {
         assertEquals(true, svc.bindingList(ctrlUser, CTRL_PC).get(0).get("valid"));
 
         sent.clear();
-        Map<String, Object> h = register(false, null);
+        Map<String, Object> h = register(false);
         assertTrue(h.containsKey("incoming"), "turning the switch off does not end a bound controller's session");
         assertTrue(sentTo(CTRL_PC, "bye").isEmpty());
         endCurrent();
@@ -328,7 +339,7 @@ class RemoteControlHostTest {
     @Test
     void switchOffRefusesEveryoneWhoIsNotBound() {
         String code = (String) hostUp().get("code");
-        register(false, null);
+        register(false);
         assertEquals("RC_DISABLED", errCode(() -> svc.connect(ctrlUser, CTRL_PC, code, "")));
         assertEquals("RC_DISABLED", errCode(() -> svc.connect(ctrlUser, CTRL_PC, code, tempPw())));
     }
@@ -336,43 +347,31 @@ class RemoteControlHostTest {
     @Test
     void theHostIsNotToldWhoBoundIt() {
         String code = (String) hostUp().get("code");
-        Map<String, Object> before = register(null, null);
+        Map<String, Object> before = register(null);
         sent.clear();
         svc.bind(ctrlUser, CTRL_PC, code, PROTECT);
-        assertEquals(before, register(null, null));
+        assertEquals(before, register(null));
         assertTrue(sent.isEmpty());
     }
 
     @Test
-    void bindingEndsWithThePasswordOrTheAccountItWasMadeWith() {
+    void bindingEndsWhenTheProtectionPasswordChanges() {
         String code = (String) hostUp().get("code");
         svc.bind(ctrlUser, CTRL_PC, code, PROTECT);
+        register(null);
+        assertEquals(true, svc.bindingList(ctrlUser, CTRL_PC).get(0).get("valid"));
 
-        // another account logs in on that PC (net café): the previous customer's friends are out
-        User next = RemoteControlServiceTest.pcUser(8, "next01");
-        protect(next, PROTECT);
-        accounts.put(8L, next);
-        register(null, next);
+        protect(PROTECT, "changed99");
         assertEquals(false, svc.bindingList(ctrlUser, CTRL_PC).get(0).get("valid"));
         assertEquals(true, svc.connect(ctrlUser, CTRL_PC, code, "").get("consent"), "back to asking");
         endCurrent();
-        register(null, ownerUser);
-        assertEquals(true, svc.bindingList(ctrlUser, CTRL_PC).get(0).get("valid"));
-
-        String old = ownerUser.getSecondaryPassword();
-        protect(ownerUser, "changed99");
-        assertEquals(false, svc.bindingList(ctrlUser, CTRL_PC).get(0).get("valid"));
         assertEquals("RC_SEC_BAD", errCode(() -> svc.bind(ctrlUser, CTRL_PC, code, PROTECT)));
         svc.bind(ctrlUser, CTRL_PC, code, "changed99");
         assertEquals(true, svc.connect(ctrlUser, CTRL_PC, code, "").get("bound"));
         assertEquals(1, bindRows.size(), "re-binding updates the same row");
         endCurrent();
-        ownerUser.setPcSecondaryEnabled(false);
-        assertEquals(false, svc.bindingList(ctrlUser, CTRL_PC).get(0).get("valid"), "turned off");
-        assertNotEquals(old, ownerUser.getSecondaryPassword());
 
         // a binding from before these rules
-        ownerUser.setPcSecondaryEnabled(true);
         bindRows.get(0).setSecurityStamp(null);
         assertEquals(false, svc.bindingList(ctrlUser, CTRL_PC).get(0).get("valid"));
     }
@@ -399,7 +398,7 @@ class RemoteControlHostTest {
         assertTrue(svc.bindingList(ctrlUser, CTRL_PC).isEmpty());
 
         svc.bind(ctrlUser, CTRL_PC, code, PROTECT);
-        protect(ownerUser, "changed99");
+        protect(PROTECT, "changed99");
         svc.unbind(ctrlUser, CTRL_PC, code, "");   // it no longer counts: just remove it from the list
         assertTrue(bindRows.isEmpty());
     }
@@ -419,7 +418,8 @@ class RemoteControlHostTest {
 
     @Test
     void hostOnlineFollowsItsOwnConnection() {
-        String code = (String) register(null, ownerUser).get("code");
+        String code = (String) register(null).get("code");
+        protect(null, PROTECT);
         svc.bind(ctrlUser, CTRL_PC, code, PROTECT);
         assertEquals("RC_OFFLINE", errCode(() -> svc.connect(ctrlUser, CTRL_PC, code, "")), "registered but not connected");
 
@@ -465,7 +465,7 @@ class RemoteControlHostTest {
         asCtrl.setCode("123456789");
         asCtrl.setAllowIncoming(false);
         rows.put(HOST_PC, asCtrl);
-        Map<String, Object> h = register(null, null);
+        Map<String, Object> h = register(null);
         assertEquals("123456789", h.get("code"));
         assertEquals(true, h.get("allow"));
         assertEquals(1, rows.size());

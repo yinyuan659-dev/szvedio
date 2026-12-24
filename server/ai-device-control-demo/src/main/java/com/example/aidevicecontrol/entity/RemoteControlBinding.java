@@ -6,11 +6,10 @@ import java.time.LocalDateTime;
 /**
  * PC remote control: "this controller account has bound that host PC".
  *
- * <p>Made by the controller entering the host's ID + the host's protection password (the secondary password of the
- * PC account logged in on that computer). A bound controller connects without a password, without the host's
- * consent, and regardless of the host's "allow" switch. {@code security_stamp} remembers which account and which
- * password it was made with: once the host changes its protection password, turns it off, or another account logs
- * in on that computer, the stamp no longer matches and the binding does not count.</p>
+ * <p>Made by the controller entering the host's ID + the host's protection password (it belongs to that computer, not
+ * to the PC account logged in on it). A bound controller connects without a password, without the host's consent, and
+ * regardless of the host's "allow" switch. {@code security_stamp} remembers which password it was made with: once the
+ * host changes its protection password, the stamp no longer matches and the binding does not count.</p>
  */
 @Entity
 @Table(name = "remote_control_binding",

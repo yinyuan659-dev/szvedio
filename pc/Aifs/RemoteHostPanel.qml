@@ -3,8 +3,8 @@ import Aifs.Components 1.0
 
 // Remote control: "this PC can be controlled" settings.
 //   ID, temporary password (6 digits, replaced after every use), the allow switch.
-//   The protection password (what a controller enters to bind this PC) is the secondary password of the account
-//   logged in here; it is set in "switch account", so this only says whether binding is possible.
+//   The protection password (what a controller enters to bind this PC, and what changing the temporary password here
+//   needs) belongs to this computer, not to the account logged in; no default, set and changed here.
 //   Who has bound this PC is deliberately not shown (decided 2026-12-24).
 // Shown in two places with the same content: the login page (no login needed) and the remote-control page.
 // Talks to RcHost (C++ RcHostService) only. Put it on a light background; the parent sets the width.
@@ -23,6 +23,17 @@ Item {
     function digitsOf(s) { return String(s === undefined || s === null ? "" : s).replace(/\D/g, "") }
     function grouped(s) { return digitsOf(s).replace(/(\d{3})(?=\d)/g, "$1 ") }
     function copyText(t) { HttpClient.copyToClipboard(String(t)) }
+    // Changing the temporary password needs the protection password; without one, set that first
+    function newTempPassword() {
+        if (RcHost.protect !== "set") {
+            protectDialog.ask()
+            return
+        }
+        tempPrompt.ask(I18n.t("rc.temp_ask_title"), I18n.t("rc.temp_ask_text"), function(pw) { RcHost.refreshPassword(pw) })
+    }
+
+    PcSecondaryPrompt { id: tempPrompt; placeholder: I18n.t("rc.protect_own_ph") }
+    RemoteProtectDialog { id: protectDialog }
 
     component MiniButton: Rectangle {
         id: mini
@@ -155,9 +166,9 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
                 MiniButton {
-                    enabled: panel.allowed && !RcHost.busy
+                    enabled: panel.allowed && !RcHost.busy && RcHost.protect !== ""
                     label: I18n.t("rc.temp_new")
-                    onClicked: RcHost.refreshPassword()
+                    onClicked: panel.newTempPassword()
                 }
                 MiniButton {
                     enabled: panel.allowed && RcHost.tempPassword !== ""
@@ -169,15 +180,14 @@ Item {
         }
         Item { width: 1; height: 8 }
 
-        // ---------- protection password: can this PC be bound ----------
+        // ---------- protection password of this computer ----------
         Item {
             width: parent.width
-            height: protectText.implicitHeight + 8
+            height: Math.max(28, protectText.implicitHeight + 8)
             Text {
                 id: protectLabel
                 anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.topMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
                 text: I18n.t("rc.protect")
                 font.family: panel.uiFont
                 font.pixelSize: 13
@@ -187,14 +197,26 @@ Item {
                 id: protectText
                 anchors.left: protectLabel.right
                 anchors.leftMargin: 10
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.topMargin: 5
+                anchors.right: protectBtn.left
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
                 wrapMode: Text.Wrap
-                text: RcHost.protect === "" ? "" : I18n.t("rc.protect_" + RcHost.protect)
+                // Registered but the reply had no such field: the server has not been updated yet
+                text: RcHost.protect !== "" ? I18n.t("rc.protect_" + RcHost.protect)
+                      : (RcHost.localId !== "" ? I18n.t("rc.host_old_server") : "")
                 font.family: panel.uiFont
                 font.pixelSize: 12
-                color: RcHost.protect === "ok" ? "#2E7D32" : "#E65100"
+                color: RcHost.protect === "set" ? "#2E7D32" : "#E65100"
+            }
+            MiniButton {
+                id: protectBtn
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: RcHost.protect !== ""
+                enabled: !RcHost.busy
+                primary: RcHost.protect === "unset"
+                label: I18n.t(RcHost.protect === "set" ? "rc.protect_btn_change" : "rc.protect_btn_set")
+                onClicked: protectDialog.ask()
             }
         }
 
@@ -259,7 +281,7 @@ Item {
             wrapMode: Text.Wrap
             lineHeight: 1.4
             text: (panel.allowed ? I18n.t("rc.host_tip") : I18n.t("rc.host_off_tip"))
-                  + I18n.t("rc.host_bind_tip").arg(HttpClient.pcSecondaryName())
+                  + I18n.t("rc.host_bind_tip")
             font.family: panel.uiFont
             font.pixelSize: 12
             color: panel.allowed ? "#90A4AE" : "#E65100"

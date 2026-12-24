@@ -58,12 +58,11 @@ public class RemoteControlDevice {
     private String tempPassword;
 
     /**
-     * 这台电脑上最近登录的 PC 账号（id），绑定时要输的「保护密码」就是它的二级密码。
-     * 只能由被控端自己带着设备密钥 + 登录 token 来报（见 RemoteControlService.hostRegister）；
-     * 不能用上面的 username：那个是控制端接口按登录时报的设备号写的，设备号可以冒充。
+     * 这台电脑的保护密码（BCrypt）：绑定 / 解绑它、在它上面换临时密码时要输。null = 还没设置（没有默认值）。
+     * 跟着电脑走，和 PC 登录账号的二级密码无关。
      */
-    @Column(name = "owner_user_id")
-    private Long ownerUserId;
+    @Column(name = "protect_password_hash", length = 100)
+    private String protectPasswordHash;
 
     @Column(name = "created_at")
     private LocalDateTime createdAt;
@@ -99,8 +98,8 @@ public class RemoteControlDevice {
     public void setHostName(String hostName) { this.hostName = hostName; }
     public String getTempPassword() { return tempPassword; }
     public void setTempPassword(String tempPassword) { this.tempPassword = tempPassword; }
-    public Long getOwnerUserId() { return ownerUserId; }
-    public void setOwnerUserId(Long ownerUserId) { this.ownerUserId = ownerUserId; }
+    public String getProtectPasswordHash() { return protectPasswordHash; }
+    public void setProtectPasswordHash(String protectPasswordHash) { this.protectPasswordHash = protectPasswordHash; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
 }

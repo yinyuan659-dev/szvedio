@@ -71,7 +71,7 @@ class RcBackend : public QObject
     // 键鼠控制（P3）：inputAvailable = 和对方的数据通道已打开；inputEnabled = 工具条上的开关
     Q_PROPERTY(bool inputAvailable READ inputAvailable NOTIFY inputChanged)
     Q_PROPERTY(bool inputEnabled READ inputEnabled WRITE setInputEnabled NOTIFY inputChanged)
-    // Bound PCs of this account: [{code, name, online, valid}] (valid = false: its protection password or account changed since, bind again)
+    // Bound PCs of this account: [{code, name, online, valid}] (valid = false: its protection password changed since, bind again)
     Q_PROPERTY(QVariantList bindings READ bindings NOTIFY bindingsChanged)
     Q_PROPERTY(bool bindBusy READ bindBusy NOTIFY bindingsChanged)
     Q_PROPERTY(QString bindError READ bindError NOTIFY bindingsChanged)             // I18n key

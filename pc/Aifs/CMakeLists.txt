@@ -250,7 +250,8 @@ set(PHOENIX_QML_FILES
     RemoteLiveView.qml       # 远程版实时流：对方画面显示在主界面的实时流窗口里（盖在手机那套上面，手机那套不动）
     RemoteLiveControlBar.qml # 远程版实时流底部按钮栏（画质四档 / 键鼠控制 / 换屏幕 / 全屏 / 传文件 / 断开）
     RemoteConfirmBox.qml     # 远程控制用的确认框（连接前 / 断开前先问一句）
-    RemoteHostPanel.qml      # this PC being controlled: ID / connection password / security code / switch (login page + remote page)
+    RemoteHostPanel.qml      # this PC being controlled: ID / temporary password / protection password / switch (login page + remote page)
+    RemoteProtectDialog.qml  # set / change this PC's protection password (opened from RemoteHostPanel)
     RemoteHostOverlay.qml    # this PC being controlled: consent question + red bar, over every page (Main.qml)
 )
 if(HAVE_KERNEL_TEST)

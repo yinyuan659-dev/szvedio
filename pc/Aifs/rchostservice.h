@@ -27,9 +27,10 @@ class WebSocketClient;
  *
  * Who may connect (the backend decides, see RemoteControlService; rules of 2026-12-24):
  *   - a controller that bound this PC with its ID + protection password: connects directly, nobody is asked, and
- *     the "allow" switch does not apply. The protection password is the secondary password of the PC account
- *     logged in here, so nothing is set in this class: it only shows whether binding is possible (protect);
- *   - ID + this PC's temporary password (6 random digits, shown here, replaced after every use): connects directly;
+ *     the "allow" switch does not apply. The protection password belongs to this computer (not to the PC account
+ *     logged in on it), has no default and is set here; changing it cuts off everyone who bound this PC;
+ *   - ID + this PC's temporary password (6 random digits, shown here, replaced after every use; replacing it by hand
+ *     needs the protection password): connects directly;
  *   - ID only: the request arrives with consent=true and the person at this PC has to accept (pending* below)
  *     before anything is captured or sent.
  *   The last two only while "allow" is on (it is on by default).
@@ -43,7 +44,7 @@ class RcHostService : public QObject
     Q_PROPERTY(QString localId READ localId NOTIFY localChanged)
     Q_PROPERTY(bool allowIncoming READ allowIncoming NOTIFY localChanged)
     Q_PROPERTY(QString tempPassword READ tempPassword NOTIFY localChanged)
-    // Can this PC be bound: "ok" / "off" (no secondary password) / "default" (still the well-known one) / "none" (nobody has logged in here)
+    // This PC's protection password: "set" / "unset"; empty = not known yet, or the server is too old to have it
     Q_PROPERTY(QString protect READ protect NOTIFY localChanged)
     Q_PROPERTY(QString errorKey READ errorKey NOTIFY noticeChanged)               // I18n key, cleared after a few seconds
     Q_PROPERTY(bool busy READ busy NOTIFY noticeChanged)
@@ -80,9 +81,11 @@ public:
     /** Call once when the program starts (no login needed). */
     Q_INVOKABLE void start();
     Q_INVOKABLE void setAllowIncoming(bool allow);
-    /** A new temporary password. */
-    Q_INVOKABLE void refreshPassword();
-    /** The settings panel was opened: fetch what may have changed elsewhere (e.g. the protection password). */
+    /** A new temporary password; needs this PC's protection password. */
+    Q_INVOKABLE void refreshPassword(const QString &protectPassword);
+    /** Set this PC's protection password, or change it (then current is needed). protectSaved() when done, else errorKey. */
+    Q_INVOKABLE void setProtectPassword(const QString &current, const QString &next);
+    /** The settings panel was opened: fetch the current state. */
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void clearNotice();
     Q_INVOKABLE void acceptPending();
@@ -93,6 +96,7 @@ signals:
     void onlineChanged();
     void localChanged();
     void noticeChanged();
+    void protectSaved();
     void incomingChanged();
     void incomingSecondsChanged();
     void pendingChanged();
@@ -102,10 +106,11 @@ private:
     explicit RcHostService(QObject *parent = nullptr);
 
     using Reply = std::function<void(int httpStatus, const QJsonObject &body)>;
-    void post(const QString &path, QJsonObject body, Reply done, const QString &loginToken = QString());
+    void post(const QString &path, QJsonObject body, Reply done);
+    void changeSetting(const QString &path, const QJsonObject &body, std::function<void()> saved = nullptr);
     void sendSignal(const QString &sessionId, const QString &type, QJsonObject extra = QJsonObject());
 
-    void registerSelf(bool sendAllow, bool sendLogin = true);
+    void registerSelf(bool sendAllow);
     void applyLocal(const QJsonObject &body);
     void setRegistered(bool registered);
     void connectSignalling();

@@ -72,6 +72,8 @@ QString errorKeyFor(int httpStatus, const QString &code)
 {
     static const QHash<QString, QString> map = {
         {"RC_HOST_AUTH", "rc.host_err_key"}, {"RC_TOO_MANY", "rc.err_too_many"},
+        {"RC_SEC_BAD", "rc.err_sec_bad"}, {"RC_SEC_LOCKED", "rc.err_sec_locked"}, {"RC_SEC_FORMAT", "rc.err_sec_format"},
+        {"RC_SEC_WEAK", "rc.err_sec_weak"}, {"RC_SEC_UNSET", "rc.err_sec_unset"},
     };
     if (map.contains(code)) return map.value(code);
     if (httpStatus == 0 || httpStatus == 404 || httpStatus >= 500) return QStringLiteral("rc.err_server");
@@ -155,29 +157,18 @@ void RcHostService::start()
     m_key = loadOrCreateKey(m_pc);
     // On unless the user turned it off here
     m_allow = QSettings(QStringLiteral("Phoenix"), QStringLiteral("Phoenix")).value(QStringLiteral("rcHostAllow"), true).toBool();
-    // The protection password is the logged-in account's secondary password: tell the backend who that is, and
-    // look again when it was turned on / off / changed
-    connect(HttpClient::instance(), &HttpClient::loginSuccess, this, [this]() { registerSelf(false); });
-    connect(HttpClient::instance(), &HttpClient::pcSecurityDone, this, [this](const QString &, bool ok) { if (ok) registerSelf(false); });
     RCLOG << "被控服务启动（不依赖登录）：允许被控=" << m_allow << "，本机设备号尾号 " << m_pc.right(6);
     emit localChanged();
     registerSelf(true);
 }
 
-// sendLogin: attach the login token if someone is logged in, so that the backend knows whose secondary password
-// protects this PC. Not logged in: the last account stays (a bound PC is still reachable after a reboot).
-void RcHostService::registerSelf(bool sendAllow, bool sendLogin)
+void RcHostService::registerSelf(bool sendAllow)
 {
     if (m_pc.isEmpty()) return;
     QJsonObject body;
     body["name"] = QSysInfo::machineHostName();
     if (sendAllow) body["allow"] = m_allow;
-    const QString token = sendLogin ? HttpClient::instance()->authToken() : QString();
-    post(QStringLiteral("/api/binding/rc/host/register"), body, [this, sendAllow, token](int status, const QJsonObject &obj) {
-        if (status == 401 && !token.isEmpty()) {   // the login is no longer valid; being controlled does not need one
-            registerSelf(sendAllow, false);
-            return;
-        }
+    post(QStringLiteral("/api/binding/rc/host/register"), body, [this](int status, const QJsonObject &obj) {
         if (status != 200 || !obj.contains("code")) {
             const QString code = obj.value("code").toString();
             RCLOG << "被控端登记失败 http=" << status << " " << code;
@@ -201,7 +192,7 @@ void RcHostService::registerSelf(bool sendAllow, bool sendLogin)
         if (check && !stale.isEmpty() && stale != m_hostSession && stale != m_pendingSession) {
             post(QStringLiteral("/api/binding/rc/host/end"), QJsonObject{{"sessionId", stale}}, [](int, const QJsonObject &) {});
         }
-    }, token);
+    });
 }
 
 void RcHostService::applyLocal(const QJsonObject &obj)
@@ -281,16 +272,32 @@ void RcHostService::setAllowIncoming(bool allow)
     registerSelf(true);   // turning it off also makes the backend end such a session
 }
 
-void RcHostService::refreshPassword()
+// The reply of these calls is the same as that of register
+void RcHostService::changeSetting(const QString &path, const QJsonObject &body, std::function<void()> saved)
 {
     if (m_busy) return;
     m_busy = true;
     setNotice(QString());
-    post(QStringLiteral("/api/binding/rc/host/password"), QJsonObject(), [this](int status, const QJsonObject &obj) {
+    post(path, body, [this, saved](int status, const QJsonObject &obj) {
         m_busy = false;
         const bool ok = status == 200 && obj.contains("code");
         if (ok) applyLocal(obj);
         setNotice(ok ? QString() : errorKeyFor(status, obj.value("code").toString()));
+        if (ok && saved) saved();
+    });
+}
+
+void RcHostService::refreshPassword(const QString &protectPassword)
+{
+    changeSetting(QStringLiteral("/api/binding/rc/host/password"), QJsonObject{{"security", protectPassword.trimmed()}});
+}
+
+void RcHostService::setProtectPassword(const QString &current, const QString &next)
+{
+    changeSetting(QStringLiteral("/api/binding/rc/host/protect"),
+                  QJsonObject{{"current", current.trimmed()}, {"next", next.trimmed()}}, [this]() {
+        RCLOG << "本机的保护密码已设置 / 修改";
+        emit protectSaved();
     });
 }
 
@@ -553,10 +560,10 @@ void RcHostService::buildHostPeer(const QString &why)
                     });
                 }
                 connect(m_host, &RcPeer::fileText, this, [this](const QString &json) {
-                    if (m_allow && m_fileReceiver && !m_hostSession.isEmpty()) m_fileReceiver->handleText(json);
+                    if ((m_allow || m_incomingBound) && m_fileReceiver && !m_hostSession.isEmpty()) m_fileReceiver->handleText(json);
                 });
                 connect(m_host, &RcPeer::fileData, this, [this](const QByteArray &chunk) {
-                    if (m_allow && m_fileReceiver && !m_hostSession.isEmpty()) m_fileReceiver->handleData(chunk);
+                    if ((m_allow || m_incomingBound) && m_fileReceiver && !m_hostSession.isEmpty()) m_fileReceiver->handleData(chunk);
                 });
                 connect(m_host, &RcPeer::fileChannelOpenChanged, this, [this](bool open) {
                     if (!open && m_fileReceiver) m_fileReceiver->abort();
@@ -618,10 +625,10 @@ void RcHostService::stopHost(bool notifyPeer)
 
 // 被控端：键鼠通道上来的消息。键鼠事件注入本机；q / screen 是换画质 / 换屏幕；
 // ping 是控制端在量网络来回时间，原样回一个 pong（带同一个编号）。
-// 只在「允许」开着、这次被控还在进行时才理。
+// 只在这次被控还在进行、而且「允许」开着（绑定过的不受开关限制）时才理。
 void RcHostService::onHostControl(const QString &message)
 {
-    if (!m_allow || m_hostSession.isEmpty() || message.size() > 256) return;
+    if ((!m_allow && !m_incomingBound) || m_hostSession.isEmpty() || message.size() > 256) return;
     const QJsonObject o = QJsonDocument::fromJson(message.toUtf8()).object();
     const QString t = o.value("t").toString();
     if (t == QLatin1String("ping")) {
@@ -669,7 +676,7 @@ void RcHostService::sendHostView()
 
 // ==================== HTTP ====================
 
-void RcHostService::post(const QString &path, QJsonObject body, Reply done, const QString &loginToken)
+void RcHostService::post(const QString &path, QJsonObject body, Reply done)
 {
     HttpClient *http = HttpClient::instance();
     body["pcDeviceId"] = m_pc;
@@ -678,7 +685,6 @@ void RcHostService::post(const QString &path, QJsonObject body, Reply done, cons
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json; charset=utf-8");
     req.setRawHeader("Accept", "application/json");
     req.setRawHeader("User-Agent", "Aifs/1.0 (Windows; Qt)");
-    if (!loginToken.isEmpty()) req.setRawHeader("Authorization", "Bearer " + loginToken.toUtf8());
     req.setTransferTimeout(15000);
     NetProxy::apply(m_nam, req.url());
     // Never log the request or the reply: they carry the device key and the passwords

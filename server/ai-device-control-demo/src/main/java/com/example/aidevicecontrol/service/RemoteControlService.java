@@ -8,11 +8,10 @@ import com.example.aidevicecontrol.enums.UserType;
 import com.example.aidevicecontrol.repository.PcAccountDeviceRepository;
 import com.example.aidevicecontrol.repository.RemoteControlBindingRepository;
 import com.example.aidevicecontrol.repository.RemoteControlDeviceRepository;
-import com.example.aidevicecontrol.repository.UserRepository;
-import com.example.aidevicecontrol.service.PcSecurityService.ProtectState;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -27,7 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * PC 远程控制（ToDesk 式）：识别码 + 保护密码绑定 / 临时密码 / 请求对方同意 + 信令转发。画面和键鼠走两台电脑之间的 WebRTC，不经过这里。
+ * PC 远程控制（ToDesk 式）：识别码 + 设备保护密码绑定 / 临时密码 / 请求对方同意 + 信令转发。画面和键鼠走两台电脑之间的 WebRTC，不经过这里。
  *
  * <pre>
  * 被控端（host）  不用账号：pcDeviceId + 设备密钥（hostKey，只存哈希，第一次用时记下）。hostRegister → 拿到识别码；
@@ -39,16 +38,18 @@ import java.util.UUID;
  *
  * 规则：
  * <ul>
- *   <li><b>绑定</b>：输对「识别码 + 对方的保护密码」。保护密码 = 那台电脑上登录的 PC 账号的二级密码（PcSecurityService），
- *       没开启、或者还是默认值的不能绑定。绑定后连它不用密码、不用对方同意，<b>也不受「允许别人远程」开关限制</b>。
- *       解绑也要输对保护密码。对方改了 / 关了保护密码，或那台电脑换了账号登录，绑定自动失效（对比 security_stamp）。</li>
+ *   <li><b>保护密码</b>：跟着<b>这台电脑</b>（识别码）走，和 PC 登录账号的二级密码是两回事，没登录也能设置、能用。
+ *       没有默认值，要在那台电脑上自己设置；库里只存哈希。改它要先输原来的。</li>
+ *   <li><b>绑定</b>：输对「识别码 + 对方的保护密码」，对方没设置过就不能绑定。绑定后连它不用密码、不用对方同意，
+ *       <b>也不受「允许别人远程」开关限制</b>。解绑也要输对保护密码。对方改了保护密码，绑定自动失效（对比 security_stamp）；
+ *       那台电脑登录什么账号、换不换账号都不影响绑定。</li>
  *   <li><b>临时密码</b>：每台被控电脑一个，随机 6 位数字，显示在它自己屏幕上。没绑定的人输对就能直接控制，不用同意；
- *       用完一次（会话结束）自动换，被连着输错 {@value #HOST_PW_MAX_FAILS} 次也换。</li>
+ *       用完一次（会话结束）自动换，被连着输错 {@value #HOST_PW_MAX_FAILS} 次也换。<b>在被控电脑上手动换要输保护密码</b>。</li>
  *   <li><b>只输识别码</b>：给对方弹框，<b>那台电脑上有人点「同意」才连上</b>（request 里 consent=true）。</li>
  *   <li>临时密码和请求同意都受「允许别人远程」开关限制（默认开）。</li>
  *   <li>一台电脑同一时间只能被一个人控制；控制端再连别人，先结束自己上一个会话。</li>
- *   <li>一台被控电脑 10 分钟内被输错临时密码 {@value #HOST_PW_MAX_FAILS} 次、或同一个账号的保护密码被输错 {@value #SEC_MAX_FAILS} 次，
- *       这 10 分钟内对应的操作一律拒绝（密码对了也要等）。</li>
+ *   <li>一台被控电脑 10 分钟内被输错临时密码 {@value #HOST_PW_MAX_FAILS} 次、或保护密码被输错 {@value #SEC_MAX_FAILS} 次，
+ *       这 10 分钟内对应的操作一律拒绝（密码对了也要等）。别人远程输错和本机自己输错分开计，外人不能把本机锁住。</li>
  *   <li>一台控制端 10 分钟内输错 / 输了不存在的识别码 {@value #CTRL_MAX_FAILS} 次，10 分钟内不能再连（防挨个试）。</li>
  *   <li>请求同意也限次数：一个控制端 10 分钟 {@value #ASK_CTRL_MAX} 次、一台被控电脑 {@value #ASK_HOST_MAX} 次，免得被人反复弹框。</li>
  *   <li>会话靠两边各自 20 秒一次的 ping 保活：一边 {@link #ALIVE_TTL} 没 ping，另一边下次 ping 时会话结束；
@@ -56,13 +57,13 @@ import java.util.UUID;
  *   <li>发信令的人必须是会话里登记的那台电脑 + 那个身份，其余一律丢弃；被控端只能从密钥验证过的那条连接说话。</li>
  * </ul>
  *
- * <p>2026-12-24 改成现在的规则：去掉了永久密码和单独的 6 位安全码（列还在库里，不再读写）。</p>
+ * <p>2026-12-24 改成现在的规则：去掉了永久密码和单独的 6 位安全码（默认都是 888888；列还在库里，不再读写）。</p>
  */
 @Service
 public class RemoteControlService {
 
     public static final int CTRL_MAX_FAILS = 10;
-    /** Wrong protection passwords against one account / wrong temporary passwords against one host within the window before it locks. */
+    /** Wrong protection passwords against one host / wrong temporary passwords against one host within the window before it locks. */
     public static final int SEC_MAX_FAILS = 5;
     public static final int HOST_PW_MAX_FAILS = 10;
     /** "Please let me in" prompts within the window: from one controller / shown on one host. */
@@ -114,17 +115,13 @@ public class RemoteControlService {
     private final TodeskNodeService todeskNodes;
     private final TodeskTurnService todeskTurn;
     private final RemoteControlBindingRepository bindings;
-    private final UserRepository users;
-    private final PcSecurityService pcSecurity;
+    private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final ObjectMapper om = new ObjectMapper();
     private final SecureRandom random = new SecureRandom();
 
     public RemoteControlService(RemoteControlDeviceRepository repo, PcAccountDeviceRepository accountDevices,
                                 RcStateStore store, RcNotifier notifier, TodeskNodeService todeskNodes,
-                                TodeskTurnService todeskTurn, RemoteControlBindingRepository bindings,
-                                UserRepository users, PcSecurityService pcSecurity) {
-        this.users = users;
-        this.pcSecurity = pcSecurity;
+                                TodeskTurnService todeskTurn, RemoteControlBindingRepository bindings) {
         this.bindings = bindings;
         this.repo = repo;
         this.accountDevices = accountDevices;
@@ -138,14 +135,14 @@ public class RemoteControlService {
 
     /**
      * What the host itself is shown (it proved itself with its key). The temporary password is shown on its own screen;
-     * protect says whether this PC can be bound at all: none / off / default / ok (see PcSecurityService.ProtectState).
+     * protect = whether this PC's protection password has been set: set / unset (the password itself is never sent back).
      */
     private Map<String, Object> hostView(RemoteControlDevice dev) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("code", dev.getCode());
         m.put("allow", dev.isAllowIncoming());
         m.put("tempPassword", dev.getTempPassword());
-        m.put("protect", pcSecurity.protectState(owner(dev)).name().toLowerCase());
+        m.put("protect", dev.getProtectPasswordHash() == null ? "unset" : "set");
         String sid = store.get(hostKey(dev.getPcDeviceId()));
         Map<String, String> s = sid == null ? null : loadSession(sid);
         if (s != null) {
@@ -161,11 +158,8 @@ public class RemoteControlService {
      * must present the same key. allow null = leave the switch as it is (a PC registering as a host for the
      * first time starts with the switch on). Turning the switch off ends a session in progress, unless the
      * controller is bound (the switch does not apply to those).
-     *
-     * @param loggedIn the PC account logged in on this computer right now (from a valid token), null = nobody:
-     *                 then the last one stays, so a bound PC is still reachable after a reboot
      */
-    public Map<String, Object> hostRegister(String pcDeviceId, String hostKey, String name, Boolean allow, String clientIp, User loggedIn) {
+    public Map<String, Object> hostRegister(String pcDeviceId, String hostKey, String name, Boolean allow, String clientIp) {
         String id = pcDeviceId == null ? "" : pcDeviceId.trim();
         if (!id.matches("[A-Za-z0-9_\\-]{6,128}")) throw bad("RC_NO_DEVICE", "缺少电脑设备号");
         if (hostKey == null || !hostKey.matches("[A-Za-z0-9]{32,128}")) throw new RcException(403, "RC_HOST_AUTH", "被控端密钥无效");
@@ -205,10 +199,6 @@ public class RemoteControlService {
             store.delete(tempUsedKey(id));
             changed = true;
         }
-        if (loggedIn != null && loggedIn.getUserType() == UserType.VIP_CONTROL && !loggedIn.getId().equals(dev.getOwnerUserId())) {
-            dev.setOwnerUserId(loggedIn.getId());   // another account: bindings made under the previous one stop counting
-            changed = true;
-        }
         if (changed) dev = repo.save(dev);
         if (!dev.isAllowIncoming()) {
             String sid = store.get(hostKey(dev.getPcDeviceId()));
@@ -218,11 +208,29 @@ public class RemoteControlService {
         return hostView(dev);
     }
 
-    /** A new temporary password (the person at the host asked for one). */
-    public Map<String, Object> hostRefreshPassword(String pcDeviceId, String hostKey) {
+    /** A new temporary password (the person at the host asked for one): needs this PC's protection password. */
+    public Map<String, Object> hostRefreshPassword(String pcDeviceId, String hostKey, String protection) {
         RemoteControlDevice dev = hostDevice(pcDeviceId, hostKey);
+        if (dev.getProtectPasswordHash() == null) throw bad("RC_SEC_UNSET", "请先设置本机的保护密码");
+        checkLocalProtection(dev, protection);
         dev.setTempPassword(newTempPassword());
         store.delete(hostPwFailKey(dev.getCode()));
+        store.delete(tempUsedKey(dev.getPcDeviceId()));
+        return hostView(repo.save(dev));
+    }
+
+    /**
+     * Set this PC's protection password (current is not needed the first time), or change it (current must be right).
+     * A changed password makes every binding made with the old one invalid.
+     */
+    public Map<String, Object> hostSetProtection(String pcDeviceId, String hostKey, String current, String next) {
+        RemoteControlDevice dev = hostDevice(pcDeviceId, hostKey);
+        String pw = next == null ? "" : next.trim();
+        if (!pw.matches(PROTECT_FORMAT)) throw bad("RC_SEC_FORMAT", "保护密码是 6–20 位字母或数字");
+        if (pw.chars().distinct().count() == 1) throw bad("RC_SEC_WEAK", "保护密码太简单，不能全是同一个字符");
+        if (dev.getProtectPasswordHash() != null) checkLocalProtection(dev, current);
+        dev.setProtectPasswordHash(encoder.encode(pw));
+        System.out.println("🖥️ [远程控制] 本机设置了保护密码 " + dev.getCode());
         return hostView(repo.save(dev));
     }
 
@@ -304,34 +312,44 @@ public class RemoteControlService {
         return dev.getHostKeyHash() != null;
     }
 
-    // ----- 保护密码 = 被控电脑上登录的 PC 账号的二级密码 -----
+    // ----- 保护密码：跟着被控电脑走，和登录账号无关 -----
 
-    private User owner(RemoteControlDevice host) {
-        return host.getOwnerUserId() == null ? null : users.findById(host.getOwnerUserId()).orElse(null);
-    }
+    static final String PROTECT_FORMAT = "[A-Za-z0-9]{6,20}";
 
     /**
-     * 「被控电脑的账号 + 它的保护密码 + 控制端账号」的指纹；不能绑定时为 null。绑定时记下，之后对不上就失效。
+     * 「被控电脑 + 它的保护密码 + 控制端账号」的指纹；没设置保护密码时为 null。绑定时记下，之后对不上就失效。
      * 控制端用 id 不用名字：账号改名 / 删掉后别人又用了这个名字，不能接着用人家的绑定。
      */
-    private String stamp(User owner, User ctrl) {
-        if (pcSecurity.protectState(owner) != ProtectState.OK) return null;
-        return sha256Hex(owner.getId() + "|" + owner.getSecondaryPassword() + "|" + ctrl.getId());
+    private static String stamp(RemoteControlDevice host, User ctrl) {
+        if (host.getProtectPasswordHash() == null) return null;
+        return sha256Hex(host.getPcDeviceId() + "|" + host.getProtectPasswordHash() + "|" + ctrl.getId());
     }
 
-    private boolean stillBound(RemoteControlBinding b, RemoteControlDevice host, User ctrl) {
+    private static boolean stillBound(RemoteControlBinding b, RemoteControlDevice host, User ctrl) {
         if (b == null || b.getSecurityStamp() == null) return false;
-        return sameText(b.getSecurityStamp(), stamp(owner(host), ctrl));
+        return sameText(b.getSecurityStamp(), stamp(host, ctrl));
     }
 
-    /** 核对保护密码；不对就抛错并计数。按账号计数：同一个账号的几台电脑是同一个密码，不能分开给次数 */
-    private void checkProtection(RemoteControlDevice self, User owner, String password) {
-        String failKey = secFailKey(owner.getId());
+    private boolean protectionMatches(RemoteControlDevice host, String password) {
+        return password != null && !password.isBlank() && encoder.matches(password.trim(), host.getProtectPasswordHash());
+    }
+
+    /** 控制端输的（绑定 / 解绑）：不对就抛错并计数 */
+    private void checkProtection(RemoteControlDevice self, RemoteControlDevice host, String password) {
+        checkProtection(host, password, secFailKey(host.getPcDeviceId()), failCtrlKey(self.getPcDeviceId()));
+    }
+
+    /** 被控电脑上自己输的（换临时密码 / 改保护密码）：次数单独计 */
+    private void checkLocalProtection(RemoteControlDevice host, String password) {
+        checkProtection(host, password, secLocalFailKey(host.getPcDeviceId()), null);
+    }
+
+    private void checkProtection(RemoteControlDevice host, String password, String failKey, String alsoCount) {
         if (count(failKey) >= SEC_MAX_FAILS) {
             throw new RcException(429, "RC_SEC_LOCKED", "保护密码输错次数太多，请 10 分钟后再试");
         }
-        if (!pcSecurity.secondaryMatches(owner, password)) {
-            store.incr(failCtrlKey(self.getPcDeviceId()), FAIL_WINDOW);
+        if (!protectionMatches(host, password)) {
+            if (alsoCount != null) store.incr(alsoCount, FAIL_WINDOW);
             store.incr(failKey, FAIL_WINDOW);
             throw bad("RC_SEC_BAD", "保护密码不对");
         }
@@ -350,7 +368,7 @@ public class RemoteControlService {
         String code = digits(codeInput);
         String password = securityInput == null ? "" : securityInput.trim();
         if (code.length() != 9) throw bad("RC_ID_FORMAT", "识别码是 9 位数字，请检查后重输");
-        if (!password.matches("[A-Za-z0-9]{4,20}")) throw bad("RC_SEC_FORMAT", "保护密码是 4–20 位字母或数字");
+        if (!password.matches(PROTECT_FORMAT)) throw bad("RC_SEC_FORMAT", "保护密码是 6–20 位字母或数字");
         RemoteControlDevice self = ensureDevice(ctrl, ctrlPcDeviceId);
         checkCtrlNotLocked(self);
         if (self.getCode().equals(code)) throw bad("RC_SELF", "这是本机的识别码，不能绑定自己");
@@ -360,14 +378,8 @@ public class RemoteControlService {
             throw bad("RC_NO_SUCH", "识别码不存在");
         }
         if (!isServiceHost(host)) throw bad("RC_NO_HOST", "对方还没有开启远程被控");
-        User owner = owner(host);
-        switch (pcSecurity.protectState(owner)) {
-            case NONE -> throw bad("RC_SEC_NONE", "对方电脑还没登录过账号，不能绑定");
-            // 两种情况给控制端同一句话：不能让外人知道对方账号的密码还是默认的（具体是哪种，被控端自己的界面上有）
-            case OFF, DEFAULT -> throw bad("RC_SEC_OFF", "对方还没设置好保护密码，不能绑定。请对方先开启并设置");
-            default -> { }
-        }
-        checkProtection(self, owner, password);
+        if (host.getProtectPasswordHash() == null) throw bad("RC_SEC_OFF", "对方还没设置保护密码，不能绑定。请对方先在那台电脑上设置");
+        checkProtection(self, host, password);
         String user = userKey(ctrl);
         RemoteControlBinding b = bindings.findByCtrlUsernameAndHostPcDeviceId(user, host.getPcDeviceId()).orElse(null);
         if (b == null) {
@@ -375,7 +387,7 @@ public class RemoteControlService {
             b.setCtrlUsername(user);
             b.setHostPcDeviceId(host.getPcDeviceId());
         }
-        b.setSecurityStamp(stamp(owner, ctrl));
+        b.setSecurityStamp(stamp(host, ctrl));
         bindings.save(b);
         System.out.println("🖥️ [远程控制] 绑定 " + user + " → " + host.getCode());
         return bindingView(host, true);
@@ -390,13 +402,13 @@ public class RemoteControlService {
         if (b == null) return;
         if (stillBound(b, host, ctrl)) {
             checkCtrlNotLocked(self);
-            checkProtection(self, owner(host), securityInput == null ? "" : securityInput.trim());
+            checkProtection(self, host, securityInput);
         }
         bindings.delete(b);
         System.out.println("🖥️ [远程控制] 解绑 " + userKey(ctrl) + " → " + host.getCode());
     }
 
-    /** Hosts this controller account has bound: [{code, name, online, valid}] (valid = same account and same protection password on the host as when it was bound). */
+    /** Hosts this controller account has bound: [{code, name, online, valid}] (valid = the host still has the protection password it was bound with). */
     public List<Map<String, Object>> bindingList(User ctrl, String ctrlPcDeviceId) {
         ensureDevice(ctrl, ctrlPcDeviceId);
         List<Map<String, Object>> out = new ArrayList<>();
@@ -792,8 +804,9 @@ public class RemoteControlService {
     /** Host online mark (set at its handshake, refreshed by "hello", removed when its latest connection closes). */
     static String hostOnlineKey(String pc) { return "rc:hostonline:" + pc; }
     static String hostConnKey(String pc) { return "rc:hostconn:" + pc; }
-    /** By the account whose protection password was guessed at, not by PC: all its PCs share one password. */
-    static String secFailKey(Long ownerId) { return "rc:fail:sec:" + ownerId; }
+    /** Protection password guessed at by controllers / entered wrong at the host itself. */
+    static String secFailKey(String hostPc) { return "rc:fail:sec:" + hostPc; }
+    static String secLocalFailKey(String hostPc) { return "rc:fail:seclocal:" + hostPc; }
     /** Session that got in with the current temporary password. */
     static String tempUsedKey(String pc) { return "rc:tempused:" + pc; }
     static String acceptedKey(String sid) { return "rc:accepted:" + sid; }

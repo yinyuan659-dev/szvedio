@@ -66,7 +66,7 @@ QString errorKeyFor(int httpStatus, const QString &code)
         {"RC_NO_SUCH", "rc.err_no_such"}, {"RC_OFFLINE", "rc.err_offline"}, {"RC_DISABLED", "rc.err_disabled"},
         {"RC_BAD_PASSWORD", "rc.err_bad_password"}, {"RC_BUSY", "rc.err_busy"}, {"RC_TOO_MANY", "rc.err_too_many"},
         {"RC_NOT_OWNER", "rc.err_not_owner"}, {"RC_NOT_PC", "rc.err_not_owner"}, {"RC_LOGIN", "rc.err_login"},
-        {"RC_NO_HOST", "rc.err_no_host"}, {"RC_SEC_NONE", "rc.err_sec_none"}, {"RC_SEC_OFF", "rc.err_sec_off"},
+        {"RC_NO_HOST", "rc.err_no_host"}, {"RC_SEC_OFF", "rc.err_sec_off"},
         {"RC_SEC_FORMAT", "rc.err_sec_format"}, {"RC_SEC_BAD", "rc.err_sec_bad"}, {"RC_SEC_LOCKED", "rc.err_sec_locked"},
     };
     if (map.contains(code)) return map.value(code);
@@ -795,7 +795,7 @@ void RcBackend::post(const QString &path, QJsonObject body, Reply done)
 
 // ==================== Binding ====================
 // A bound PC (its ID + its protection password, checked by the backend) connects with no password and is not asked.
-// The binding belongs to the logged-in account; it stops working when that PC's protection password or account changes.
+// The binding belongs to the logged-in account; it stops working when that PC's protection password changes.
 
 void RcBackend::applyBindings(const QJsonObject &obj)
 {
@@ -829,7 +829,7 @@ void RcBackend::refreshBindings()
 void RcBackend::bind(const QString &codeInput, const QString &protectPassword)
 {
     const int n = protectPassword.trimmed().length();
-    if (digitsOf(codeInput).length() == 9 && (n < 4 || n > 20)) {
+    if (digitsOf(codeInput).length() == 9 && (n < 6 || n > 20)) {
         m_bindError = QStringLiteral("rc.err_sec_format");
         emit bindingsChanged();
         return;
