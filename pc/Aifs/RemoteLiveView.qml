@@ -13,13 +13,20 @@ import Aifs.Components 1.0
 //   - MainPage.qml 里只有一处挂载（livePanel 里，铺满，z 高于那里的整窗悬停检测层）。界面和逻辑一律写在
 //     RemoteLive*.qml 里，不要加到 MainPage.qml。
 //
+// 截图 / 慢放：和手机共用同一套（CaptureManager / SlowMotionPlayer，截图网格、慢放窗口都是原来的），只是连上后
+// 把它们的数据源换成对方电脑的画面（C++ 的 RcFrameSource），断开时换回手机。切换前后各清一次，两边的帧不会混。
+//
+// 镜像 / 旋转 / 放大：主界面的截图、慢放本来就跟着 MainPage 那组「本地画面变换」走，所以远程期间直接用那一组
+// （连上时 MainPage 把手机的存起来、归零，断开时还原），截图慢放的方向和放大自动和这里一致。
+//
 // 这里有什么：对方画面 + 收键鼠的那层（RcInputArea）+ 各种提示（等画面、重连、只看不操作、传文件进度、
 // 拖文件进来发送）+ 下面一排自己的按钮（RemoteLiveControlBar）+ 全屏 + 断开前的确认。
 // 状态只读写 RemoteControlStore。
 //
 // 键盘鼠标归谁（用户 12-12 定的）：跟着「键鼠控制」开关走。
 //   开着：鼠标在画面上 = 操作对方；鼠标一进画面，键盘也给对方（主界面的空格 / 数字键等快捷键这时不响应）。
-//   关着：只看。画面这层不吞快捷键，主界面的快捷键照常用。
+//         截图 / 慢放点下面的按钮。
+//   关着：和看手机一样。左键 / 空格截图，滚轮放大，主界面的快捷键照常用。
 Item {
     id: view
 
@@ -27,10 +34,24 @@ Item {
     property bool phoneLiveOn: false        // 手机画面正在播
     property int captureCount: 0            // 现有的截图张数（慢放有内容也算 1）
 
+    property bool slowmoRecording: false    // 慢放正在录
+    // 本地画面变换（主界面那组的当前值）。平移按「占画面区宽 / 高的比例」给，因为这里和手机画面区的大小不一样
+    property real viewZoom: 1.0
+    property real viewPanX: 0
+    property real viewPanY: 0
+    property int viewRotation: 0            // 0 / 90 / 180 / 270
+    property string viewMirror: "none"      // none / horizontal / vertical
+
     // ===== 要主界面做的事 =====
     signal holdPhoneRequested()             // 远程画面要占用实时流窗口了：停掉手机那路流、清屏
     signal releasePhoneRequested()          // 远程结束：手机那路流可以恢复了
     signal clearCapturesRequested()         // 画面来源换了（手机 ↔ 远程）：清空截图和慢放
+    signal captureSourceRequested(bool remote)              // 截图 / 慢放改从哪边取帧（一定在清空之后发）
+    signal slowmoToggleRequested()                          // 慢放：开始录 / 停止录
+    signal wheelZoomRequested(bool zoomIn, real rx, real ry)   // 滚轮放大：rx / ry = 鼠标在画面区里的位置（0–1）
+    signal zoomResetRequested()
+    signal mirrorRequested(string mode)
+    signal rotateRequested()                                // 顺时针再转 90°
 
     readonly property bool active: RemoteControlStore.liveActive
     readonly property bool fullscreenOn: active && RemoteControlStore.fullscreen
@@ -42,6 +63,12 @@ Item {
 
     // 把键盘焦点交给画面（之后按键发给对方；键鼠控制关着时这层不吞快捷键，给了也不影响主界面）
     function focusInput() { if (active) inputArea.forceActiveFocus() }
+
+    function capture() {
+        if (!RemoteControlStore.captureReady) { showHint(I18n.t("rc.snap_wait")); return }
+        EventBus.triggerCapture()
+        if (fullscreenOn) showHint(I18n.t("rc.snap_done"))   // 全屏时看不到截图网格，说一声
+    }
 
     function showHint(text) {
         hintText.text = text
@@ -63,10 +90,12 @@ Item {
             endTimer.stop()
             view.holdPhoneRequested()
             view.clearCapturesRequested()
+            view.captureSourceRequested(true)
             Qt.callLater(view.focusInput)
         } else {
             RemoteControlStore.fullscreen = false
             view.clearCapturesRequested()
+            view.captureSourceRequested(false)
             view.releasePhoneRequested()
             Qt.callLater(view.showEndNotice)      // 等结束原因也写进仓库之后再读
         }
@@ -136,13 +165,60 @@ Item {
             id: picture
             anchors.fill: parent
             anchors.bottomMargin: view.fullscreenOn ? 0 : barStrip.height
+            clip: true      // 放大后不要画到按钮栏和窗口外面去
 
-            // 对方画面：RcBackend 解码后直接送到这个 VideoOutput（按比例缩放，不拉伸）
-            VideoOutput {
-                id: remoteVideo
+            // 会被镜像 / 旋转 / 放大的那一层：画面和收键鼠的层都放在里面，鼠标位置由 Qt 按同一个变换换算回去，
+            // 所以镜像、旋转、放大以后点哪里还是对方屏幕上的哪里。
+            // 变换的写法和手机画面（MainPage 的 liveVideoPlayer）、慢放窗口一致，三处看到的方向才一样。
+            Item {
+                id: surface
+                readonly property bool sideways: view.viewRotation === 90 || view.viewRotation === 270
+                width: sideways ? picture.height : picture.width
+                height: sideways ? picture.width : picture.height
+                x: (picture.width - width) / 2 + view.viewPanX * picture.width
+                y: (picture.height - height) / 2 + view.viewPanY * picture.height
+                transform: [
+                    Rotation {
+                        origin.x: surface.width / 2
+                        origin.y: surface.height / 2
+                        angle: view.viewRotation
+                    },
+                    Scale {
+                        origin.x: surface.width / 2
+                        origin.y: surface.height / 2
+                        xScale: view.viewMirror === "horizontal" ? -view.viewZoom : view.viewZoom
+                        yScale: view.viewMirror === "vertical" ? -view.viewZoom : view.viewZoom
+                    }
+                ]
+
+                // 对方画面：RcBackend 解码后直接送到这个 VideoOutput（按比例缩放，不拉伸）
+                VideoOutput {
+                    id: remoteVideo
+                    anchors.fill: parent
+                    fillMode: VideoOutput.PreserveAspectFit
+                    Component.onCompleted: RemoteControlStore.setVideoSink(remoteVideo.videoSink)
+                }
+
+                // 鼠标 / 键盘 → 对方。盖在画面上，按画面实际占的矩形（去掉黑边）换算位置
+                RcInputArea {
+                    id: inputArea
+                    anchors.fill: remoteVideo
+                    contentRect: remoteVideo.contentRect
+                    active: RemoteControlStore.inputEnabled && RemoteControlStore.inputAvailable
+                }
+            }
+
+            // 键鼠控制关着：和看手机一样，左键截图、滚轮放大
+            MouseArea {
                 anchors.fill: parent
-                fillMode: VideoOutput.PreserveAspectFit
-                Component.onCompleted: RemoteControlStore.setVideoSink(remoteVideo.videoSink)
+                visible: !RemoteControlStore.inputEnabled
+                hoverEnabled: true
+                onClicked: view.capture()
+                onWheel: function(wheel) {
+                    wheel.accepted = true
+                    if (wheel.angleDelta.y !== 0 && width > 0 && height > 0)
+                        view.wheelZoomRequested(wheel.angleDelta.y > 0, wheel.x / width, wheel.y / height)
+                }
             }
 
             // 连上了但第一帧还没到
@@ -155,17 +231,9 @@ Item {
                 color: "#607D8B"
             }
 
-            // 鼠标 / 键盘 → 对方。盖在画面上，按画面实际占的矩形（去掉黑边）换算位置
-            RcInputArea {
-                id: inputArea
-                anchors.fill: remoteVideo
-                contentRect: remoteVideo.contentRect
-                active: RemoteControlStore.inputEnabled && RemoteControlStore.inputAvailable
-            }
-
             // 键盘现在是发给对方的：画面四周一圈绿线
             Rectangle {
-                anchors.fill: remoteVideo
+                anchors.fill: parent
                 visible: inputArea.active && inputArea.activeFocus
                 color: "transparent"
                 border.width: 2
@@ -347,7 +415,19 @@ Item {
                 anchors.leftMargin: 10
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
+                slowmoRecording: view.slowmoRecording
+                viewZoom: view.viewZoom
+                viewRotation: view.viewRotation
+                viewMirror: view.viewMirror
                 onActed: view.focusInput()
+                onCaptureRequested: view.capture()
+                onSlowmoRequested: {
+                    if (!view.slowmoRecording && !RemoteControlStore.captureReady) view.showHint(I18n.t("rc.snap_wait"))
+                    else view.slowmoToggleRequested()
+                }
+                onZoomResetRequested: view.zoomResetRequested()
+                onMirrorRequested: function(mode) { view.mirrorRequested(mode) }
+                onRotateRequested: view.rotateRequested()
                 onHintRequested: function(text) { view.showHint(text) }
                 onDisconnectRequested: {
                     // 断开会清掉这次的截图和慢放：有东西才问

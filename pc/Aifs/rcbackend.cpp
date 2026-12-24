@@ -5,6 +5,7 @@
 #include "rcpeer.h"
 #include "websocketclient.h"
 #include "rcfile.h"
+#include "rcframesource.h"
 #include "rcice.h"
 #include "rcinput.h"
 #include "rclog.h"
@@ -285,6 +286,7 @@ void RcBackend::buildViewerPeer(int gen)
     if (o.turnUris.size() != rcTurnUris(m_viewerIce).size()) RCLOG << "中转：节点 " << m_viewerStun << " 的 UDP 是通的，只用它的 UDP 中转地址";
     m_viewer = new RcPeer(RcPeer::Viewer, this);
     m_viewer->setVideoSink(m_sink);
+    m_viewer->setFrameTap([](GstSample *sample) { RcFrameSource::instance()->pushSample(sample); });   // 截图 / 慢放
     // 连上那一刻常常还取不到线路（见 viewerMediaUp 里那行「没取到」）：RcPeer 稍后从统计里取到了再报一次
     connect(m_viewer, &RcPeer::linkKnown, this, [this, gen](bool relayed) {
         if (gen != m_viewerGen || m_relayed == relayed) return;
@@ -514,7 +516,8 @@ void RcBackend::stopViewer(bool notifyPeer, const QString &errorKey)
         emit statsChanged();
     }
     if (m_sink) m_sink->setVideoFrame(QVideoFrame());   // 清掉最后一帧，别让对方桌面留在屏幕上
-    setSessionState(StateIdle);
+    setSessionState(StateIdle);            // 界面在这一步清掉截图慢放、把帧源换回手机
+    if (had) RcFrameSource::instance()->endSession();   // 所以帧库放在它后面收
     if (had && !errorKey.isEmpty()) setConnectError(errorKey);
 }
 

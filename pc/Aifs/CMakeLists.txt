@@ -114,6 +114,8 @@ qt_add_executable(Phoenix
     rcpeer.h
     rcbackend.cpp        # 远程控制：控制端（后端接口 + 信令 + RcPeer Viewer；QML 里的 RcBackend），跟着登录走
     rcbackend.h
+    rcframesource.cpp    # 远程控制：把对方画面逐帧存下来，给截图 / 慢放用（第三个 IFrameSource）
+    rcframesource.h
     rchostservice.cpp    # remote control: controlled side (RcPeer Host), independent of login; QML: RcHost
     rchostservice.h
     rcshared.cpp         # remote control: quality tiers + STUN picker shared by both sides

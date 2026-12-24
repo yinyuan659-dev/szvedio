@@ -71,6 +71,8 @@ QtObject {
     // 主界面那边的两个事实（RemoteLiveView 转过来的）。连接 / 断开之前要不要先问用户一句，看它们：
     property bool phoneLiveOn: false        // 手机画面正在播
     property int captureCount: 0            // 现有的截图张数（慢放有内容也算 1）
+    // 对方画面开始存帧了，可以截图 / 慢放（存帧在 C++ 的 RcFrameSource）
+    readonly property bool captureReady: RcFrames.ready
     // 传文件（本机 → 对方）：正在发的那个 + 刚结束那个的结果
     readonly property bool fileActive: RcBackend.fileActive
     readonly property string fileName: RcBackend.fileName

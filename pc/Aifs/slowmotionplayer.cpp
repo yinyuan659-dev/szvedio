@@ -2,6 +2,7 @@
 #include "gpupipeline.h"
 #include "gstplayer.h"
 #include "webframesource.h"
+#include "rcframesource.h"
 #include "imageprovider.h"
 #include "gstcapturedecoder.h"
 #include "naluframestore.h"
@@ -138,6 +139,8 @@ void SlowMotionPlayer::setFrameSourceObject(QObject *source)
         fs = gst;
     } else if (WebFrameSource *web = qobject_cast<WebFrameSource*>(source)) {
         fs = web;
+    } else if (RcFrameSource *rc = qobject_cast<RcFrameSource*>(source)) {
+        fs = rc;   // 远程控制：对方电脑的画面
     }
     setFrameSource(fs);
 }

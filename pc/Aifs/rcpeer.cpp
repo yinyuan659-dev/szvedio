@@ -1307,6 +1307,7 @@ int RcPeer::onNewSample(GstElement *sink, void *user)
             }
             gst_video_frame_unmap(&vf);
         }
+        if (self->m_frameTap) self->m_frameTap(sample);   // 先显示，再给截图慢放存帧
     }
     gst_sample_unref(sample);
     return GST_FLOW_OK;

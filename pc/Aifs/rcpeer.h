@@ -8,11 +8,14 @@
 #include <QTimer>
 #include <QVideoFrame>
 #include <atomic>
+#include <functional>
+#include <utility>
 
 class QVideoSink;
 typedef struct _GstElement GstElement;
 typedef struct _GstPad GstPad;
 typedef struct _GstPromise GstPromise;
+typedef struct _GstSample GstSample;
 
 /**
  * 远程控制：一条 WebRTC 连接（GStreamer webrtcbin），和信令 / 后端 / 界面都不耦合。
@@ -63,6 +66,13 @@ public:
 
     /** Viewer：画面交给谁显示（可随时换，传 nullptr = 不显示） */
     void setVideoSink(QVideoSink *sink);
+
+    /**
+     * Viewer：每解码出一帧就在取帧线程里调一次（NV12，系统内存），给截图 / 慢放存帧用（RcFrameSource）。
+     * 调用方不能阻塞，要留着用就自己加引用。start() 之前设；stop() 返回后不会再调。
+     */
+    using FrameTap = std::function<void(GstSample *)>;
+    void setFrameTap(FrameTap tap) { m_frameTap = std::move(tap); }
 
     /** Host：连接不断，换分辨率 / 帧率 / 码率（画质三档） */
     bool reconfigure(int width, int height, int fps, int bitrateKbps);
@@ -187,6 +197,7 @@ private:
 
     // Viewer 画面
     QPointer<QVideoSink> m_sink;
+    FrameTap m_frameTap;
     QMutex m_frameMutex;
     QVideoFrame m_latestFrame;
     int m_latestWidth = 0;

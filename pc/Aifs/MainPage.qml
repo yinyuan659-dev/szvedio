@@ -2766,7 +2766,7 @@ Rectangle {
                                 height: parent.height * gridCell.itemZoom
                                 
                                 source: ""
-                                fillMode: Image.Stretch  // 拉伸铺满，完全填充容器
+                                fillMode: mainPage.captureFillMode  // 手机：拉伸铺满；远程：按比例
                                 cache: false
                                 visible: gridCell.hasData
                                 asynchronous: false
@@ -3940,6 +3940,27 @@ Rectangle {
                 z: 1100
                 phoneLiveOn: mainPage.publishState === 1
                 captureCount: captureManager.count + (slowMotionPlayer.hasContent ? 1 : 0)
+                slowmoRecording: slowMotionPlayer.isRecording
+                viewZoom: mainPage.videoZoom
+                viewPanX: videoContainer.width > 0 ? mainPage.videoOffsetX / videoContainer.width : 0
+                viewPanY: videoContainer.height > 0 ? mainPage.videoOffsetY / videoContainer.height : 0
+                viewRotation: mainPage.videoRotation
+                viewMirror: mainPage.videoMirrorMode
+                onCaptureSourceRequested: function(remote) { mainPage.bindCaptureSource(remote) }
+                onSlowmoToggleRequested: {
+                    if (slowMotionPlayer.isRecording) {
+                        slowMotionPlayer.stopRecording()
+                    } else {
+                        slowMotionPlayer.startRecording()
+                        captureManager.slowMotionActive = true
+                    }
+                }
+                onWheelZoomRequested: function(zoomIn, rx, ry) {
+                    mainPage.applyWheelZoom(zoomIn, rx * videoContainer.width, ry * videoContainer.height)
+                }
+                onZoomResetRequested: mainPage.videoZoom = 1.0      // 平移会跟着被夹回 0
+                onMirrorRequested: function(mode) { mainPage.videoMirrorMode = mode }
+                onRotateRequested: mainPage.videoRotation = (mainPage.videoRotation + 90) % 360
                 onHoldPhoneRequested: mainPage.holdPhoneLive()
                 onReleasePhoneRequested: mainPage.releasePhoneLive()
                 onClearCapturesRequested: mainPage.clearCapturesForSourceSwitch()
@@ -3987,7 +4008,8 @@ Rectangle {
                                    ? parent.height : parent.width
                             height: (mainPage.videoRotation === 90 || mainPage.videoRotation === 270) 
                                     ? parent.width : parent.height
-                            fillMode: VideoOutput.Stretch
+                            // 手机：拉伸铺满；远程：按比例（桌面上的字拉变形了不好认）
+                            fillMode: mainPage.phoneLiveHeld ? VideoOutput.PreserveAspectFit : VideoOutput.Stretch
                             visible: slowMotionPlayer.hasContent
                             
                             // ⭐ 满放跟随实时流 videoZoom, 通过 slowmoZoom/slowmoOffsetX/Y 同步
@@ -5401,11 +5423,13 @@ Rectangle {
     //   CaptureManager/SlowMotionPlayer 只认 IFrameSource，UI 完全复用、只换数据源。
     function kernelBindFrameSource() {
         if (typeof webFrameSource === 'undefined' || !webFrameSource) return
+        if (RemoteControlStore.liveActive) return     // 远程占着：截图慢放正从对方画面取帧，断开时 bindCaptureSource 会换回来
         captureManager.setFrameSourceObject(webFrameSource)
         slowMotionPlayer.setFrameSourceObject(webFrameSource)
         console.log("📷 [网页内核] 截图/慢放数据源 → WebFrameSource(JPEG)")
     }
     function gstBindFrameSource() {
+        if (RemoteControlStore.liveActive) return     // 同上（stopAll → kernelStop 会走到这里）
         captureManager.setFrameSourceObject(gstPlayer)
         slowMotionPlayer.setFrameSourceObject(gstPlayer)
         console.log("📷 [GStreamer] 截图/慢放数据源 → GstPlayer(H264)")
@@ -5902,7 +5926,32 @@ Rectangle {
     //     releasePhoneLive()            = 远程结束：放行。不在这里起播——设备还在推流的话，它每秒一条的
     //                                     CONFIG_STATE 会走「开始推流」那个分支自动拉起来
     //     clearCapturesForSourceSwitch()= 画面来源换了（手机 ↔ 远程）：截图、慢放、帧库一起清（和切手机时一样）
+    //     bindCaptureSource(remote)     = 截图 / 慢放从哪边取帧。同一时刻只有一个来源
+    //     phoneView                     = 远程期间替手机保存的本地画面变换（放大 / 平移 / 镜像 / 旋转），null = 没在远程。
+    //                                     截图、慢放、网格都读 videoZoom 那一组，所以远程直接借用它，断开时还给手机
     readonly property bool phoneLiveHeld: RemoteControlStore.liveActive
+    property var phoneView: null
+    readonly property int captureFillMode: phoneLiveHeld ? Image.PreserveAspectFit : Image.Stretch
+
+    function applyLocalView(zoom, offsetX, offsetY, mirror, rotation) {
+        videoZoom = zoom            // 先放大倍数、后平移：平移按当时的倍数夹取
+        videoOffsetX = offsetX
+        videoOffsetY = offsetY
+        videoMirrorMode = mirror
+        videoRotation = rotation
+    }
+
+    function bindCaptureSource(remote) {
+        if (remote) {
+            captureManager.setFrameSourceObject(RcFrames)
+            slowMotionPlayer.setFrameSourceObject(RcFrames)
+            console.log("📷 [远程画面] 截图/慢放数据源 → RcFrameSource")
+        } else if (useWebEngineKernel) {
+            kernelBindFrameSource()
+        } else {
+            gstBindFrameSource()
+        }
+    }
 
     function holdPhoneLive() {
         console.log("🖥️ [远程画面] 占用实时流窗口：手机流停掉（publishState=" + publishState + " isConnecting=" + isConnecting + "）")
@@ -5912,10 +5961,18 @@ Rectangle {
         }
         publishState = 0
         isConnecting = false
+        if (!phoneView) {
+            phoneView = { zoom: videoZoom, x: videoOffsetX, y: videoOffsetY, mirror: videoMirrorMode, rotation: videoRotation }
+            applyLocalView(1.0, 0, 0, "none", 0)
+        }
     }
 
     function releasePhoneLive() {
         console.log("🖥️ [远程画面] 结束：手机流放行（设备在推流的话，下一条 CONFIG_STATE 自动起播）")
+        if (phoneView) {
+            applyLocalView(phoneView.zoom, phoneView.x, phoneView.y, phoneView.mirror, phoneView.rotation)
+            phoneView = null
+        }
         publishState = 0
         isConnecting = false
         noFrameSinceMs = 0
@@ -10265,6 +10322,7 @@ Rectangle {
     
     // ⭐ 发送本地视觉效果更新（时时流局部缩放）
     function sendLocalViewUpdate(zoom, offsetX, offsetY) {
+        if (mainPage.phoneView) return    // 现在放大的是远程画面，和这台手机、看它的其他电脑无关
         var deviceId = HttpClient.currentDeviceId()
         var operator = HttpClient.loggedInUsername() || ""
         if (!deviceId) return
@@ -11536,7 +11594,12 @@ Rectangle {
             
             // ⭐ 本地视觉效果（时时流局部缩放）- 其他PC操作时需要同步
             if (ptype === "localView") {
-                if (config.videoZoom !== undefined) {
+                if (config.videoZoom !== undefined && mainPage.phoneView) {
+                    // 正在看远程画面：先记下，断开后还给手机时用
+                    mainPage.phoneView.zoom = config.videoZoom
+                    mainPage.phoneView.x = config.videoOffsetX || 0
+                    mainPage.phoneView.y = config.videoOffsetY || 0
+                } else if (config.videoZoom !== undefined) {
                     var newZoom = config.videoZoom
                     var newOffsetX = config.videoOffsetX || 0
                     var newOffsetY = config.videoOffsetY || 0
@@ -12532,7 +12595,7 @@ Rectangle {
                 source: fullscreenViewerVisible && fullscreenItemIndex >= 0 
                         ? "image://capture/frame/" + fullscreenItemIndex + "/" + fullscreenDisplayFrame + "?t=" + fullscreenRefreshToken
                         : ""
-                fillMode: Image.Stretch  // 拉伸铺满，完全填充容器
+                fillMode: mainPage.captureFillMode  // 手机：拉伸铺满；远程：按比例
                 cache: false
                 asynchronous: false
                 mirror: mainPage.videoMirrorMode === "horizontal"

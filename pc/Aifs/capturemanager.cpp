@@ -3,6 +3,7 @@
 #include "imageprovider.h"
 #include "slowmotionplayer.h"
 #include "webframesource.h"
+#include "rcframesource.h"
 #include "capturedebuglog.h"
 #include "gzlog.h"
 #include <QtConcurrent>
@@ -940,6 +941,8 @@ void CaptureManager::setFrameSourceObject(QObject *source)
         fs = gst;
     } else if (WebFrameSource *web = qobject_cast<WebFrameSource*>(source)) {
         fs = web;
+    } else if (RcFrameSource *rc = qobject_cast<RcFrameSource*>(source)) {
+        fs = rc;   // 远程控制：对方电脑的画面
     }
     setFrameSource(fs);
 }
