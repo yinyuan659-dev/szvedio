@@ -42,7 +42,7 @@ QtObject {
     readonly property int stateConnecting: 1
     readonly property int stateConnected: 2
     readonly property int sessionState: RcBackend.sessionState
-    readonly property bool waitingConsent: RcBackend.waitingConsent // 用密码连接：正在等对方点「同意」
+    readonly property bool waitingConsent: RcBackend.waitingConsent // 没填密码：正在等对方点「同意」
     readonly property bool reconnecting: RcBackend.reconnecting    // 已连上后画面断了，正在自动重连（不用再输密码）
     readonly property string peerId: RcBackend.peerId
     readonly property string peerName: RcBackend.peerName
@@ -111,8 +111,9 @@ QtObject {
     }
 
     // ===== 绑定 =====
-    function bind(id, securityCode) { RcBackend.bind(id, securityCode) }
-    function unbind(id) { RcBackend.unbind(id) }
+    function bind(id, protectPassword) { RcBackend.bind(id, protectPassword) }
+    // 解绑也要输对方的保护密码；已经失效的绑定不用，留空
+    function unbind(id, protectPassword) { RcBackend.unbind(id, protectPassword) }
     function refreshBindings() { RcBackend.refreshBindings() }
     function clearBindError() { RcBackend.clearBindError() }
     function isBound(id) {
@@ -123,7 +124,7 @@ QtObject {
     }
 
     // ===== 主控操作 =====
-    // password 留空 = 连已绑定的电脑；否则是对方的永久密码（要对方同意）
+    // password = 对方的临时密码（直接连）；留空 = 已绑定的直接连，没绑定的请对方点同意
     function connectTo(id, password) { RcBackend.connectTo(id, password) }
     function cancelConnect() { RcBackend.cancelConnect() }
     function disconnect() { RcBackend.disconnectSession() }

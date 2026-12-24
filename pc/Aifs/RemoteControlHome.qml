@@ -3,7 +3,8 @@ import QtQuick.Controls
 
 // 远程控制：主界面（没在控制别人时显示；连上以后对方的画面在主界面的实时流窗口里，见 RemoteLiveView）。
 //   左卡 = 本机被控的设置（RemoteHostPanel，和登录页那块是同一个；不依赖登录）
-//   右卡 = 控制别人：输对方识别码 →「已绑定」直接连，或输连接密码（要对方同意）；用安全码绑定；已绑定 / 最近连接列表
+//   右卡 = 控制别人：输对方识别码 → 已绑定的直接连 / 带临时密码直接连 / 不带密码请对方同意；
+//          输对方的保护密码绑定（解绑也要）；已绑定 / 最近连接列表
 // 右卡只读写 RemoteControlStore，不碰 MainPage。
 Item {
     id: home
@@ -46,6 +47,17 @@ Item {
     function submitBind() {
         RemoteControlStore.clearError()
         RemoteControlStore.bind(peerIdInput.text, secInput.text)
+    }
+    // 解绑也要对方的保护密码；对方已经改过密码的（失效的）只是从列表里去掉，不用输
+    function askUnbind(row) {
+        RemoteControlStore.clearError()
+        RemoteControlStore.clearBindError()
+        if (!row.valid) {
+            RemoteControlStore.unbind(row.id, "")
+            return
+        }
+        unbindPrompt.ask(I18n.t("rc.unbind_title") + "  " + RemoteControlStore.grouped(row.id), I18n.t("rc.unbind_text"),
+                         function(pw) { RemoteControlStore.unbind(row.id, pw) })
     }
     function focusFirstInput() { peerIdInput.forceActiveFocus() }
 
@@ -271,9 +283,8 @@ Item {
                     id: peerPwInput
                     width: parent.width
                     rightPadding: 34
-                    maximumLength: 21
+                    maximumLength: 7
                     placeholderText: I18n.t("rc.peer_pw_ph")
-                    validator: RegularExpressionValidator { regularExpression: /[A-Za-z0-9 ]*/ }
                     KeyNavigation.tab: secInput
                     onAccepted: home.submit()
                     PwEye {}
@@ -339,7 +350,7 @@ Item {
                 }
                 Item { width: 1; height: 10 }
 
-                // 用安全码绑定上面填的那台电脑
+                // 用对方的保护密码绑定上面填的那台电脑
                 FieldLabel { text: I18n.t("rc.bind_hint") }
                 Item { width: 1; height: 5 }
                 Item {
@@ -349,13 +360,16 @@ Item {
                         id: secInput
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 190
+                        width: 230
                         height: 34
+                        rightPadding: 34
                         font.pixelSize: 15
-                        maximumLength: 7
+                        maximumLength: 20
                         placeholderText: I18n.t("rc.bind_sec_ph")
+                        validator: RegularExpressionValidator { regularExpression: /[A-Za-z0-9]*/ }
                         KeyNavigation.tab: peerIdInput
                         onAccepted: home.submitBind()
+                        PwEye {}
                     }
                     Rectangle {
                         id: bindBtn
@@ -385,18 +399,16 @@ Item {
                             onClicked: home.submitBind()
                         }
                     }
-                    Text {
-                        anchors.left: bindBtn.right
-                        anchors.leftMargin: 10
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        elide: Text.ElideRight
-                        visible: RemoteControlStore.bindError !== ""
-                        text: RemoteControlStore.bindError !== "" ? I18n.t(RemoteControlStore.bindError) : ""
-                        font.family: home.uiFont
-                        font.pixelSize: 12
-                        color: "#D32F2F"
-                    }
+                }
+                Text {   // 绑定 / 解绑没成功的原因：要能看全（比如「对方还没设置好保护密码」）
+                    width: parent.width
+                    topPadding: 6
+                    wrapMode: Text.Wrap
+                    visible: RemoteControlStore.bindError !== ""
+                    text: RemoteControlStore.bindError !== "" ? I18n.t(RemoteControlStore.bindError) : ""
+                    font.family: home.uiFont
+                    font.pixelSize: 12
+                    color: "#D32F2F"
                 }
                 Item { width: 1; height: 10 }
                 Rectangle { width: parent.width; height: 1; color: "#ECEFF1" }
@@ -508,7 +520,7 @@ Item {
                             visible: peerRow.isBound && !home.connecting
                             danger: true
                             text: I18n.t("rc.bound_unbind")
-                            onClicked: RemoteControlStore.unbind(peerRow.modelData.id)
+                            onClicked: home.askUnbind(peerRow.modelData)
                         }
                     }
                     Text {
@@ -557,6 +569,8 @@ Item {
             }
         }
     }
+
+    PcSecondaryPrompt { id: unbindPrompt; placeholder: I18n.t("rc.bind_sec_ph") }
 
     // ---------- 连接前的确认（盖住这一页）----------
     RemoteConfirmBox {

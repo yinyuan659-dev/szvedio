@@ -28,9 +28,10 @@ class RcFileSender;
  * Controlling needs the logged-in account (token + its WebSocket), so this follows login / logout.
  * Being controlled moved to RcHostService on 2026-12-12 and does not depend on login.
  *
- * Two ways to connect (the backend decides):
- *   - the target is bound to this account (its ID + its security code): no password, nobody is asked;
- *   - otherwise the target's connection password, and the person there has to accept (waitingConsent).
+ * Three ways to connect (the backend decides):
+ *   - the target is bound to this account (its ID + its protection password): no password, nobody is asked;
+ *   - ID + the target's temporary password: connects directly;
+ *   - ID only: the person at the other PC has to accept (waitingConsent).
  *
  * 和 GstPlayer（手机那路实时流）在代码上完全独立，互不调用。界面上两者共用主界面的实时流窗口：
  * 远程连上后那个窗口显示对方的画面（RemoteLiveView.qml），手机那路流停着，断开后恢复——这是界面层
@@ -42,7 +43,7 @@ class RcBackend : public QObject
     Q_PROPERTY(bool online READ online NOTIFY onlineChanged)                  // logged in and the backend answers
     // 主控（本机去控制别人）：0 空闲 / 1 连接中 / 2 已连上
     Q_PROPERTY(int sessionState READ sessionState NOTIFY sessionChanged)
-    // Connecting with a password: waiting for the person at the other PC to accept
+    // Connecting without a password: waiting for the person at the other PC to accept
     Q_PROPERTY(bool waitingConsent READ waitingConsent NOTIFY sessionChanged)
     // 已连上之后画面断了、正在自动重连（会话还在，不用再输密码）
     Q_PROPERTY(bool reconnecting READ reconnecting NOTIFY sessionChanged)
@@ -70,7 +71,7 @@ class RcBackend : public QObject
     // 键鼠控制（P3）：inputAvailable = 和对方的数据通道已打开；inputEnabled = 工具条上的开关
     Q_PROPERTY(bool inputAvailable READ inputAvailable NOTIFY inputChanged)
     Q_PROPERTY(bool inputEnabled READ inputEnabled WRITE setInputEnabled NOTIFY inputChanged)
-    // Bound PCs of this account: [{code, name, online, valid}] (valid = that PC has not changed its security code since)
+    // Bound PCs of this account: [{code, name, online, valid}] (valid = false: its protection password or account changed since, bind again)
     Q_PROPERTY(QVariantList bindings READ bindings NOTIFY bindingsChanged)
     Q_PROPERTY(bool bindBusy READ bindBusy NOTIFY bindingsChanged)
     Q_PROPERTY(QString bindError READ bindError NOTIFY bindingsChanged)             // I18n key
@@ -116,14 +117,14 @@ public:
     /** 退出登录：收掉会话，清空状态 */
     Q_INVOKABLE void shutdown();
 
-    /** password empty = connect to a bound PC; otherwise its connection password (it then has to accept) */
+    /** password = the other PC's temporary password; empty = it is bound, or ask the person there */
     Q_INVOKABLE void connectTo(const QString &code, const QString &password);
     Q_INVOKABLE void cancelConnect();
     Q_INVOKABLE void disconnectSession();
     Q_INVOKABLE void clearConnectError();
-    /** Bind a PC to this account with its ID + its security code */
-    Q_INVOKABLE void bind(const QString &code, const QString &securityCode);
-    Q_INVOKABLE void unbind(const QString &code);
+    /** Bind a PC to this account with its ID + its protection password; unbinding needs that password too (not for one that is no longer valid) */
+    Q_INVOKABLE void bind(const QString &code, const QString &protectPassword);
+    Q_INVOKABLE void unbind(const QString &code, const QString &protectPassword);
     Q_INVOKABLE void refreshBindings();
     Q_INVOKABLE void clearBindError();
     /** 控制端：让对方换画质（0 流畅 / 1 标准 / 2 高清 / 3 原画）、换下一块屏幕 */
@@ -159,6 +160,7 @@ private:
     void sendSignal(const QString &sessionId, const QString &type, QJsonObject extra = QJsonObject());
 
     void subscribeAndRegister();
+    void postBinding(const QString &action, const QString &code, const QString &protectPassword);
     void applyBindings(const QJsonObject &body);
     void onMessage(const QString &destination, const QJsonObject &msg);
     void routeToPeer(const QJsonObject &msg);

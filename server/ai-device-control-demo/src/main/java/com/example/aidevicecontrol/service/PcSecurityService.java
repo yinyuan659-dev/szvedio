@@ -321,6 +321,22 @@ public class PcSecurityService {
         return pc.getSecondaryPassword() != null && passwordEncoder.matches(provided.trim(), pc.getSecondaryPassword());
     }
 
+    // ----- 远程控制的「保护密码」就是二级密码（RemoteControlService 用；输错次数由那边自己计）-----
+
+    /** 二级密码能不能拿来做远程控制的保护密码：开启了，而且不是人人都知道的默认值 */
+    public ProtectState protectState(User pc) {
+        if (pc == null || pc.getUserType() != UserType.VIP_CONTROL) return ProtectState.NONE;
+        if (!pc.isPcSecondaryEnabled() || pc.getSecondaryPassword() == null) return ProtectState.OFF;
+        return matches(pc, secondaryDefault()) ? ProtectState.DEFAULT : ProtectState.OK;
+    }
+
+    public boolean secondaryMatches(User pc, String provided) {
+        return pc != null && pc.isPcSecondaryEnabled() && provided != null && !provided.isBlank() && matches(pc, provided);
+    }
+
+    /** NONE = 那台电脑还没登录过账号；OFF = 没开二级密码；DEFAULT = 还是总后台重置的默认值 */
+    public enum ProtectState { NONE, OFF, DEFAULT, OK }
+
     private static void checkFormat(String pw) {
         if (pw == null || !pw.matches("[A-Za-z0-9]{4,20}")) {
             throw new IllegalArgumentException("密码只能是 4~20 位字母或数字");

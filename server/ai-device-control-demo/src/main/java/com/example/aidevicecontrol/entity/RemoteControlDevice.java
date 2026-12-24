@@ -9,9 +9,11 @@ import java.time.LocalDateTime;
  * <p>识别码（9 位数字）第一次用远程控制时分配，之后固定不变；allow_incoming 是本机的「允许别人远程控制本机」总开关。
  * 正在进行的会话、输错次数这些短期状态在 Redis（见 RemoteControlService）。</p>
  *
- * <p>表里还有一列 temp_password（临时密码，2026-12-12 去掉了）：不再读写，列留在库里没删。</p>
+ * <p>表里还有 perm_password_hash / security_code_hash / security_version 三列（永久密码、单独的安全码，2026-12-24 去掉了）：
+ * 不再读写，列留在库里没删。</p>
  */
 @Entity
+@org.hibernate.annotations.DynamicUpdate   // 控制端登记、被控端登记、换临时密码会同时改这一行的不同列，只写改了的那几列
 @Table(name = "remote_control_device",
         uniqueConstraints = {
                 @UniqueConstraint(name = "uk_rc_pc_device", columnNames = "pc_device_id"),
@@ -51,17 +53,17 @@ public class RemoteControlDevice {
     @Column(name = "host_name", length = 100)
     private String hostName;
 
-    /** BCrypt of the connection password; null = still the default 888888. */
-    @Column(name = "perm_password_hash", length = 100)
-    private String permPasswordHash;
+    /** 临时密码：6 位随机数字，显示在被控那台电脑上。凭它能直接控制（不用对方同意），用完一次自动换。 */
+    @Column(name = "temp_password", length = 6)
+    private String tempPassword;
 
-    /** BCrypt of the security code used for binding; null = still the default 888888. */
-    @Column(name = "security_code_hash", length = 100)
-    private String securityCodeHash;
-
-    /** Bumped every time the security code changes; a binding made under an older version is no longer valid. */
-    @Column(name = "security_version")
-    private Integer securityVersion;
+    /**
+     * 这台电脑上最近登录的 PC 账号（id），绑定时要输的「保护密码」就是它的二级密码。
+     * 只能由被控端自己带着设备密钥 + 登录 token 来报（见 RemoteControlService.hostRegister）；
+     * 不能用上面的 username：那个是控制端接口按登录时报的设备号写的，设备号可以冒充。
+     */
+    @Column(name = "owner_user_id")
+    private Long ownerUserId;
 
     @Column(name = "created_at")
     private LocalDateTime createdAt;
@@ -95,12 +97,10 @@ public class RemoteControlDevice {
     public void setHostKeyHash(String hostKeyHash) { this.hostKeyHash = hostKeyHash; }
     public String getHostName() { return hostName; }
     public void setHostName(String hostName) { this.hostName = hostName; }
-    public String getPermPasswordHash() { return permPasswordHash; }
-    public void setPermPasswordHash(String permPasswordHash) { this.permPasswordHash = permPasswordHash; }
-    public String getSecurityCodeHash() { return securityCodeHash; }
-    public void setSecurityCodeHash(String securityCodeHash) { this.securityCodeHash = securityCodeHash; }
-    public int getSecurityVersion() { return securityVersion == null ? 1 : securityVersion; }
-    public void setSecurityVersion(int securityVersion) { this.securityVersion = securityVersion; }
+    public String getTempPassword() { return tempPassword; }
+    public void setTempPassword(String tempPassword) { this.tempPassword = tempPassword; }
+    public Long getOwnerUserId() { return ownerUserId; }
+    public void setOwnerUserId(Long ownerUserId) { this.ownerUserId = ownerUserId; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
 }

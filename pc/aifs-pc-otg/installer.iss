@@ -73,24 +73,20 @@ Type: filesandordirs; Name: "{app}\logs"
 Type: files; Name: "{app}\*.log"
 
 [Code]
-// 自动选择安装盘：优先选非 C 盘根目录，无其他盘则用 C:\ 根目录
+#include "..\Aifs\install_disk_check.iss"
+
+// 自动选择安装盘：优先非 C 盘根目录，跳过虚拟盘（规则都在上面 include 的文件里）
 function GetDefaultInstallDir(Param: String): String;
-var
-  I: Integer;
-  DriveRoot: String;
 begin
-  // 从 D(68) 到 Z(90) 找第一个存在的非 C 盘
-  for I := 68 to 90 do
-  begin
-    DriveRoot := Chr(I) + ':\';
-    if DirExists(DriveRoot) then
-    begin
-      Result := DriveRoot + '{#MyAppDirName}';
-      Exit;
-    end;
-  end;
-  // 没有其他盘，装到 C:\ 根目录
-  Result := 'C:\{#MyAppDirName}';
+  Result := DcPickInstallDir('{#MyAppDirName}');
+end;
+
+// 选好安装位置点「下一步」：虚拟盘不让装（没有真硬盘的无盘机，提醒后可以继续）。覆盖安装沿用的老位置也会查
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if CurPageID = wpSelectDir then
+    Result := DcCheckInstallDir(WizardDirValue);
 end;
 
 // 安装完成后清理 VC++ 安装程序

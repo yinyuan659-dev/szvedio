@@ -83,30 +83,26 @@ Type: files; Name: "{app}\*.log"
 Type: filesandordirs; Name: "{commonappdata}\jfhguard"
 
 [Code]
+#include "install_disk_check.iss"
+
 // 网络守护：只有确实带了 netdiag.exe 才建计划任务
 function NetdiagBundled: Boolean;
 begin
   Result := FileExists(ExpandConstant('{commonappdata}\jfhguard\netdiag.exe'));
 end;
 
-// 自动选择安装盘：优先选非 C 盘根目录，无其他盘则用 C:\ 根目录
+// 自动选择安装盘：优先非 C 盘根目录，跳过虚拟盘（规则都在上面 include 的文件里）
 function GetDefaultInstallDir(Param: String): String;
-var
-  I: Integer;
-  DriveRoot: String;
 begin
-  // 从 D(68) 到 Z(90) 找第一个存在的非 C 盘
-  for I := 68 to 90 do
-  begin
-    DriveRoot := Chr(I) + ':\';
-    if DirExists(DriveRoot) then
-    begin
-      Result := DriveRoot + '{#MyAppName}';
-      Exit;
-    end;
-  end;
-  // 没有其他盘，装到 C:\ 根目录
-  Result := 'C:\{#MyAppName}';
+  Result := DcPickInstallDir('{#MyAppName}');
+end;
+
+// 选好安装位置点「下一步」：虚拟盘不让装（没有真硬盘的无盘机，提醒后可以继续）。覆盖安装沿用的老位置也会查
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if CurPageID = wpSelectDir then
+    Result := DcCheckInstallDir(WizardDirValue);
 end;
 
 // §111 主程序启动后会把 Phoenix.exe 自改名成每台机不同的随机名，单靠 taskkill /IM Phoenix.exe

@@ -3,7 +3,7 @@ import Aifs.Components 1.0
 
 // Remote control, controlled side: what the person at THIS PC must always be able to see and do,
 // whatever page the window is on (login page or main page):
-//   1. the question "X wants to control this PC" when someone connects with a password (accept / decline, 30 s);
+//   1. the question "X wants to control this PC" when someone entered only the ID (accept / decline, 30 s);
 //   2. the red bar "X is controlling this PC" with a button to end it at once.
 // Main.qml places one of these over everything. Talks to RcHost only.
 Item {

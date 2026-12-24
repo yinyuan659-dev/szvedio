@@ -36,7 +36,7 @@ namespace {
 
 enum { StateIdle = 0, StateConnecting = 1, StateConnected = 2 };
 
-// Waiting for the other side to appear: bound = it answers by itself; with a password a person there has to accept
+// Waiting for the other side to appear: it answers by itself, unless a person there has to accept first
 const int kConnectTimeoutMs = 25000;
 const int kConsentTimeoutMs = 45000;
 
@@ -66,7 +66,7 @@ QString errorKeyFor(int httpStatus, const QString &code)
         {"RC_NO_SUCH", "rc.err_no_such"}, {"RC_OFFLINE", "rc.err_offline"}, {"RC_DISABLED", "rc.err_disabled"},
         {"RC_BAD_PASSWORD", "rc.err_bad_password"}, {"RC_BUSY", "rc.err_busy"}, {"RC_TOO_MANY", "rc.err_too_many"},
         {"RC_NOT_OWNER", "rc.err_not_owner"}, {"RC_NOT_PC", "rc.err_not_owner"}, {"RC_LOGIN", "rc.err_login"},
-        {"RC_NOT_BOUND", "rc.err_not_bound"}, {"RC_BIND_EXPIRED", "rc.err_bind_expired"}, {"RC_NO_HOST", "rc.err_no_host"},
+        {"RC_NO_HOST", "rc.err_no_host"}, {"RC_SEC_NONE", "rc.err_sec_none"}, {"RC_SEC_OFF", "rc.err_sec_off"},
         {"RC_SEC_FORMAT", "rc.err_sec_format"}, {"RC_SEC_BAD", "rc.err_sec_bad"}, {"RC_SEC_LOCKED", "rc.err_sec_locked"},
     };
     if (map.contains(code)) return map.value(code);
@@ -119,7 +119,7 @@ RcBackend::RcBackend(QObject *parent)
     m_connectTimeout.setInterval(kConnectTimeoutMs);
     connect(&m_connectTimeout, &QTimer::timeout, this, [this]() {
         if (m_sessionState != StateConnecting) return;
-        // Asked with a password and nobody at the other PC answered in time
+        // Asked, and nobody at the other PC answered in time
         stopViewer(true, m_waitingConsent ? QStringLiteral("rc.err_no_answer") : QStringLiteral("rc.err_timeout"));
     });
 }
@@ -192,16 +192,15 @@ void RcBackend::connectTo(const QString &codeInput, const QString &passwordInput
 {
     if (m_sessionState != StateIdle) return;
     const QString code = digitsOf(codeInput);
-    // Empty password = "I bound this PC" (the backend checks). Otherwise the other PC's connection password
-    // (6–20 letters / digits; spaces typed by habit are dropped); the other side then has to accept.
-    QString password = passwordInput;
-    password.remove(QLatin1Char(' '));
+    // The other PC's temporary password, 6 digits (shown there in groups: spaces are dropped). Empty = the backend
+    // lets a bound controller straight in and asks the person there for anyone else.
+    const QString password = digitsOf(passwordInput);
     if (code.length() != 9) { setConnectError(QStringLiteral("rc.err_id_format")); return; }
-    if (!password.isEmpty() && (password.length() < 6 || password.length() > 20)) { setConnectError(QStringLiteral("rc.err_pw_format")); return; }
+    if (!password.isEmpty() && password.length() != 6) { setConnectError(QStringLiteral("rc.err_pw_format")); return; }
     if (!m_active || !m_online) { setConnectError(QStringLiteral("rc.err_server")); return; }
 
     setConnectError(QString());
-    RCLOG << "发起连接 → " << code << (password.isEmpty() ? "（已绑定，不用密码）" : "（用密码，要对方同意）");
+    RCLOG << "发起连接 → " << code << (password.isEmpty() ? "（没填密码：绑定过就直接连，否则请对方同意）" : "（临时密码）");
     m_waitingConsent = false;
     m_connectTimeout.setInterval(kConnectTimeoutMs);
     m_peerId = code;
@@ -238,7 +237,7 @@ void RcBackend::connectTo(const QString &codeInput, const QString &passwordInput
         m_peerName = obj.value("peerName").toString();
         m_viewerIce = obj.value("iceServers").toArray();
         if (obj.value("consent").toBool()) {
-            // Password connection: the person at the other PC has 30 s to accept; wait a little longer than that
+            // The person at the other PC has 30 s to accept; wait a little longer than that
             m_waitingConsent = true;
             m_connectTimeout.start(kConsentTimeoutMs);
             RCLOG << "等对方点同意…";
@@ -712,6 +711,7 @@ void RcBackend::onMessage(const QString &destination, const QJsonObject &msg)
             QString key = QStringLiteral("rc.err_peer_ended");
             if (reason == QLatin1String("host_disabled")) key = QStringLiteral("rc.err_disabled");
             else if (reason == QLatin1String("rejected")) key = QStringLiteral("rc.err_rejected");
+            else if (reason == QLatin1String("host_busy")) key = QStringLiteral("rc.err_busy");
             else if (reason == QLatin1String("no_answer")) key = QStringLiteral("rc.err_no_answer");
             else if (reason == QLatin1String("peer_lost") || reason == QLatin1String("expired")) key = QStringLiteral("rc.err_lost");
             else if (reason == QLatin1String("replaced")) key.clear();
@@ -779,7 +779,7 @@ void RcBackend::post(const QString &path, QJsonObject body, Reply done)
     req.setRawHeader("Authorization", "Bearer " + http->authToken().toUtf8());
     req.setTransferTimeout(15000);
     NetProxy::apply(m_nam, req.url());
-    // 不打印请求体 / 回包：里面有连接密码、安全码
+    // 不打印请求体 / 回包：里面有临时密码、保护密码
     QNetworkReply *reply = m_nam->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
     connect(reply, &QNetworkReply::finished, this, [reply, done, path]() {
         reply->deleteLater();
@@ -794,8 +794,8 @@ void RcBackend::post(const QString &path, QJsonObject body, Reply done)
 }
 
 // ==================== Binding ====================
-// A bound PC (its ID + its security code, checked by the backend) connects with no password and is not asked.
-// The binding belongs to the logged-in account; it stops working when that PC changes its security code.
+// A bound PC (its ID + its protection password, checked by the backend) connects with no password and is not asked.
+// The binding belongs to the logged-in account; it stops working when that PC's protection password or account changes.
 
 void RcBackend::applyBindings(const QJsonObject &obj)
 {
@@ -826,42 +826,53 @@ void RcBackend::refreshBindings()
     });
 }
 
-void RcBackend::bind(const QString &codeInput, const QString &securityInput)
+void RcBackend::bind(const QString &codeInput, const QString &protectPassword)
+{
+    const int n = protectPassword.trimmed().length();
+    if (digitsOf(codeInput).length() == 9 && (n < 4 || n > 20)) {
+        m_bindError = QStringLiteral("rc.err_sec_format");
+        emit bindingsChanged();
+        return;
+    }
+    postBinding(QStringLiteral("bind"), codeInput, protectPassword);
+}
+
+void RcBackend::unbind(const QString &codeInput, const QString &protectPassword)
+{
+    postBinding(QStringLiteral("unbind"), codeInput, protectPassword);
+}
+
+void RcBackend::postBinding(const QString &action, const QString &codeInput, const QString &protectPassword)
 {
     if (m_bindBusy) return;
     const QString code = digitsOf(codeInput);
-    const QString security = digitsOf(securityInput);
-    const auto fail = [this](const QString &key) { m_bindError = key; emit bindingsChanged(); };
-    if (code.length() != 9) return fail(QStringLiteral("rc.err_id_format"));
-    if (security.length() != 6) return fail(QStringLiteral("rc.err_sec_format"));
-    if (!m_active) return fail(QStringLiteral("rc.err_server"));
+    if (code.length() != 9 || !m_active) {
+        m_bindError = m_active ? QStringLiteral("rc.err_id_format") : QStringLiteral("rc.err_server");
+        emit bindingsChanged();
+        return;
+    }
     m_bindBusy = true;
     m_bindError.clear();
     emit bindingsChanged();
-    RCLOG << "绑定 → " << code;
-    post(QStringLiteral("/api/binding/rc/bind"), QJsonObject{{"code", code}, {"security", security}},
-         [this, code](int status, const QJsonObject &obj) {
+    RCLOG << action << " → " << code;
+    post(QStringLiteral("/api/binding/rc/") + action, QJsonObject{{"code", code}, {"security", protectPassword.trimmed()}},
+         [this, action, code](int status, const QJsonObject &obj) {
+        if (!m_active) return;   // logged out meanwhile: shutdown() already reset this
         m_bindBusy = false;
-        if (status != 200 || !obj.contains("code")) {
-            RCLOG << "绑定失败 http=" << status << " " << obj.value("code").toString();
+        if (status != 200) {
+            RCLOG << action << " 失败 http=" << status << " " << obj.value("code").toString();
             m_bindError = errorKeyFor(status, obj.value("code").toString());
             emit bindingsChanged();
             return;
         }
-        RCLOG << "已绑定 " << code;
+        RCLOG << action << " 成功 " << code;
+        if (action == QLatin1String("unbind")) {
+            applyBindings(obj);   // the reply is the new list
+            return;
+        }
         emit bindingsChanged();
         emit bound(code);
         refreshBindings();
-    });
-}
-
-void RcBackend::unbind(const QString &codeInput)
-{
-    const QString code = digitsOf(codeInput);
-    if (code.length() != 9 || !m_active) return;
-    RCLOG << "解绑 → " << code;
-    post(QStringLiteral("/api/binding/rc/unbind"), QJsonObject{{"code", code}}, [this](int status, const QJsonObject &obj) {
-        if (m_active && status == 200 && obj.contains("list")) applyBindings(obj);
     });
 }
 

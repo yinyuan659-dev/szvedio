@@ -33,7 +33,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * PC 远程控制后端的通用规则：识别码 / 连接许可 / 信令转发 / 会话收场。
- * 这里的控制端都没绑定，用默认连接密码连（对方要同意）；绑定、安全码、改密码这些见 RemoteControlHostTest。
+ * 这里的控制端都没绑定，用对方的临时密码连；绑定、保护密码、请求同意、开关这些见 RemoteControlHostTest。
  */
 class RemoteControlServiceTest {
 
@@ -63,7 +63,8 @@ class RemoteControlServiceTest {
     /** 被控端在信令里的身份（它没有账号）和它那条连接的类型 */
     static final String HOST_USER = RemoteControlService.HOST_USER_PREFIX + HOST_PC;
     static final String HOST_CONN = RemoteControlService.CLIENT_HOST;
-    static final String PW = RemoteControlService.DEFAULT_PERM_PASSWORD;
+    /** 被控端的临时密码：固定成这个，测试好写（线上是随机的，用完会换） */
+    static final String PW = "135790";
 
     MemStore store;
     List<Sent> sent;
@@ -113,7 +114,8 @@ class RemoteControlServiceTest {
                 "username", "9999999999:" + inv.getArgument(1), "credential", "cred"));
         // 没人绑定过任何电脑（mock 默认查不到绑定）
         svc = new RemoteControlService(repo, accountDevices, store, (pc, msg) -> sent.add(new Sent(pc, msg)), nodes, turn,
-                mock(com.example.aidevicecontrol.repository.RemoteControlBindingRepository.class));
+                mock(com.example.aidevicecontrol.repository.RemoteControlBindingRepository.class),
+                mock(com.example.aidevicecontrol.repository.UserRepository.class), RemoteControlHostTest.pcSecurity());
 
         ctrlUser = pcUser(2, "kefu01");
         otherUser = pcUser(3, "zhangsan");
@@ -125,8 +127,9 @@ class RemoteControlServiceTest {
 
     /** 被控端登记（开关开着）、它自己的信令连接连上 */
     Map<String, Object> hostOnlineAllowed() {
-        Map<String, Object> h = svc.hostRegister(HOST_PC, KEY, "老王的电脑", true, IP);
+        Map<String, Object> h = svc.hostRegister(HOST_PC, KEY, "老王的电脑", true, IP, null);
         svc.hostConnected(HOST_PC);
+        rows.get(HOST_PC).setTempPassword(PW);
         return h;
     }
 
@@ -164,9 +167,9 @@ class RemoteControlServiceTest {
         assertEquals(code, rows.get(CTRL_PC).getCode(), "识别码固定不变");
         assertFalse(rows.get(CTRL_PC).isAllowIncoming());
 
-        // 只登录当过控制端的电脑不是被控端：默认密码连不了它，也绑不了它（去掉老规则后必须是这样）
+        // 只登录当过控制端的电脑不是被控端：连不了它，也绑不了它
         assertEquals("RC_NO_HOST", errCode(() -> svc.connect(otherUser, OTHER_PC, code, PW)));
-        assertEquals("RC_NO_HOST", errCode(() -> svc.bind(otherUser, OTHER_PC, code, RemoteControlService.DEFAULT_SECURITY_CODE)));
+        assertEquals("RC_NO_HOST", errCode(() -> svc.bind(otherUser, OTHER_PC, code, "abc123")));
         assertTrue(sent.isEmpty());
     }
 
@@ -199,7 +202,6 @@ class RemoteControlServiceTest {
     void connectCreatesSessionAndNotifiesHost() {
         when(nodes.hosts()).thenReturn(List.of("1.2.3.4"));
         Map<String, Object> h = hostOnlineAllowed();
-        assertFalse(h.containsKey("password"), "被控端拿不到任何密码原文");
         // 识别码带空格输入（界面上是 3 位一组显示的）也认
         Map<String, Object> r = svc.connect(ctrlUser, CTRL_PC, spaced((String) h.get("code")), PW);
 
@@ -207,7 +209,7 @@ class RemoteControlServiceTest {
         assertNotNull(sid);
         assertEquals(h.get("code"), r.get("peerCode"));
         assertEquals("老王的电脑", r.get("peerName"));
-        assertEquals(true, r.get("consent"), "用密码连：要对方同意");
+        assertEquals(false, r.get("consent"), "临时密码对了：直接连，不用对方同意");
         assertEquals(false, r.get("bound"));
         List<?> ice = (List<?>) r.get("iceServers");
         assertEquals(Map.of("urls", List.of("stun:1.2.3.4:3478")), ice.get(0), "勾了 ToDesk 的节点排在最前：先是打洞");
@@ -223,10 +225,11 @@ class RemoteControlServiceTest {
         assertEquals(rows.get(CTRL_PC).getCode(), req.get(0).get("peerCode"));
         assertEquals("ke***1", req.get(0).get("peerName"), "对方看到的是打码账号");
         assertEquals(ice, req.get(0).get("iceServers"));
-        assertEquals(true, req.get(0).get("consent"));
-        assertFalse(req.get(0).containsKey("password"));
+        assertEquals(false, req.get(0).get("consent"));
+        assertEquals(false, req.get(0).get("bound"));
+        assertFalse(req.get(0).containsValue(PW));
 
-        Map<?, ?> incoming = (Map<?, ?>) svc.hostRegister(HOST_PC, KEY, "老王的电脑", null, IP).get("incoming");
+        Map<?, ?> incoming = (Map<?, ?>) svc.hostRegister(HOST_PC, KEY, "老王的电脑", null, IP, null).get("incoming");
         assertEquals(sid, incoming.get("sessionId"), "被控端重新登记能看到正在进行的会话");
     }
 
@@ -237,7 +240,7 @@ class RemoteControlServiceTest {
     @Test
     void connectRejections() {
         // 被控端登记了，但开关关着、信令连接也没连
-        String code = (String) svc.hostRegister(HOST_PC, KEY, "老王的电脑", false, IP).get("code");
+        String code = (String) svc.hostRegister(HOST_PC, KEY, "老王的电脑", false, IP, null).get("code");
         svc.bindingList(ctrlUser, CTRL_PC);
         String selfCode = rows.get(CTRL_PC).getCode();
 
@@ -251,7 +254,7 @@ class RemoteControlServiceTest {
         svc.hostConnected(HOST_PC);
         assertEquals("RC_DISABLED", errCode(() -> svc.connect(ctrlUser, CTRL_PC, code, PW)), "对方没开「允许」");
 
-        svc.hostRegister(HOST_PC, KEY, "老王的电脑", true, IP);
+        svc.hostRegister(HOST_PC, KEY, "老王的电脑", true, IP, null);
         assertEquals("RC_BAD_PASSWORD", errCode(() -> svc.connect(ctrlUser, CTRL_PC, code, "000000")));
         assertTrue(sentTo(HOST_PC, "request").isEmpty(), "没连上不打扰被控端");
         assertNull(store.get(RemoteControlService.hostKey(HOST_PC)));
@@ -284,6 +287,7 @@ class RemoteControlServiceTest {
         String sid1 = connectOk();
         sent.clear();
         String code = rows.get(HOST_PC).getCode();
+        rows.get(HOST_PC).setTempPassword(PW);
         String sid2 = (String) svc.connect(ctrlUser, CTRL_PC, code, PW).get("sessionId");
         assertNotEquals(sid1, sid2);
         assertEquals("replaced", sentTo(HOST_PC, "bye").get(0).get("reason"));
@@ -339,20 +343,24 @@ class RemoteControlServiceTest {
         svc.signal("kefu01", CTRL_PC, sig(sid, "bye"));
         assertEquals(1, sentTo(HOST_PC, "bye").size());
         assertEquals(1, sentTo(CTRL_PC, "bye").size());
-        assertTrue(sentTo(HOST_PC, "password_changed").isEmpty(), "没有临时密码了：被控结束不换任何密码");
+        assertEquals(1, sentTo(HOST_PC, "password_changed").size(), "临时密码用过就换，只告诉被控端换了");
+        assertEquals(1, sentTo(HOST_PC, "password_changed").get(0).size(), "推的消息里没有新密码");
         assertNull(store.get(RemoteControlService.sessionKey(sid)));
         assertNull(store.get(RemoteControlService.hostKey(HOST_PC)));
         assertNull(store.get(RemoteControlService.ctrlKey(CTRL_PC)));
 
         String code = rows.get(HOST_PC).getCode();
-        assertNotNull(svc.connect(otherUser, OTHER_PC, code, PW).get("sessionId"), "结束后别人可以连，连接密码没变");
+        String now = rows.get(HOST_PC).getTempPassword();
+        assertNotEquals(PW, now);
+        assertEquals("RC_BAD_PASSWORD", errCode(() -> svc.connect(otherUser, OTHER_PC, code, PW)), "用过的不能再用");
+        assertNotNull(svc.connect(otherUser, OTHER_PC, code, now).get("sessionId"), "结束后别人可以用新的连");
     }
 
     @Test
     void restEndOnlyByParties() {
         String sid = connectOk();
         assertEquals("RC_NOT_PARTY", errCode(() -> svc.end(otherUser, OTHER_PC, sid)));
-        svc.hostRegister("PC_HOST0002", KEY, "另一台", true, IP);
+        svc.hostRegister("PC_HOST0002", KEY, "另一台", true, IP, null);
         assertEquals("RC_NOT_PARTY", errCode(() -> svc.hostEnd("PC_HOST0002", KEY, sid)), "别的被控端也结束不了");
         assertNotNull(store.get(RemoteControlService.sessionKey(sid)));
         svc.end(ctrlUser, CTRL_PC, sid);
@@ -382,7 +390,7 @@ class RemoteControlServiceTest {
     void turningAllowOffEndsIncomingSession() {
         String sid = connectOk();
         sent.clear();
-        Map<String, Object> r = svc.hostRegister(HOST_PC, KEY, "老王的电脑", false, IP);
+        Map<String, Object> r = svc.hostRegister(HOST_PC, KEY, "老王的电脑", false, IP, null);
         assertEquals(false, r.get("allow"));
         assertFalse(r.containsKey("incoming"));
         assertEquals("host_disabled", sentTo(CTRL_PC, "bye").get(0).get("reason"));

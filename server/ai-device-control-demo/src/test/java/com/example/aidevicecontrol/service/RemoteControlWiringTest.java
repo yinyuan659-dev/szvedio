@@ -62,6 +62,7 @@ class RemoteControlWiringTest {
             bf.registerSingleton("jwtUtil", mock(JwtUtil.class));
             bf.registerSingleton("tokenRevocationService", mock(TokenRevocationService.class));
             bf.registerSingleton("systemConfigService", mock(SystemConfigService.class));
+            bf.registerSingleton("pcSecurityService", mock(PcSecurityService.class));
             ctx.register(RedisRcStateStore.class, TodeskNodeService.class, TodeskTurnService.class, RemoteControlService.class,
                     RemoteControlWsController.class, RemoteControlController.class,
                     com.example.aidevicecontrol.controller.TodeskAdminController.class);

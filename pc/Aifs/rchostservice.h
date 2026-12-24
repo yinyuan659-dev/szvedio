@@ -20,16 +20,19 @@ class WebSocketClient;
  * Remote control, controlled side ("this PC can be controlled"). QML name: RcHost.
  *
  * Independent of login: it starts with the program (the login page is enough) and keeps running through
- * login / logout. Phoenix already starts with Windows, so a PC that enabled this stays reachable after a reboot.
+ * login / logout. Phoenix already starts with Windows, so the PC stays reachable after a reboot.
  *
  * Identity: pcDeviceId + a device key (hostKey) instead of an account. REST: /api/binding/rc/host/*.
  * Signalling: its own WebSocket connection (clientType=rchost) on /topic/pc/{pcDeviceId}/rc.
  *
- * Who may connect (the backend decides, see RemoteControlService):
- *   - a controller that bound this PC with its ID + security code: connects directly, nobody is asked;
- *   - anyone else needs this PC's connection password (888888 until it is changed here; changing it needs the
- *     current security code), and the request arrives with consent=true: the person at this PC has to accept
- *     (pending* below) before anything is captured or sent.
+ * Who may connect (the backend decides, see RemoteControlService; rules of 2026-12-24):
+ *   - a controller that bound this PC with its ID + protection password: connects directly, nobody is asked, and
+ *     the "allow" switch does not apply. The protection password is the secondary password of the PC account
+ *     logged in here, so nothing is set in this class: it only shows whether binding is possible (protect);
+ *   - ID + this PC's temporary password (6 random digits, shown here, replaced after every use): connects directly;
+ *   - ID only: the request arrives with consent=true and the person at this PC has to accept (pending* below)
+ *     before anything is captured or sent.
+ *   The last two only while "allow" is on (it is on by default).
  *
  * The media connection itself is RcPeer(Host); RcBackend is the controlling side and no longer hosts.
  */
@@ -39,18 +42,17 @@ class RcHostService : public QObject
     Q_PROPERTY(bool online READ online NOTIFY onlineChanged)                      // registered and the signalling connection is up
     Q_PROPERTY(QString localId READ localId NOTIFY localChanged)
     Q_PROPERTY(bool allowIncoming READ allowIncoming NOTIFY localChanged)
-    Q_PROPERTY(bool permDefault READ permDefault NOTIFY localChanged)             // connection password is still 888888
-    Q_PROPERTY(bool securityDefault READ securityDefault NOTIFY localChanged)     // security code is still 888888
-    // Result of the last settings operation: I18n keys, cleared after a few seconds
-    Q_PROPERTY(QString errorKey READ errorKey NOTIFY noticeChanged)
-    Q_PROPERTY(QString doneKey READ doneKey NOTIFY noticeChanged)
+    Q_PROPERTY(QString tempPassword READ tempPassword NOTIFY localChanged)
+    // Can this PC be bound: "ok" / "off" (no secondary password) / "default" (still the well-known one) / "none" (nobody has logged in here)
+    Q_PROPERTY(QString protect READ protect NOTIFY localChanged)
+    Q_PROPERTY(QString errorKey READ errorKey NOTIFY noticeChanged)               // I18n key, cleared after a few seconds
     Q_PROPERTY(bool busy READ busy NOTIFY noticeChanged)
     // Being controlled right now
     Q_PROPERTY(bool incomingActive READ incomingActive NOTIFY incomingChanged)
     Q_PROPERTY(QString incomingPeerId READ incomingPeerId NOTIFY incomingChanged)
     Q_PROPERTY(QString incomingPeerName READ incomingPeerName NOTIFY incomingChanged)
     Q_PROPERTY(int incomingSeconds READ incomingSeconds NOTIFY incomingSecondsChanged)
-    // Someone asked to connect with a password: waiting for the person at this PC
+    // Someone asked to connect without a password: waiting for the person at this PC
     Q_PROPERTY(bool pendingActive READ pendingActive NOTIFY pendingChanged)
     Q_PROPERTY(QString pendingPeerId READ pendingPeerId NOTIFY pendingChanged)
     Q_PROPERTY(QString pendingPeerName READ pendingPeerName NOTIFY pendingChanged)
@@ -62,10 +64,9 @@ public:
     bool online() const { return m_registered && m_wsUp; }
     QString localId() const { return m_localId; }
     bool allowIncoming() const { return m_allow; }
-    bool permDefault() const { return m_permDefault; }
-    bool securityDefault() const { return m_securityDefault; }
+    QString tempPassword() const { return m_tempPassword; }
+    QString protect() const { return m_protect; }
     QString errorKey() const { return m_errorKey; }
-    QString doneKey() const { return m_doneKey; }
     bool busy() const { return m_busy; }
     bool incomingActive() const { return !m_hostSession.isEmpty(); }
     QString incomingPeerId() const { return m_incomingPeerId; }
@@ -79,11 +80,10 @@ public:
     /** Call once when the program starts (no login needed). */
     Q_INVOKABLE void start();
     Q_INVOKABLE void setAllowIncoming(bool allow);
-    /** Change the connection password (6–20 letters / digits). The current security code has to be right. */
-    Q_INVOKABLE void setPermPassword(const QString &securityCode, const QString &password);
-    /** The current code has to be right. Changing it invalidates every controller's binding to this PC. */
-    Q_INVOKABLE void changeSecurityCode(const QString &current, const QString &next);
-    Q_INVOKABLE void clearNotice();
+    /** A new temporary password. */
+    Q_INVOKABLE void refreshPassword();
+    /** The settings panel was opened: fetch what may have changed elsewhere (e.g. the protection password). */
+    Q_INVOKABLE void refresh();
     Q_INVOKABLE void acceptPending();
     Q_INVOKABLE void rejectPending();
     Q_INVOKABLE void endIncoming();
@@ -101,14 +101,14 @@ private:
     explicit RcHostService(QObject *parent = nullptr);
 
     using Reply = std::function<void(int httpStatus, const QJsonObject &body)>;
-    void post(const QString &path, QJsonObject body, Reply done);
+    void post(const QString &path, QJsonObject body, Reply done, const QString &loginToken = QString());
     void sendSignal(const QString &sessionId, const QString &type, QJsonObject extra = QJsonObject());
 
-    void registerSelf(bool sendAllow);
+    void registerSelf(bool sendAllow, bool sendLogin = true);
     void applyLocal(const QJsonObject &body);
     void setRegistered(bool registered);
     void connectSignalling();
-    void setNotice(const QString &errorKey, const QString &doneKey);
+    void setNotice(const QString &errorKey);
     void onMessage(const QString &destination, const QJsonObject &msg);
     void onRequest(const QJsonObject &msg);
     void clearPending();
@@ -128,16 +128,16 @@ private:
     WebSocketClient *m_ws = nullptr;
     bool m_started = false;
     bool m_registered = false;
+    bool m_checkStale = true;        // see registerSelf
     bool m_wsUp = false;
     QString m_pc;            // pcDeviceId
     QString m_key;           // device key; never logged
     QString m_subscribed;
     QString m_localId;
-    bool m_allow = false;
-    bool m_permDefault = true;
-    bool m_securityDefault = true;
+    bool m_allow = true;
+    QString m_tempPassword;  // never logged
+    QString m_protect;
     QString m_errorKey;
-    QString m_doneKey;
     bool m_busy = false;
     QTimer m_noticeTimer;
     QTimer m_retryTimer;     // registration failed: try again
@@ -156,6 +156,7 @@ private:
     // Current session
     RcPeer *m_host = nullptr;
     QString m_hostSession;
+    bool m_incomingBound = false;    // the controller is a bound one: turning "allow" off does not end it
     QString m_incomingPeerId;
     QString m_incomingPeerName;
     int m_incomingSeconds = 0;

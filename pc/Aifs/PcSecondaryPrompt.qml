@@ -15,6 +15,7 @@ Popup {
 
     property string title: ""
     property string message: ""
+    property string placeholder: "请输入" + HttpClient.pcSecondaryName()   // 输的不是自己的二级密码时改掉（远程控制解绑：对方的）
     property var callback: null
     property var cancelCallback: null
 
@@ -80,7 +81,7 @@ Popup {
             width: root.width - 40
             height: 36
             rightPadding: 30
-            placeholderText: "请输入" + HttpClient.pcSecondaryName()
+            placeholderText: root.placeholder
             font.pixelSize: 14
             maximumLength: 20
             onAccepted: root.submit()
