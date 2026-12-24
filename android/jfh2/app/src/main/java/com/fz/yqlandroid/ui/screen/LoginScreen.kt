@@ -57,6 +57,10 @@ fun LoginScreen(
     externalPassword: MutableState<String?>? = null,
     // 计算器覆盖层用：登录失败时外部写 true
     externalLoginError: MutableState<Boolean>? = null,
+    // 计算器覆盖层用：失败原因文案（计算器据此显示 Error1/2/3…）
+    externalLoginErrorMsg: MutableState<String?>? = null,
+    // 计算器覆盖层用：登录进行中（true 时计算器忽略连按等号，避免重复登录把连接踢掉）
+    externalLoggingIn: MutableState<Boolean>? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -568,7 +572,8 @@ fun LoginScreen(
                                 onFailure = { error ->
                                     isLoading = false
                                     // §68 服务端失败原因改弹框（设备不匹配时含本机对应账号）
-                                    errorDialog = error.message ?: "登录失败"
+                                    errorDialog = if (error is java.io.IOException) "网络连接失败，请检查网络后重试"
+                                        else error.message ?: "登录失败"
                                 }
                             )
                         } catch (e: Exception) {
@@ -602,6 +607,7 @@ fun LoginScreen(
                         username = prefs.getString("username", "") ?: ""
                     }
                     if (username.isBlank()) {
+                        externalLoginErrorMsg?.value = "账号未保存"
                         externalLoginError?.value = true
                     } else {
                         publishMode = "srt"
@@ -609,12 +615,15 @@ fun LoginScreen(
                     }
                 }
             }
-            // 把登录失败传给计算器覆盖层
+            // 把登录失败（含原因文案）传给计算器覆盖层
             LaunchedEffect(errorDialog) {
-                if (errorDialog != null && externalLoginError != null) {
-                    externalLoginError.value = true
+                if (errorDialog != null) {
+                    externalLoginErrorMsg?.value = errorDialog
+                    externalLoginError?.value = true
                 }
             }
+            // 登录进行中同步给计算器覆盖层（它据此忽略连按等号）
+            LaunchedEffect(isLoading) { externalLoggingIn?.value = isLoading }
 
             Button(
                 onClick = { loginWithMode("default") },

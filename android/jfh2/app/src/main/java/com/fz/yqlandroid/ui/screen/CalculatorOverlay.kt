@@ -43,7 +43,10 @@ import kotlinx.coroutines.delay
  * @param onPasswordSubmit 密码输入模式下按等号时调用，参数是输入的密码字符串。
  * @param onMenuClick 推流页模式下点左上角 ≡ 时调用。
  * @param onRegisterClick 登录页密码模式下点「注册」时调用。
- * @param loginError 登录失败时外部设为 true，计算器显示 Error 后自动重置。
+ * @param onLoginClick 登录页密码模式下点「登录」时调用（收起计算器，露出能输账号的登录页）。
+ * @param loginError 登录失败时外部设为 true，计算器显示 Error + 原因编号，2 秒后自动重置。
+ * @param loginErrorText 失败原因文案，换成编号用（见 errorCodeOf）。
+ * @param loggingIn 登录进行中：忽略再按等号。
  */
 @Composable
 fun CalculatorOverlay(
@@ -51,7 +54,10 @@ fun CalculatorOverlay(
     onPasswordSubmit: (String) -> Unit = {},
     onMenuClick: () -> Unit = {},
     onRegisterClick: () -> Unit = {},
+    onLoginClick: () -> Unit = {},
     loginError: Boolean = false,
+    loginErrorText: String = "",
+    loggingIn: Boolean = false,
     onErrorShown: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -71,11 +77,15 @@ fun CalculatorOverlay(
     var deleteCount by remember { mutableIntStateOf(0) }
     var passwordMode by remember { mutableStateOf(false) }
     var passwordBuffer by remember { mutableStateOf("") }
+    // 正在登录：按一次等号就登录，登录期间再按等号一律忽略，
+    //   否则连按会重复发起登录、把上一个连接踢掉，表现为「登录后又掉线」
+    var submitting by remember { mutableStateOf(false) }
 
     // 登录失败 → 显示 Error
     LaunchedEffect(loginError) {
         if (loginError) {
-            display = "Error"
+            submitting = false
+            display = errorCodeOf(loginErrorText)
             delay(2000)
             display = "0"
             passwordMode = false
@@ -88,6 +98,8 @@ fun CalculatorOverlay(
             onErrorShown()
         }
     }
+    // 登录流程结束（成功跳走 / 失败）后解除连按锁
+    LaunchedEffect(loggingIn) { if (!loggingIn) submitting = false }
 
     fun resetDeleteCount() { deleteCount = 0 }
 
@@ -124,7 +136,9 @@ fun CalculatorOverlay(
 
     fun pressEquals() {
         if (passwordMode) {
+            if (submitting || loggingIn) return   // 正在登录，忽略连按等号
             if (passwordBuffer.isNotEmpty()) {
+                submitting = true
                 onPasswordSubmit(passwordBuffer)
             }
             return
@@ -231,20 +245,27 @@ fun CalculatorOverlay(
                             ) { onMenuClick() }
                     )
                 }
-                // 登录页密码模式下右上角显示「注册」
+                // 登录页密码模式下右上角显示「登录」「注册」。
+                //   「登录」打开能输账号的登录页：卸载重装后本机没有保存的账号，计算器里只能输密码，进不去
                 if (mode == "login" && passwordMode) {
-                    Text(
-                        text = "注册",
-                        color = Color(0xFFFF9500),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { onRegisterClick() }
-                    )
+                    Row(
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp)
+                    ) {
+                        for ((label, action) in listOf("登录" to onLoginClick, "注册" to onRegisterClick)) {
+                            Text(
+                                text = label,
+                                color = Color(0xFFFF9500),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clickable(
+                                    enabled = !submitting && !loggingIn,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { action() }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -385,6 +406,22 @@ fun CalculatorOverlay(
 }
 
 // ---- 计算辅助 ----
+
+// 登录失败原因 → 计算器上显示的短码，客户报修时报这个数字就知道是哪种：
+//   1 密码错　2 账号和这台手机对不上　3 本机没有保存账号（点「登录」输入账号）　4 账号被封
+//   5 节点繁忙　6 要更新 App　7 账号不存在　8 输错太多次被临时锁定　9 网络 / 服务器连不上　0 其它
+private fun errorCodeOf(msg: String): String = "Error" + when {
+    msg.contains("账号未保存") -> "3"
+    msg.contains("次数过多") || msg.contains("锁定") -> "8"   // 文案里也有「密码错误」，要排在 1 前面
+    msg.contains("密码错误") -> "1"
+    msg.contains("不匹配") || msg.contains("其他账号") || msg.contains("其他手机") -> "2"
+    msg.contains("封禁") -> "4"
+    msg.contains("节点繁忙") -> "5"
+    msg.contains("更新") -> "6"
+    msg.contains("账号不存在") -> "7"
+    msg.contains("网络") || msg.contains("请求失败") -> "9"
+    else -> "0"
+}
 
 private fun calculate(a: Double, b: Double, op: String): Double {
     return when (op) {

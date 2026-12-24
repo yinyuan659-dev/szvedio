@@ -1,5 +1,6 @@
 package com.fz.yqlandroid.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -121,6 +122,8 @@ fun AppNavHost(
     // 计算器覆盖层共享状态：登录页和推流页上面都要盖计算器
     val calcLoginError = remember { mutableStateOf(false) }
     val calcExternalPassword = remember { mutableStateOf<String?>(null) }
+    val calcLoginErrorMsg = remember { mutableStateOf<String?>(null) }
+    val calcLoggingIn = remember { mutableStateOf(false) }
 
     // 推流页画在 NavHost 底下：从推流页进个人中心 / 改密码 / 关于 / 留言 / 绑定列表时推流页不销毁
     //   （销毁 = 停推流 + 断 WebSocket，PC 那边就掉线了），只是被盖住；去扫码（要用相机）、退出登录才销毁
@@ -169,6 +172,12 @@ fun AppNavHost(
         
         // 登录页（底下是真正的 LoginScreen，上面盖计算器）
         composable(Screen.Login.route) {
+            // 计算器里点了「登录」：收起计算器，用底下的登录页输账号密码；按返回键盖回去
+            var showLoginForm by remember { mutableStateOf(false) }
+            BackHandler(enabled = showLoginForm) {
+                calcLoginError.value = false
+                showLoginForm = false
+            }
             Box(modifier = Modifier.fillMaxSize()) {
                 LoginScreen(
                     appViewModel = appViewModel,
@@ -189,13 +198,18 @@ fun AppNavHost(
                     },
                     externalPassword = calcExternalPassword,
                     externalLoginError = calcLoginError,
+                    externalLoginErrorMsg = calcLoginErrorMsg,
+                    externalLoggingIn = calcLoggingIn,
                 )
                 // 计算器覆盖层：登录模式
-                CalculatorOverlay(
+                if (!showLoginForm) CalculatorOverlay(
                     mode = "login",
                     onPasswordSubmit = { pw -> calcExternalPassword.value = pw },
                     onRegisterClick = { navController.navigate(Screen.Register.route) },
+                    onLoginClick = { showLoginForm = true },
                     loginError = calcLoginError.value,
+                    loginErrorText = calcLoginErrorMsg.value ?: "",
+                    loggingIn = calcLoggingIn.value,
                     onErrorShown = { calcLoginError.value = false },
                 )
             }
