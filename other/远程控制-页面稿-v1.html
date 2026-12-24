@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>金凤凰 · 远程控制（页面稿 v1）</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family:"Microsoft YaHei","PingFang SC",sans-serif; }
+  body { background:#2b2d31; color:#e8eaed; padding:24px; }
+  .hint { max-width:960px; margin:0 auto 16px; color:#9aa0a6; font-size:13px; line-height:1.7; }
+  .hint b { color:#ffd54f; }
+  .tabs { max-width:960px; margin:0 auto 14px; display:flex; gap:8px; }
+  .tabs button { background:#3a3d42; color:#cfd3d8; border:1px solid #4a4e55; padding:7px 16px; border-radius:6px; cursor:pointer; font-size:13px; }
+  .tabs button.on { background:#2e7d32; color:#fff; border-color:#2e7d32; }
+
+  /* 模拟一个独立窗口 */
+  .win { max-width:960px; margin:0 auto; background:#f4f6f8; color:#2b2f36; border-radius:10px; overflow:hidden; box-shadow:0 12px 40px rgba(0,0,0,.45); }
+  .titlebar { height:40px; background:#1f6feb; display:flex; align-items:center; padding:0 12px; color:#fff; }
+  .titlebar .logo { width:20px; height:20px; border-radius:5px; background:#fff; color:#1f6feb; font-weight:bold; display:flex; align-items:center; justify-content:center; font-size:13px; margin-right:8px; }
+  .titlebar .t { font-size:14px; font-weight:600; }
+  .titlebar .win-btns { margin-left:auto; display:flex; gap:14px; font-size:15px; }
+  .titlebar .win-btns span { cursor:pointer; opacity:.9; }
+
+  .screen { display:none; }
+  .screen.on { display:block; }
+
+  /* 主界面：左右两卡 */
+  .body { display:flex; gap:18px; padding:22px; }
+  .card { flex:1; background:#fff; border-radius:10px; padding:20px; box-shadow:0 1px 4px rgba(0,0,0,.06); }
+  .card h3 { font-size:14px; color:#5f6a76; margin-bottom:16px; display:flex; align-items:center; gap:8px; }
+  .card h3 .dot { width:8px; height:8px; border-radius:50%; background:#2e7d32; display:inline-block; }
+
+  .field { margin-bottom:18px; }
+  .field label { font-size:12px; color:#8a94a0; display:block; margin-bottom:6px; }
+  .idbox { display:flex; align-items:center; gap:10px; }
+  .idbox .val { font-size:30px; font-weight:700; letter-spacing:3px; color:#1f2d3d; font-family:Consolas,monospace; }
+  .idbox .act { margin-left:auto; display:flex; gap:6px; }
+  .mini { width:30px; height:30px; border-radius:6px; border:1px solid #d7dce2; background:#fafbfc; cursor:pointer; font-size:14px; color:#5f6a76; }
+  .pwbox { display:flex; align-items:center; gap:10px; }
+  .pwbox .val { font-size:22px; font-weight:600; letter-spacing:4px; color:#1f2d3d; font-family:Consolas,monospace; }
+
+  .input { width:100%; height:44px; border:1px solid #d7dce2; border-radius:8px; padding:0 14px; font-size:18px; letter-spacing:2px; color:#1f2d3d; outline:none; }
+  .input:focus { border-color:#1f6feb; }
+  .btn { width:100%; height:46px; border:none; border-radius:8px; background:#1f6feb; color:#fff; font-size:15px; font-weight:600; cursor:pointer; margin-top:4px; }
+  .btn.green { background:#2e7d32; }
+  .toggle-row { display:flex; align-items:center; justify-content:space-between; padding:12px 14px; background:#f0f7f0; border-radius:8px; margin-top:6px; }
+  .toggle-row .lab { font-size:13px; color:#37474f; }
+  .sw { width:44px; height:24px; border-radius:12px; background:#2e7d32; position:relative; cursor:pointer; }
+  .sw::after { content:""; position:absolute; width:18px; height:18px; border-radius:50%; background:#fff; top:3px; right:3px; }
+  .sw.off { background:#c2c8d0; } .sw.off::after { left:3px; right:auto; }
+  .tip { font-size:12px; color:#9aa0a6; line-height:1.7; margin-top:10px; }
+
+  .recent { margin-top:14px; }
+  .recent .r { display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:7px; cursor:pointer; }
+  .recent .r:hover { background:#f2f5f8; }
+  .recent .r .rid { font-family:Consolas,monospace; font-weight:600; color:#1f2d3d; }
+  .recent .r .rn { color:#8a94a0; font-size:12px; }
+  .recent .r .go { margin-left:auto; color:#1f6feb; font-size:12px; }
+
+  .foot { padding:10px 22px 18px; color:#9aa0a6; font-size:12px; display:flex; gap:18px; border-top:1px solid #eceff2; }
+  .foot b { color:#2e7d32; }
+
+  /* 连接中的控制画面 */
+  .remote-wrap { background:#101114; padding:0; }
+  .remote-toolbar { height:44px; background:#17181c; display:flex; align-items:center; gap:14px; padding:0 14px; color:#cfd3d8; font-size:13px; }
+  .remote-toolbar .grp { display:flex; align-items:center; gap:6px; }
+  .remote-toolbar select, .remote-toolbar .tbtn { background:#2a2c31; color:#cfd3d8; border:1px solid #3a3d42; border-radius:6px; padding:5px 10px; font-size:12px; cursor:pointer; }
+  .remote-toolbar .disc { margin-left:auto; background:#c62828; color:#fff; border:none; border-radius:6px; padding:6px 14px; cursor:pointer; }
+  .remote-screen { height:440px; background:repeating-linear-gradient(45deg,#1a1b1f,#1a1b1f 16px,#1d1e23 16px,#1d1e23 32px); display:flex; align-items:center; justify-content:center; color:#555; flex-direction:column; gap:10px; }
+  .remote-screen .big { font-size:15px; color:#8a94a0; }
+  .remote-screen .lat { font-size:12px; color:#2e7d32; }
+</style>
+</head>
+<body>
+
+<div class="hint">
+  这是 <b>页面稿（草图）</b>，只给你定布局和内容，颜色 / 字体最终会跟金凤凰 PC 端统一。两个画面：① 远程控制主界面；② 连接成功后的远程桌面控制画面。<br>
+  点下面的按钮切换查看。有要加 / 去 / 改的地方直接说。
+</div>
+
+<div class="tabs">
+  <button class="on" onclick="show(0,this)">① 主界面</button>
+  <button onclick="show(1,this)">② 连接后的控制画面</button>
+</div>
+
+<!-- ===== 画面①：主界面 ===== -->
+<div class="win screen on" id="s0">
+  <div class="titlebar">
+    <div class="logo">凤</div>
+    <div class="t">金凤凰 · 远程控制</div>
+    <div class="win-btns"><span>—</span><span>▢</span><span>✕</span></div>
+  </div>
+
+  <div class="body">
+    <!-- 左：本机（被控）-->
+    <div class="card">
+      <h3><span class="dot"></span>本机（让别人控制这台电脑）</h3>
+
+      <div class="field">
+        <label>本机识别码</label>
+        <div class="idbox">
+          <span class="val">872 455 190</span>
+          <div class="act">
+            <button class="mini" title="复制">⧉</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>临时密码</label>
+        <div class="pwbox">
+          <span class="val">6 8 3 9</span>
+          <button class="mini" title="换一个">⟳</button>
+          <button class="mini" title="复制">⧉</button>
+        </div>
+      </div>
+
+      <div class="toggle-row">
+        <span class="lab">允许别人远程控制本机</span>
+        <div class="sw" title="开/关"></div>
+      </div>
+      <div class="tip">把「识别码 + 临时密码」告诉对方，对方在他的金凤凰里输入就能连上你这台电脑。关掉开关后，任何人都连不进来。</div>
+    </div>
+
+    <!-- 右：控制远程（主控）-->
+    <div class="card">
+      <h3><span class="dot" style="background:#1f6feb"></span>控制远程电脑</h3>
+
+      <div class="field">
+        <label>对方识别码</label>
+        <input class="input" placeholder="输入对方的 9 位识别码" value="">
+      </div>
+      <div class="field">
+        <label>对方临时密码</label>
+        <input class="input" type="password" placeholder="输入对方的临时密码">
+      </div>
+      <button class="btn">连接并控制</button>
+
+      <div class="recent">
+        <label style="font-size:12px;color:#8a94a0;display:block;margin:14px 0 4px;">最近连接</label>
+        <div class="r"><span class="rid">331 902 756</span><span class="rn">老王的电脑</span><span class="go">连接 ›</span></div>
+        <div class="r"><span class="rid">558 120 043</span><span class="rn">客服-01</span><span class="go">连接 ›</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div>状态：<b>已就绪（在线）</b></div>
+    <div>连接方式：点对点直连，低延迟</div>
+    <div>独立功能，不影响看监控 / 推流</div>
+  </div>
+</div>
+
+<!-- ===== 画面②：连接后的控制画面 ===== -->
+<div class="win screen" id="s1">
+  <div class="titlebar">
+    <div class="logo">凤</div>
+    <div class="t">正在控制：老王的电脑（331 902 756）</div>
+    <div class="win-btns"><span>—</span><span>▢</span><span>✕</span></div>
+  </div>
+  <div class="remote-wrap">
+    <div class="remote-toolbar">
+      <div class="grp">画质
+        <select><option>流畅</option><option selected>标准</option><option>高清</option></select>
+      </div>
+      <div class="grp"><button class="tbtn">键鼠控制：开</button></div>
+      <div class="grp"><button class="tbtn">多屏：屏幕1</button></div>
+      <div class="grp"><button class="tbtn">全屏</button></div>
+      <div class="grp"><button class="tbtn">传文件</button></div>
+      <button class="disc">断开</button>
+    </div>
+    <div class="remote-screen">
+      <div class="big">▣ 这里显示对方电脑的桌面画面</div>
+      <div class="lat">延迟 38 ms · 点对点直连</div>
+    </div>
+  </div>
+</div>
+
+<div class="hint" style="margin-top:16px;">
+  <b>入口放哪（PC 端）</b>：建议放在右上角头像的下拉菜单里，加一项「远程控制」，点开弹出上面这个独立窗口；它和看监控、推流互不影响。<br>
+  如果你更想要一直显眼，也可以在顶部菜单栏加一个「远程控制」按钮。两个都能做，你定一个。
+</div>
+
+<script>
+  function show(i, btn){
+    document.querySelectorAll('.screen').forEach((s,idx)=>s.classList.toggle('on', idx===i));
+    document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));
+    btn.classList.add('on');
+  }
+</script>
+</body>
+</html>
