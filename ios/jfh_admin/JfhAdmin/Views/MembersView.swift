@@ -5,6 +5,8 @@ struct MembersView: View {
     @StateObject private var pager = Pager<Member>()
     @State private var keyword = ""
     @State private var searched = ""
+    @State private var filter = FilterValue()
+    @State private var filtering = false
     @State private var loaded = false
     /// 详情页改过东西，回到列表时再刷新（在详情页里直接刷新会让这一行消失、把详情页弹回来）
     @State private var stale = false
@@ -17,7 +19,7 @@ struct MembersView: View {
                 MemberRow(member: member)
             }
         }
-        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: "昵称 / 账号 / 设备号，可搜全网")
+        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: "昵称搜全网，设备号 / 备注搜名下")
         .onSubmit(of: .search) { search() }
         .onChange(of: keyword) { value in
             // 点了搜索框的叉：回到自己名下的列表
@@ -27,9 +29,18 @@ struct MembersView: View {
         .toolbar {
             // iOS 15 的 toolbar 里不能直接写 if，条件放在 ToolbarItem 里面
             ToolbarItem(placement: .navigationBarTrailing) {
-                if auth.can("canActivateMembers") {
-                    NavigationLink("开通", destination: ActivateView(member: nil))
+                HStack(spacing: 16) {
+                    FilterButton(count: filter.count) { filtering = true }
+                    if auth.can("canActivateMembers") {
+                        NavigationLink("开通", destination: ActivateView(member: nil))
+                    }
                 }
+            }
+        }
+        .sheet(isPresented: $filtering) {
+            FilterSheet(items: [.keywordField, .platform, .level(zero: "未开通"), .openType, .banned], timeFields: FilterItem.timeFields, value: filter) { value in
+                filter = value
+                search()
             }
         }
         .onAppear {
@@ -44,7 +55,8 @@ struct MembersView: View {
     }
 
     private var emptyText: String {
-        if !searched.isEmpty { return "没有找到“\(searched)”" }
+        if !searched.isEmpty { return "没有找到“\(searched)”" + (filter.count > 0 ? "，可以去掉筛选再试" : "") }
+        if filter.count > 0 && canList { return "没有符合筛选条件的会员" }
         return canList ? "名下还没有会员" : "没有浏览会员列表的权限，请搜索具体会员"
     }
 
@@ -55,11 +67,10 @@ struct MembersView: View {
             pager.clear()
             return
         }
+        let conditions = filter.query(keyword: key)
         Task {
             await pager.start { page, size in
-                var query = ["page": "\(page)", "size": "\(size)"]
-                if !key.isEmpty { query["keyword"] = key }
-                let json = try await APIClient.shared.get("/agent/members", query)
+                let json = try await APIClient.shared.get("/agent/members", paged: conditions, page, size)
                 return (json["content"].array.map { Member($0) }, json["totalElements"].int)
             }
         }
@@ -80,13 +91,12 @@ struct MemberRow: View {
             HStack {
                 Text(member.platform)
                 Spacer()
-                Text(member.activated ? "到期 " + Format.time(member.expireAt) : "注册 " + Format.time(member.createdAt))
+                Text(member.activated ? (member.openText ?? "") : "注册 " + Format.time(member.createdAt))
             }
             .font(.footnote)
             .foregroundColor(.secondary)
-            if let remark = member.remark {
-                Text(remark).font(.footnote).foregroundColor(.secondary).lineLimit(1)
-            }
+            if member.activated { PeriodText(openedAt: member.openedAt, expireAt: member.expireAt) }
+            Text("备注：" + (member.remark ?? "-")).font(.footnote).foregroundColor(.secondary).lineLimit(2)
         }
         .padding(.vertical, 3)
     }
@@ -112,13 +122,17 @@ struct MemberDetailView: View {
                 InfoRow("ID", "\(member.id)")
                 InfoRow("类型", member.platform)
                 InfoRow("等级", member.levelText)
-                InfoRow("到期", member.activated ? Format.time(member.expireAt) : "-")
+                InfoRow("开通时间", member.activated ? Format.time(member.openedAt) : "-")
+                InfoRow("到期时间", member.activated ? Format.time(member.expireAt) : "-")
+                InfoRow("开通方式", member.openText)
+                InfoRow("谁开通的", member.openedBy)
                 InfoRow("SRT全码", member.srtFull ? "已开通" : "未开通")
                 InfoRow("流量", Format.gb(member.points))
                 InfoRow("日试用次数", "\(member.dailyTrialCount)")
                 InfoRow("状态", member.banned ? "已封禁" : "正常")
                 InfoRow("备注", member.remark)
                 InfoRow("最近登录", Format.time(member.lastLoginAt))
+                InfoRow("登录IP", member.lastLoginIp)
                 InfoRow("注册时间", Format.time(member.createdAt))
                 InfoRow("设备号", member.deviceId.isEmpty ? "-" : member.deviceId)
             }
@@ -253,12 +267,51 @@ struct MemberDetailView: View {
         }
     }
 
-    /// 没有单个会员的接口，按昵称搜回来再按 ID 对上
     private func refresh() async {
-        let query = ["page": "0", "size": "50", "keyword": member.nickname]
-        guard let json = try? await APIClient.shared.get("/agent/members", query) else { return }
-        if let fresh = json["content"].array.map({ Member($0) }).first(where: { $0.id == member.id }) {
-            member = fresh
+        if let fresh = try? await Member.load(member.id) { member = fresh }
+    }
+}
+
+extension Member {
+    /// 按 ID 取一个会员；已经删除的返回 nil
+    @MainActor
+    static func load(_ id: Int) async throws -> Member? {
+        let json = try await APIClient.shared.get("/agent/members", ["userId": "\(id)", "page": "0", "size": "1"])
+        return json["content"].array.first.map { Member($0) }
+    }
+}
+
+/// 从日志点进来：先按 ID 取到会员再显示详情
+struct MemberLoaderView: View {
+    let userId: Int
+    @State private var member: Member?
+    @State private var errorText: String?
+
+    var body: some View {
+        Group {
+            if let member = member {
+                MemberDetailView(member: member) {}
+            } else if let text = errorText {
+                Text(text).foregroundColor(.secondary)
+            } else {
+                ProgressView()
+            }
+        }
+        .navigationTitle(member?.nickname ?? "会员")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+    }
+
+    @MainActor
+    private func load() async {
+        guard member == nil else { return }
+        do {
+            member = try await Member.load(userId)
+            if member == nil { errorText = "没有找到这个会员，可能已经删除" }
+        } catch is CancellationError {
+            return
+        } catch {
+            errorText = error.localizedDescription
         }
     }
 }

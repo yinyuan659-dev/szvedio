@@ -30,6 +30,14 @@ final class APIClient {
         return try await authorized(method: "GET", path: path, query: query, body: nil)
     }
 
+    /// 带搜索条件的分页列表
+    func get(_ path: String, paged query: [String: String], _ page: Int, _ size: Int) async throws -> JSON {
+        var all = query
+        all["page"] = "\(page)"
+        all["size"] = "\(size)"
+        return try await get(path, all)
+    }
+
     func post(_ path: String, _ body: [String: Any] = [:]) async throws -> JSON {
         return try await authorized(method: "POST", path: path, query: [:], body: body)
     }

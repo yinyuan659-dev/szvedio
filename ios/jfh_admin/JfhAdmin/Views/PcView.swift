@@ -9,6 +9,13 @@ struct PcUser: Identifiable {
     let supreme: Bool
     let originalActive: Bool
     let originalExpireAt: String?
+    let banned: Bool
+    // 自己开通 / 操作过的才有
+    let remark: String?
+    let deviceId: String?
+    let openedAt: String?
+    let createdAt: String?
+    let lastLoginAt: String?
 
     init(_ j: JSON) {
         id = j["id"].int
@@ -19,72 +26,143 @@ struct PcUser: Identifiable {
         supreme = j["pcActivationLevel"].int == 2
         originalActive = j["pcOriginalActive"].bool
         originalExpireAt = j["pcOriginalExpireAt"].string
+        banned = j["banned"].bool
+        remark = j["remark"].string
+        deviceId = j["deviceId"].string
+        openedAt = j["pcActivationTime"].string
+        createdAt = j["createdAt"].string
+        lastLoginAt = j["lastLoginAt"].string
+    }
+
+    @MainActor
+    static func load(_ id: Int) async throws -> PcUser? {
+        let json = try await APIClient.shared.get("/agent/pc-codes/users", ["userId": "\(id)", "page": "0", "size": "1"])
+        return json["content"].array.first.map { PcUser($0) }
     }
 }
 
 struct PcView: View {
     @EnvironmentObject private var auth: AuthStore
-    @StateObject private var runner = ActionRunner()
+    @StateObject private var pager = Pager<PcUser>()
     @State private var keyword = ""
-    @State private var users: [PcUser] = []
-    @State private var searched = false
+    @State private var searched = ""
+    @State private var filter = FilterValue()
+    @State private var filtering = false
+    @State private var loaded = false
+    /// 详情页改过东西，回到列表时再刷新（和会员列表一样）
+    @State private var stale = false
 
     var body: some View {
-        List {
-            Section {
-                HStack {
-                    TextField("PC 账号或昵称", text: $keyword)
-                        .plainInput()
-                        .submitLabel(.search)
-                        .onSubmit(search)
-                    Button("搜索", action: search).disabled(keyword.trimmed.isEmpty)
-                }
-            } footer: {
-                Text("剩余配额：PC至尊版 \(auth.quota("quotaPcSupreme"))，PC原画质 \(auth.quota("quotaPcOriginal"))")
+        VStack(spacing: 0) {
+            Text("剩余配额：PC至尊版 \(auth.quota("quotaPcSupreme"))，PC原画质 \(auth.quota("quotaPcOriginal"))")
+                .font(.footnote)
+                .foregroundColor(.secondary)
+                .padding(.vertical, 8)
+            PagedList(pager: pager, emptyText: searched.isEmpty && filter.count == 0 ? "还没有开通过 PC 账号，可以搜索昵称或账号" : "没有找到") { user in
+                NavigationLink(destination: PcUserView(user: user) { changed() }) { PcUserRow(user: user) }
             }
-            if searched && users.isEmpty {
-                Text("没有找到").foregroundColor(.secondary)
-            }
-            ForEach(users) { user in
-                NavigationLink(destination: PcUserView(user: user, onChanged: reload)) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(user.nickname).font(.headline)
-                            Spacer()
-                            Tag(text: user.levelName, color: user.supreme ? .orange : .blue)
-                        }
-                        Text("到期 \(Format.time(user.expireAt))" + (user.originalActive ? " · 原画质已开通" : ""))
-                            .font(.footnote)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
+        }
+        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: "昵称 / 账号搜全网，备注搜名下")
+        .onSubmit(of: .search) { search() }
+        .onChange(of: keyword) { value in
+            if value.isEmpty && !searched.isEmpty { search() }
         }
         .navigationTitle("PC 端账号")
         .navigationBarTitleDisplayMode(.inline)
-        .feedback(runner)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                FilterButton(count: filter.count) { filtering = true }
+            }
+        }
+        .sheet(isPresented: $filtering) {
+            FilterSheet(items: [.keywordField, .pcLevel,
+                                FilterItem("status", "状态", [FilterOption("valid", "有效期内"), FilterOption("expired", "已过期"), FilterOption("original", "已开原画质")]),
+                                .banned],
+                        timeFields: FilterItem.timeFields, value: filter) { value in
+                filter = value
+                search()
+            }
+        }
+        .onAppear {
+            if !loaded {
+                loaded = true
+                search()
+            } else if stale {
+                stale = false
+                Task { await pager.reload() }
+            }
+        }
     }
 
     private func search() {
-        guard !keyword.trimmed.isEmpty else { return }
-        runner.run {
-            try await load()
-            return nil
-        }
-    }
-
-    private func reload() {
+        searched = keyword.trimmed
+        let conditions = filter.query(keyword: searched)
         Task {
-            try? await load()
-            await auth.refreshProfile()
+            await pager.start { page, size in
+                let json = try await APIClient.shared.get("/agent/pc-codes/users", paged: conditions, page, size)
+                return (json["content"].array.map { PcUser($0) }, json["totalElements"].int)
+            }
         }
     }
 
-    private func load() async throws {
-        let json = try await APIClient.shared.get("/agent/pc-codes/search-user", ["keyword": keyword.trimmed])
-        users = json.array.map { PcUser($0) }
-        searched = true
+    private func changed() {
+        stale = true
+        Task { await auth.refreshProfile() }
+    }
+}
+
+struct PcUserRow: View {
+    let user: PcUser
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(user.nickname).font(.headline).lineLimit(1)
+                Spacer(minLength: 8)
+                if user.banned { Tag(text: "封禁", color: .red) }
+                if user.originalActive { Tag(text: "原画质", color: .green) }
+                Tag(text: user.levelName, color: user.supreme ? .orange : .blue)
+            }
+            PeriodText(openedAt: user.openedAt, expireAt: user.expireAt)
+            Text("备注：" + (user.remark ?? "-")).font(.footnote).foregroundColor(.secondary).lineLimit(2)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// 从日志点进来：先按 ID 取到账号再显示
+struct PcUserLoaderView: View {
+    @EnvironmentObject private var auth: AuthStore
+    let userId: Int
+    @State private var user: PcUser?
+    @State private var errorText: String?
+
+    var body: some View {
+        Group {
+            if let user = user {
+                PcUserView(user: user) { Task { await auth.refreshProfile() } }
+            } else if let text = errorText {
+                Text(text).foregroundColor(.secondary)
+            } else {
+                ProgressView()
+            }
+        }
+        .navigationTitle(user?.nickname ?? "PC 账号")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+    }
+
+    @MainActor
+    private func load() async {
+        guard user == nil else { return }
+        do {
+            user = try await PcUser.load(userId)
+            if user == nil { errorText = "没有找到这个账号，可能已经删除" }
+        } catch is CancellationError {
+            return
+        } catch {
+            errorText = error.localizedDescription
+        }
     }
 }
 
@@ -112,8 +190,14 @@ struct PcUserView: View {
             Section {
                 InfoRow("昵称", user.nickname)
                 InfoRow("等级", user.levelName + (user.supreme && !user.valid ? "（已过期）" : ""))
-                InfoRow("到期", Format.time(user.expireAt))
+                InfoRow("开通时间", Format.time(user.openedAt))
+                InfoRow("到期时间", Format.time(user.expireAt))
                 InfoRow("PC原画质", user.originalActive ? "到 " + Format.time(user.originalExpireAt) : "未开通")
+                InfoRow("状态", user.banned ? "已封禁" : "正常")
+                InfoRow("备注", user.remark)
+                InfoRow("设备号", user.deviceId)
+                InfoRow("最近登录", Format.time(user.lastLoginAt))
+                InfoRow("注册时间", Format.time(user.createdAt))
             }
             if auth.can("canUsePc") { upgradeSection }
             if auth.can("canChangePcLevel") { levelSection }

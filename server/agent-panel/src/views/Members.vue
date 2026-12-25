@@ -15,29 +15,15 @@
       </el-button>
     </el-card>
     
-    <!-- 搜索区域（§58 搜索是基本功能恒显，全网搜索全部设备端用户） -->
+    <!-- 搜索：没写关键词 = 在自己名下筛；写了 = 昵称 / 账号搜全网（§58），备注、设备号只在名下搜 -->
     <el-card class="search-card">
-      <el-form :inline="true" :model="searchForm">
-        <el-form-item label="昵称">
-          <el-input 
-            v-model="searchForm.keyword" 
-            placeholder="输入昵称搜索（全网）" 
-            clearable 
-            @keyup.enter="handleSearch"
-            style="width: 200px"
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleSearch">
-            <el-icon><Search /></el-icon>
-            搜索
-          </el-button>
-          <el-button @click="resetSearch">
-            <el-icon><Refresh /></el-icon>
-            重置
-          </el-button>
-        </el-form-item>
-      </el-form>
+      <SearchBar
+        :fields="['keyword', 'keywordField', 'platform', 'level', 'openType', 'banned', 'sub', 'time']"
+        keyword-placeholder="昵称搜全网，设备号 / 备注搜名下"
+        zero-level="未开通"
+        :time-fields="MEMBER_TIME_FIELDS"
+        @search="handleSearch"
+      />
     </el-card>
     
     <el-card>
@@ -47,7 +33,7 @@
         description="您没有查看会员列表的权限，请输入昵称搜索会员" 
       />
       <template v-else>
-      <el-table :data="members" v-loading="loading" stripe>
+      <el-table :data="members" v-loading="loading" stripe class="clickable-table" @row-click="showDetail">
         <el-table-column prop="nickname" label="昵称" width="120">
           <template #default="{ row }">
             {{ row.nickname || '-' }}
@@ -72,6 +58,33 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="备注" width="170" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.remark || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="开通时间" width="155">
+          <template #default="{ row }">
+            {{ row.activationTime ? formatDate(row.activationTime) : '-' }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="activationExpireAt" label="到期时间" width="155">
+          <template #default="{ row }">
+            <span :class="{ 'expired': isExpired(row.activationExpireAt) }">
+              {{ row.activationExpireAt ? formatDate(row.activationExpireAt) : '-' }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="开通方式" width="120">
+          <template #default="{ row }">
+            {{ openTypeName(row) || '-' }}
+            <!-- 开通时是低等级，后来升上来的 -->
+            <div v-if="row.openLevel && row.activated && row.openLevel < row.activationLevel" class="form-tip" style="margin: 0">
+              {{ getLevelName(row.openLevel) }} 升级
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="谁开通的" width="190" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.openedBy || '-' }}</template>
+        </el-table-column>
         <el-table-column prop="points" label="充值流量" width="90">
           <template #default="{ row }">
             <span>{{ +((row.points ?? 0) / 1024).toFixed(2) }}GB</span>
@@ -95,21 +108,9 @@
             {{ formatDate(row.createdAt) }}
           </template>
         </el-table-column>
-        <el-table-column label="激活时间" width="155">
-          <template #default="{ row }">
-            {{ row.activationTime ? formatDate(row.activationTime) : '-' }}
-          </template>
-        </el-table-column>
         <el-table-column label="已用时长" width="85">
           <template #default="{ row }">
             {{ calcUsedDays(row) }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="activationExpireAt" label="到期时间" width="155">
-          <template #default="{ row }">
-            <span :class="{ 'expired': isExpired(row.activationExpireAt) }">
-              {{ row.activationExpireAt ? formatDate(row.activationExpireAt) : '-' }}
-            </span>
           </template>
         </el-table-column>
         <el-table-column prop="deviceId" label="设备ID" width="115">
@@ -128,14 +129,6 @@
         <el-table-column prop="lastLoginAt" label="最后登录" width="155">
           <template #default="{ row }">
             {{ formatDate(row.lastLoginAt) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="备注" width="150">
-          <template #default="{ row }">
-            <el-tooltip :content="row.remark" placement="top" v-if="row.remark">
-              <span class="remark-text">{{ row.remark.length > 10 ? row.remark.substring(0, 10) + '...' : row.remark }}</span>
-            </el-tooltip>
-            <span v-else style="color: #c0c4cc;">-</span>
           </template>
         </el-table-column>
         <!-- §58 操作按钮逐个挂权限（总后台按代理开关，默认全开） -->
@@ -536,6 +529,8 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <DetailDialog title="会员详情" :items="detail" @close="detail = null" />
   </div>
 </template>
 
@@ -545,6 +540,9 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { getMyMembers, changeMemberLevel, searchUser, activateUser, toggleBan, resetMemberPassword, getMyInfo, upgradeWithCode, upgradeUser, setMemberRemark, getMemberTransferChain } from '@/api/agent'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import DetailDialog from '@/components/DetailDialog.vue'
+import SearchBar from '@/components/SearchBar.vue'
+import { MEMBER_TIME_FIELDS, codeTypeName } from '@/utils/search'
 import { resetOverride, resetChip, exitApp } from '@/utils/deviceOps'
 
 // §56.32 查看会员密码 / 搜索会员 / 重置会员 权限（总后台按代理开关）
@@ -599,12 +597,33 @@ const loadQuota = async () => {
   }
 }
 
-// 搜索表单
-const searchForm = reactive({
-  keyword: ''
-})
+// 当前生效的搜索条件（SearchBar 点了搜索才更新）
+let searchParams = {}
 // §58 实际生效的搜索词（点了搜索才更新；无「会员列表」权限时靠它区分"浏览列表"和"看搜索结果"）
 const activeKeyword = ref('')
+
+// 点一行看会员全部资料（点操作按钮那一列不算）
+const detail = ref(null)
+const openTypeName = (row) => (row.openCodeType ? codeTypeName(row.openCodeType).replace('激活码', '') : '')
+const showDetail = (row, column) => {
+  if (column?.label === '操作') return
+  detail.value = [
+    ['昵称', row.nickname],
+    ['状态', row.banned ? '已封禁' : '正常'],
+    ['会员类型', getPlatform(row)],
+    ['等级', row.activated ? getLevelName(row.activationLevel) : '未开通'],
+    ['开通方式', openTypeName(row) + (row.openLevel && row.activated && row.openLevel < row.activationLevel ? `（${getLevelName(row.openLevel)} 升级上来的）` : '')],
+    ['开通时间', row.activationTime && formatDate(row.activationTime)],
+    ['到期时间', row.activationExpireAt && formatDate(row.activationExpireAt)],
+    ['谁开通的', row.openedBy],
+    ['备注', row.remark],
+    ['设备号', row.deviceId],
+    ['SRT全码', row.srtFullActivated === 1 ? '已开通' : '未开通'],
+    ['注册时间', formatDate(row.createdAt)],
+    ['最后登录', row.lastLoginAt && formatDate(row.lastLoginAt)],
+    ['最后登录IP', row.lastLoginIp]
+  ]
+}
 
 // 激活对话框
 const activateVisible = ref(false)
@@ -684,7 +703,7 @@ const availableUpgradeLevels = computed(() => {
 
 const loadMembers = async () => {
   // §58 无「会员列表」权限且没有搜索词 → 不请求列表（后端也会拒绝），页面显示提示空态
-  if (!userStore.canViewMemberList && !searchForm.keyword) {
+  if (!userStore.canViewMemberList && !searchParams.keyword) {
     activeKeyword.value = ''
     members.value = []
     total.value = 0
@@ -692,19 +711,10 @@ const loadMembers = async () => {
   }
   loading.value = true
   try {
-    const params = {
-      page: currentPage.value - 1,
-      size: pageSize.value
-    }
-    
-    if (searchForm.keyword) {
-      params.keyword = searchForm.keyword
-    }
-    
-    const res = await getMyMembers(params)
+    const res = await getMyMembers({ ...searchParams, page: currentPage.value - 1, size: pageSize.value })
     members.value = res.content || []
     total.value = res.totalElements || 0
-    activeKeyword.value = searchForm.keyword || ''
+    activeKeyword.value = searchParams.keyword || ''
   } catch (e) {
     console.error(e)
   } finally {
@@ -712,13 +722,8 @@ const loadMembers = async () => {
   }
 }
 
-const handleSearch = () => {
-  currentPage.value = 1
-  loadMembers()
-}
-
-const resetSearch = () => {
-  searchForm.keyword = ''
+const handleSearch = (params) => {
+  searchParams = params
   currentPage.value = 1
   loadMembers()
 }
@@ -1259,8 +1264,8 @@ onMounted(() => {
 .search-card {
   margin-bottom: 20px;
   
-  :deep(.el-form-item) {
-    margin-bottom: 0;
+  :deep(.el-card__body) {
+    padding-bottom: 8px;
   }
 }
 
@@ -1296,12 +1301,6 @@ onMounted(() => {
   font-size: 12px;
   color: #909399;
   margin-top: 5px;
-}
-
-.remark-text {
-  font-size: 12px;
-  color: #606266;
-  cursor: pointer;
 }
 
 /* §59 移机记录账本 */

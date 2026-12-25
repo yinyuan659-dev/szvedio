@@ -37,6 +37,10 @@ public class AgentMemberDTO {
     private Boolean canChangeLevel = false;   // 本行能不能「改等级」：同上
     private Long points = 0L;          // 流量余额（MB）= 充值 + 没到期的日卡赠送，不含每日赠送
     private Integer srtFullActivated = 0; // srtapp SRT全码是否已开通（1=是）
+    // 用本代理的码开通的才有（控制器回填）
+    private Integer openCodeType;      // 开通用的码类型：1 正式 / 3 日试用 / 4 OTG码
+    private Integer openLevel;         // 开通时的等级；和现在的等级不一样 = 之后升级 / 改过等级
+    private String openedBy;           // 谁开通的：子帐户(xx)-二级代理(yy) / 二级代理本人
     
     public AgentMemberDTO() {}
     
@@ -144,6 +148,15 @@ public class AgentMemberDTO {
 
     public Long getPoints() { return points; }
     public void setPoints(Long points) { this.points = points; }
+
+    public Integer getOpenCodeType() { return openCodeType; }
+    public void setOpenCodeType(Integer v) { this.openCodeType = v; }
+
+    public Integer getOpenLevel() { return openLevel; }
+    public void setOpenLevel(Integer v) { this.openLevel = v; }
+
+    public String getOpenedBy() { return openedBy; }
+    public void setOpenedBy(String v) { this.openedBy = v; }
 
     public Integer getSrtFullActivated() { return srtFullActivated; }
     public void setSrtFullActivated(Integer srtFullActivated) { this.srtFullActivated = srtFullActivated; }

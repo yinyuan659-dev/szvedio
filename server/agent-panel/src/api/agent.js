@@ -192,9 +192,9 @@ export function upgradePcDevice(data) {
   return request.post('/agent/pc-codes/upgrade-device', data)
 }
 
-// 现行：搜索PC端用户（账号级 User.pc_*，登录等级以此为准）
-export function searchPcUser(keyword) {
-  return request.get('/agent/pc-codes/search-user', { params: { keyword } })
+// PC 账号列表（分页 + 搜索条件；没写关键词 = 自己开通 / 操作过的）
+export function getPcUsers(params) {
+  return request.get('/agent/pc-codes/users', { params })
 }
 
 // 修改 PC 账号登录名 / 昵称（可顺带改登录密码；总后台开了「修改PC账号」权限才行）
@@ -245,6 +245,11 @@ export function getMyPointsLogs(params) {
 }
 
 // ==================== 子帐户（登录 iOS 管理端用） ====================
+
+// 搜索条件「哪个子帐户」的选项：[{ id, name }]
+export function getSubAccountOptions() {
+  return request.get('/agent/sub-account-options')
+}
 
 export function getSubAccounts() {
   return request.get('/agent/sub-accounts')

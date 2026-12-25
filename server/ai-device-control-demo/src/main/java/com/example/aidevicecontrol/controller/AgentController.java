@@ -1,6 +1,8 @@
 package com.example.aidevicecontrol.controller;
 
+import com.example.aidevicecontrol.dto.AgentSearchQuery;
 import com.example.aidevicecontrol.entity.*;
+import com.example.aidevicecontrol.service.AgentLogService;
 import com.example.aidevicecontrol.service.AgentService;
 import com.example.aidevicecontrol.service.ActivationService;
 import com.example.aidevicecontrol.service.TransferService;
@@ -8,6 +10,7 @@ import com.example.aidevicecontrol.service.MemberService;
 import com.example.aidevicecontrol.service.PcActivationService;
 import com.example.aidevicecontrol.repository.AgentRepository;
 import com.example.aidevicecontrol.repository.AgentRelationRepository;
+import com.example.aidevicecontrol.repository.AgentSearchSpecifications;
 import com.example.aidevicecontrol.repository.UserRepository;
 import com.example.aidevicecontrol.util.JwtUtil;
 import jakarta.servlet.http.HttpServletRequest;
@@ -73,6 +76,18 @@ public class AgentController {
 
     @Autowired
     private com.example.aidevicecontrol.service.AgentSubAccountService subAccountService;
+
+    @Autowired
+    private com.example.aidevicecontrol.service.AgentLogService agentLogService;
+
+    @Autowired
+    private com.example.aidevicecontrol.service.CodeLevelService codeLevelService;
+
+    @Autowired
+    private com.example.aidevicecontrol.repository.PcActivationLogRepository pcActivationLogRepository;
+
+    @Autowired
+    private com.example.aidevicecontrol.repository.PcActivationCodeRepository pcActivationCodeRepository;
     
     /**
      * 代理登录
@@ -361,19 +376,33 @@ public class AgentController {
     }
     
     /**
-     * 获取我的激活码列表
+     * 获取我的激活码列表。条件见 AgentSearchQuery：status 状态 / level 归属等级 / type 码类型（可多个）/ keyword / sub / 时间
+     *   （timeField：created 生成 / activated 使用 / expire 过期）…
+     * level 按归属等级算（CodeLevelService）：高清码的主人升到超清，这张码在超清里；升级码按自己的等级。
      */
     @GetMapping("/codes")
     public ResponseEntity<?> getMyCodes(
-            @RequestParam(required = false) Integer level,
-            @RequestParam(required = false) Integer status,
+            @RequestParam Map<String, String> params,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestHeader("Authorization") String authHeader) {
         try {
             Long agentId = getAgentIdFromToken(authHeader);
-            Pageable pageable = PageRequest.of(page, size);
-            Page<ActivationCode> codes = activationService.getAgentCodes(agentId, level, status, pageable);
+            AgentSearchQuery q = AgentSearchQuery.of(params);
+            Map<Long, Integer> belong = com.example.aidevicecontrol.service.CodeLevelService.belong(codeLevelService.moved(agentId));
+            Page<ActivationCode> codes = activationCodeRepository.findAll(
+                    AgentSearchSpecifications.codes(agentId, q, belong), AgentLogService.newest(page, size));
+            Map<Long, User> users = new HashMap<>();
+            List<Long> userIds = codes.getContent().stream().map(ActivationCode::getUsedByUserId).filter(java.util.Objects::nonNull).distinct().toList();
+            if (!userIds.isEmpty()) for (User u : userRepository.findAllById(userIds)) users.put(u.getId(), u);
+            for (ActivationCode c : codes.getContent()) {
+                c.setBelongLevel(belong.get(c.getId()));
+                User u = c.getUsedByUserId() == null ? null : users.get(c.getUsedByUserId());
+                if (u != null) {
+                    c.setUsedByNickname(u.getNickname());
+                    c.setUsedByRemark(u.getRemark());
+                }
+            }
             return ResponseEntity.ok(codes);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
@@ -381,69 +410,32 @@ public class AgentController {
     }
     
     /**
-     * 获取我的激活记录（显示昵称而非用户名）
+     * 获取我的激活记录（显示昵称而非用户名）。搜索条件见 AgentSearchQuery，type = 码类型
      */
     @GetMapping("/activation-logs")
     public ResponseEntity<?> getMyActivationLogs(
+            @RequestParam Map<String, String> params,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestHeader("Authorization") String authHeader) {
         try {
-            Long agentId = getAgentIdFromToken(authHeader);
-            Pageable pageable = PageRequest.of(page, size);
-            Page<ActivationLog> logs = activationService.getActivationLogs(agentId, pageable);
-            
-            // 转换为带昵称的数据
-            List<Map<String, Object>> content = logs.getContent().stream().map(log -> {
-                Map<String, Object> item = new java.util.HashMap<>();
-                item.put("id", log.getId());
-                item.put("userId", log.getUserId());
-                item.put("username", log.getUsername()); // 保留原用户名
-                // 获取用户昵称
-                String nickname = null;
-                if (log.getUserId() != null) {
-                    User user = userRepository.findById(log.getUserId()).orElse(null);
-                    if (user != null) {
-                        nickname = user.getNickname();
-                    }
-                }
-                item.put("nickname", nickname != null ? nickname : log.getUsername()); // 没有昵称则显示用户名
-                item.put("activationCode", log.getActivationCode());
-                item.put("level", log.getLevel());
-                item.put("success", log.getSuccess() == 1);
-                item.put("failReason", log.getFailReason());
-                item.put("ipAddress", log.getIpAddress());
-                item.put("subOperator", log.getSubOperator());   // 子帐户(xx)-二级代理(yy)；二级代理本人操作的为空
-                item.put("createdAt", log.getCreatedAt());
-                return item;
-            }).collect(java.util.stream.Collectors.toList());
-            
-            Map<String, Object> result = new java.util.HashMap<>();
-            result.put("content", content);
-            result.put("totalElements", logs.getTotalElements());
-            result.put("totalPages", logs.getTotalPages());
-            result.put("number", logs.getNumber());
-            result.put("size", logs.getSize());
-            
-            return ResponseEntity.ok(result);
+            return ResponseEntity.ok(agentLogService.activationLogs(getAgentIdFromToken(authHeader), AgentSearchQuery.of(params), page, size));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
     }
     
     /**
-     * 获取我的配额变动记录
+     * 获取我的配额变动记录。type = 配额类型（可多个），status = in 增加 / out 扣减
      */
     @GetMapping("/quota-logs")
     public ResponseEntity<?> getMyQuotaLogs(
+            @RequestParam Map<String, String> params,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestHeader("Authorization") String authHeader) {
         try {
-            Long agentId = getAgentIdFromToken(authHeader);
-            Pageable pageable = PageRequest.of(page, size);
-            Page<QuotaLog> logs = agentService.getQuotaLogs(agentId, pageable);
-            return ResponseEntity.ok(logs);
+            return ResponseEntity.ok(agentLogService.quotaLogs(getAgentIdFromToken(authHeader), AgentSearchQuery.of(params), page, size));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -567,63 +559,21 @@ public class AgentController {
     }
     
     /**
-     * 获取移机日志（显示昵称而非用户名）
+     * 获取移机日志（显示昵称而非用户名）。条件对移出、移入两个账号都算
      */
     @GetMapping("/transfer-logs")
     public ResponseEntity<?> getMyTransferLogs(
+            @RequestParam Map<String, String> params,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestHeader("Authorization") String authHeader) {
         try {
-            Long agentId = getAgentIdFromToken(authHeader);
-            Pageable pageable = PageRequest.of(page, size);
-            Page<TransferLog> logs = transferService.getTransferLogs(agentId, pageable);
-            
-            // 转换为带昵称的数据
-            List<Map<String, Object>> content = logs.getContent().stream().map(log -> {
-                Map<String, Object> item = new java.util.HashMap<>();
-                item.put("id", log.getId());
-                item.put("transferCode", log.getTransferCode());
-                // 用户A昵称
-                item.put("usernameA", log.getUserAUsername());
-                String nicknameA = null;
-                if (log.getUserAId() != null) {
-                    User userA = userRepository.findById(log.getUserAId()).orElse(null);
-                    if (userA != null) nicknameA = userA.getNickname();
-                }
-                item.put("nicknameA", nicknameA != null ? nicknameA : log.getUserAUsername());
-                // 用户B昵称
-                item.put("usernameB", log.getUserBUsername());
-                String nicknameB = null;
-                if (log.getUserBId() != null) {
-                    User userB = userRepository.findById(log.getUserBId()).orElse(null);
-                    if (userB != null) nicknameB = userB.getNickname();
-                }
-                item.put("nicknameB", nicknameB != null ? nicknameB : log.getUserBUsername());
-                item.put("oldDeviceA", log.getDeviceAId());
-                item.put("oldDeviceB", log.getDeviceBId());
-                // §58 移机追踪：账号A 移机时的归属代理（「从谁」；老记录无此字段显示 -）
-                item.put("fromAgentName", log.getUserAAgentName());
-                item.put("remark", log.getRemark());   // §109 移机备注
-                item.put("ipAddress", log.getIpAddress());
-                item.put("subOperator", log.getSubOperator());   // 子帐户(xx)-二级代理(yy)；二级代理本人操作的为空
-                item.put("createdAt", log.getCreatedAt());
-                return item;
-            }).collect(java.util.stream.Collectors.toList());
-            
-            Map<String, Object> result = new java.util.HashMap<>();
-            result.put("content", content);
-            result.put("totalElements", logs.getTotalElements());
-            result.put("totalPages", logs.getTotalPages());
-            result.put("number", logs.getNumber());
-            result.put("size", logs.getSize());
-            
-            return ResponseEntity.ok(result);
+            return ResponseEntity.ok(agentLogService.transferLogs(getAgentIdFromToken(authHeader), AgentSearchQuery.of(params), page, size));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
     }
-
+    
     /**
      * §59 移机记录（账本）：查询某用户所在的完整移机链条（全网），受「移机记录查看权限」控制。
      * GET /api/agent/members/{userId}/transfer-chain
@@ -657,27 +607,28 @@ public class AgentController {
      * 返回数据不包含 username 字段
      * §56.32：无「搜索会员」权限时拒绝 keyword；无「查看会员密码」权限时抹掉明文密码字段；
      *         每行回填 dailyTrialCount（该会员累计使用的日试用码次数，「日使用次数」列用）
+     * 搜索条件见 AgentSearchQuery：没写关键词 = 自己名下；写了 = 昵称 / 账号搜全网，备注、设备号只在名下搜
      */
     @GetMapping("/members")
     public ResponseEntity<?> getMyMembers(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) String keyword,
+            @RequestParam Map<String, String> params,
             @RequestHeader("Authorization") String authHeader) {
         try {
             Long agentId = getAgentIdFromToken(authHeader);
+            AgentSearchQuery q = AgentSearchQuery.of(params);
             Agent agent = agentRepository.findById(agentId)
                     .orElseThrow(() -> new RuntimeException("代理不存在"));
             
             // §58 搜索是基本功能不再要权限（§56.32 canSearchMembers 弃用）；
             //     反过来「会员列表」（无 keyword 浏览自己的全部会员）需要「会员列表」权限
-            boolean hasKeyword = keyword != null && !keyword.trim().isEmpty();
+            boolean hasKeyword = q.keyword() != null || q.userId() != null;
             if (!hasKeyword && !agent.getCanViewMemberList()) {
                 return ResponseEntity.badRequest().body(Map.of("error", "您没有查看会员列表的权限，请使用搜索"));
             }
             
-            Pageable pageable = PageRequest.of(page, size);
-            Page<User> members = memberService.getAgentMembers(agentId, keyword, pageable);
+            Page<User> members = userRepository.findAll(AgentSearchSpecifications.members(agentId, q), AgentLogService.newest(page, size));
             
             // 转换为 DTO，不包含 username
             Page<com.example.aidevicecontrol.dto.AgentMemberDTO> dtoPage = members.map(
@@ -692,22 +643,19 @@ public class AgentController {
             // 「重置设备覆盖 / 重置芯片 / 退出程序」按 permResetOverride 范围（1 名下 / 2 全网）回填每行能不能操作
             boolean deviceOpsOwnOnly = agent.getPermResetOverride() == 1;
             java.util.Set<Long> ownMemberIds = new java.util.HashSet<>();
+            Map<Long, ActivationCode> codesById = new HashMap<>();   // 每行会员当前的开通码：归属、开通方式、谁开通的
+            List<Long> codeIds = members.getContent().stream()
+                    .map(User::getActivationCodeId)
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
+                    .toList();
+            if (!codeIds.isEmpty()) {
+                for (ActivationCode c : activationCodeRepository.findAllById(codeIds)) codesById.put(c.getId(), c);
+            }
             if ((canViewPwd && !canViewAllPwd) || deviceOpsOwnOnly) {
-                List<Long> codeIds = members.getContent().stream()
-                        .map(User::getActivationCodeId)
-                        .filter(java.util.Objects::nonNull)
-                        .distinct()
-                        .toList();
-                Map<Long, Long> codeAgentIds = new HashMap<>();
-                if (!codeIds.isEmpty()) {
-                    for (ActivationCode c : activationCodeRepository.findAllById(codeIds)) {
-                        codeAgentIds.put(c.getId(), c.getAgentId());
-                    }
-                }
                 for (User u : members.getContent()) {
-                    if (u.getActivationCodeId() != null && agentId.equals(codeAgentIds.get(u.getActivationCodeId()))) {
-                        ownMemberIds.add(u.getId());
-                    }
+                    ActivationCode c = u.getActivationCodeId() == null ? null : codesById.get(u.getActivationCodeId());
+                    if (c != null && agentId.equals(c.getAgentId())) ownMemberIds.add(u.getId());
                 }
             }
             
@@ -727,9 +675,7 @@ public class AgentController {
             boolean allGlobal = agent.getCanResetAllMembers() && agent.getCanRemarkAllMembers()
                     && agent.getCanBanAllMembers() && agent.getCanViewAllTransferLog() && agent.getCanUpgradeAllMembers();
             Map<Long, User> usersById = new HashMap<>();
-            if (!allGlobal) {
-                for (User u : members.getContent()) usersById.put(u.getId(), u);
-            }
+            for (User u : members.getContent()) usersById.put(u.getId(), u);
             
             for (com.example.aidevicecontrol.dto.AgentMemberDTO dto : dtoPage.getContent()) {
                 boolean showPwd = canViewPwd && (canViewAllPwd || ownMemberIds.contains(dto.getId()));
@@ -749,6 +695,14 @@ public class AgentController {
                 dto.setCanUpgrade(agent.getCanUpgradeMembers() && upGlobal);
                 dto.setCanChangeLevel(agent.getCanChangeMemberLevel() && upGlobal);
                 dto.setDailyTrialCount(trialCounts.getOrDefault(dto.getId(), 0L));
+                // 怎么开通的 / 谁开通的：只有用本代理的码开通的才给看
+                User u = usersById.get(dto.getId());
+                ActivationCode c = u.getActivationCodeId() == null ? null : codesById.get(u.getActivationCodeId());
+                if (c != null && agentId.equals(c.getAgentId())) {
+                    dto.setOpenCodeType(c.getCodeType());
+                    dto.setOpenLevel(c.getLevel());
+                    dto.setOpenedBy(c.getSubOperator() != null ? c.getSubOperator() : "二级代理本人");
+                }
             }
             
             return ResponseEntity.ok(dtoPage);
@@ -787,53 +741,16 @@ public class AgentController {
     }
     
     /**
-     * 获取会员变更日志（显示昵称而非用户名）
+     * 获取会员变更日志（显示昵称而非用户名）。type = 变更类型，level = 变更后的等级
      */
     @GetMapping("/member-change-logs")
     public ResponseEntity<?> getMyMemberChangeLogs(
+            @RequestParam Map<String, String> params,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestHeader("Authorization") String authHeader) {
         try {
-            Long agentId = getAgentIdFromToken(authHeader);
-            Pageable pageable = PageRequest.of(page, size);
-            Page<MemberChangeLog> logs = memberService.getAgentMemberChangeLogs(agentId, pageable);
-            
-            // 转换为带昵称的数据
-            List<Map<String, Object>> content = logs.getContent().stream().map(log -> {
-                Map<String, Object> item = new java.util.HashMap<>();
-                item.put("id", log.getId());
-                item.put("userId", log.getUserId());
-                item.put("username", log.getUsername());
-                // 获取用户昵称
-                String nickname = null;
-                if (log.getUserId() != null) {
-                    User user = userRepository.findById(log.getUserId()).orElse(null);
-                    if (user != null) {
-                        nickname = user.getNickname();
-                    }
-                }
-                item.put("nickname", nickname != null ? nickname : log.getUsername());
-                item.put("changeType", log.getChangeType());
-                item.put("oldLevel", log.getOldLevel());
-                item.put("newLevel", log.getNewLevel());
-                item.put("activationCode", log.getActivationCode());
-                item.put("remark", log.getRemark());
-                item.put("operatorName", log.getOperatorName());
-                item.put("operatorType", log.getOperatorType());
-                item.put("subOperator", log.getSubOperator());
-                item.put("createdAt", log.getCreatedAt());
-                return item;
-            }).collect(java.util.stream.Collectors.toList());
-            
-            Map<String, Object> result = new java.util.HashMap<>();
-            result.put("content", content);
-            result.put("totalElements", logs.getTotalElements());
-            result.put("totalPages", logs.getTotalPages());
-            result.put("number", logs.getNumber());
-            result.put("size", logs.getSize());
-            
-            return ResponseEntity.ok(result);
+            return ResponseEntity.ok(agentLogService.memberChangeLogs(getAgentIdFromToken(authHeader), AgentSearchQuery.of(params), page, size));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -1243,25 +1160,16 @@ public class AgentController {
     }
     
     /**
-     * 查询代理的PC端激活日志
+     * 查询代理的PC端激活日志。type = 操作类型（可多个），level = 操作后的等级
      */
     @GetMapping("/pc-codes/logs")
     public ResponseEntity<?> getPcCodeLogs(
+            @RequestParam Map<String, String> params,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestHeader("Authorization") String authHeader) {
         try {
-            Long agentId = getAgentIdFromToken(authHeader);
-            Pageable pageable = PageRequest.of(page, size);
-            var logs = pcActivationService.getLogsByAgent(agentId, pageable);
-            
-            return ResponseEntity.ok(Map.of(
-                "content", logs.getContent(),
-                "totalElements", logs.getTotalElements(),
-                "totalPages", logs.getTotalPages(),
-                "size", logs.getSize(),
-                "number", logs.getNumber()
-            ));
+            return ResponseEntity.ok(agentLogService.pcLogs(getAgentIdFromToken(authHeader), AgentSearchQuery.of(params), page, size));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -1382,31 +1290,81 @@ public class AgentController {
         try {
             Long agentId = getAgentIdFromToken(authHeader);
             
-            String kw = keyword.toLowerCase();
-            List<User> users = userRepository.findAll().stream()
-                    .filter(u -> u.getUserType() == com.example.aidevicecontrol.enums.UserType.VIP_CONTROL)
-                    .filter(u -> {
-                        boolean matchNickname = u.getNickname() != null && u.getNickname().toLowerCase().contains(kw);
-                        boolean matchUsername = u.getUsername() != null && u.getUsername().toLowerCase().contains(kw);
-                        return matchNickname || matchUsername;
-                    })
-                    .limit(20)
-                    .collect(java.util.stream.Collectors.toList());
+            if (keyword.isBlank()) return ResponseEntity.ok(List.of());
+            List<User> users = userRepository.findAll(AgentSearchSpecifications.pcUsers(agentId,
+                    AgentSearchQuery.of(Map.of("keyword", keyword, "keywordField", "nickname"))), AgentLogService.newest(0, 20)).getContent();
             
-            List<Map<String, Object>> result = users.stream().map(user -> {
-                Map<String, Object> map = new HashMap<>();
-                map.put("id", user.getId());
-                map.put("nickname", user.getNickname());
-                map.put("pcActivated", user.getPcActivated());
-                map.put("pcActivationLevel", user.getPcActivationLevel());
-                map.put("pcActivationLevelName", user.getPcActivationLevelName());
-                map.put("pcActivationExpireAt", user.getPcActivationExpireAt());
-                map.put("pcActivationValid", user.isPcActivationValid());
-                map.putAll(com.example.aidevicecontrol.service.PcOriginalService.status(user));
-                return map;
-            }).collect(java.util.stream.Collectors.toList());
+            List<Map<String, Object>> result = users.stream().map(this::pcUserRow).toList();
             
             return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+    
+    /**
+     * PC 账号列表（分页，带搜索条件，见 AgentSearchQuery）。没写关键词 = 自己开通 / 操作过的；写了 = 昵称 / 账号搜全网。
+     * level：2 至尊版 / 1 豪华版；status：valid 至尊版有效 / expired 已过期 / original 开了 PC原画质；
+     * timeField：created 注册 / activated 开通 / expire 到期 / login 最近登录。
+     * 备注、设备号、开通时间只有自己开通 / 操作过的才返回。
+     */
+    @GetMapping("/pc-codes/users")
+    public ResponseEntity<?> getPcUsers(
+            @RequestParam Map<String, String> params,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestHeader("Authorization") String authHeader) {
+        try {
+            Long agentId = getAgentIdFromToken(authHeader);
+            Page<User> users = userRepository.findAll(AgentSearchSpecifications.pcUsers(agentId, AgentSearchQuery.of(params)),
+                    AgentLogService.newest(page, size));
+            java.util.Set<Long> own = new java.util.HashSet<>();
+            if (!users.isEmpty()) {
+                own.addAll(pcActivationLogRepository.findOperatedUserIds(agentId, users.getContent().stream().map(User::getId).toList()));
+                List<Long> codeIds = users.getContent().stream().map(User::getPcActivationCodeId).filter(java.util.Objects::nonNull).distinct().toList();
+                java.util.Set<Long> ownCodes = new java.util.HashSet<>();
+                if (!codeIds.isEmpty()) pcActivationCodeRepository.findAllById(codeIds).stream()
+                        .filter(c -> agentId.equals(c.getAgentId())).forEach(c -> ownCodes.add(c.getId()));
+                for (User u : users.getContent()) if (ownCodes.contains(u.getPcActivationCodeId())) own.add(u.getId());
+            }
+            List<Map<String, Object>> content = users.getContent().stream().map(u -> {
+                Map<String, Object> m = pcUserRow(u);
+                m.put("banned", u.isBanned());
+                m.put("own", own.contains(u.getId()));
+                if (own.contains(u.getId())) {
+                    m.put("remark", u.getRemark());
+                    m.put("deviceId", u.getLastPcDeviceId());
+                    m.put("pcActivationTime", u.getPcActivationTime());
+                    m.put("createdAt", u.getCreatedAt());
+                    m.put("lastLoginAt", u.getLastLoginAt());
+                }
+                return m;
+            }).toList();
+            return ResponseEntity.ok(Map.of("content", content, "totalElements", users.getTotalElements(),
+                    "totalPages", users.getTotalPages(), "size", users.getSize(), "number", users.getNumber()));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    private Map<String, Object> pcUserRow(User user) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("id", user.getId());
+        map.put("nickname", user.getNickname());
+        map.put("pcActivated", user.getPcActivated());
+        map.put("pcActivationLevel", user.getPcActivationLevel());
+        map.put("pcActivationLevelName", user.getPcActivationLevelName());
+        map.put("pcActivationExpireAt", user.getPcActivationExpireAt());
+        map.put("pcActivationValid", user.isPcActivationValid());
+        map.putAll(com.example.aidevicecontrol.service.PcOriginalService.status(user));
+        return map;
+    }
+
+    /** 搜索条件「哪个子帐户」的选项。只有二级代理本人能看（子帐户没放行），不要求有管理子帐户的权限 */
+    @GetMapping("/sub-account-options")
+    public ResponseEntity<?> getSubAccountOptions(@RequestHeader("Authorization") String authHeader) {
+        try {
+            return ResponseEntity.ok(subAccountService.options(getAgentIdFromToken(authHeader)));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }

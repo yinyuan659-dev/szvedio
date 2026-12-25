@@ -11,7 +11,7 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 
 @Repository
-public interface QuotaLogRepository extends JpaRepository<QuotaLog, Long> {
+public interface QuotaLogRepository extends JpaRepository<QuotaLog, Long>, org.springframework.data.jpa.repository.JpaSpecificationExecutor<QuotaLog> {
     
     List<QuotaLog> findByAgentId(Long agentId);
     

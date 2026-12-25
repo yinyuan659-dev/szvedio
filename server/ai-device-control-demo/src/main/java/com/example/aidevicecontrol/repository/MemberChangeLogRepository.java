@@ -11,7 +11,7 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 
 @Repository
-public interface MemberChangeLogRepository extends JpaRepository<MemberChangeLog, Long> {
+public interface MemberChangeLogRepository extends JpaRepository<MemberChangeLog, Long>, org.springframework.data.jpa.repository.JpaSpecificationExecutor<MemberChangeLog> {
     
     Page<MemberChangeLog> findByUserIdOrderByCreatedAtDesc(Long userId, Pageable pageable);
     

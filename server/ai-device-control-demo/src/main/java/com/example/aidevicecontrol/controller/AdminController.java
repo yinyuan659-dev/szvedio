@@ -345,6 +345,9 @@ public class AdminController {
     
     @Autowired
     private ActivationCodeRepository activationCodeRepository;
+
+    @Autowired
+    private com.example.aidevicecontrol.service.CodeLevelService codeLevelService;
     
     @Autowired
     private ActivationLogRepository activationLogRepository;
@@ -4640,9 +4643,12 @@ public class AdminController {
                 end = LocalDateTime.parse(usedAtEnd.replace('T', ' '), minuteFmt).withSecond(59);
             }
 
+            // 等级按归属算：高清码的主人升到超清，这张码算超清（升级码按自己的等级）
+            Map<Long, Integer> belong = com.example.aidevicecontrol.service.CodeLevelService.belong(codeLevelService.moved(agentId));
             Specification<ActivationCode> spec = com.example.aidevicecontrol.repository.ActivationCodeSpecifications
-                    .buildFilter(agentId, status, levelList, codeType, start, end);
+                    .buildFilter(agentId, status, levelList, codeType, start, end, belong);
             Page<ActivationCode> codes = activationCodeRepository.findAll(spec, pageable);
+            for (ActivationCode c : codes.getContent()) c.setBelongLevel(belong.get(c.getId()));
 
             // ⭐ 批量回填「使用者账号注册时间」：收集本页 usedByUserId，一次性查 User.createdAt
             List<Long> usedByUserIds = new ArrayList<>();
@@ -4763,14 +4769,35 @@ public class AdminController {
 
             // ⭐ iOS 按挡位明细（用户反馈"数据不够明确"的核心补充）：
             //   每个等级一行 = 剩余配额 + 已生成总数 + 已用/未用/已过期 + 选定时间段内新增激活数
+            //   开通码按归属等级算（会员从高清升到超清，那张码就算在超清里），升级码单独一列，不混在开通数里
             List<Map<String, Object>> levelBreakdown = new ArrayList<>();
             long iosUnusedTotal = 0, iosUsedTotal = 0, iosExpiredTotal = 0;
-            for (int level = 1; level <= com.example.aidevicecontrol.util.LevelNames.MAX_LEVEL; level++) {
-                long unused = activationCodeRepository.countByAgentIdAndLevelAndStatus(id, level, 0);
-                long used = activationCodeRepository.countByAgentIdAndLevelAndStatus(id, level, 1);
-                long expired = activationCodeRepository.countByAgentIdAndLevelAndStatus(id, level, 2);
-                long inPeriod = activationLogRepository.countSuccessByAgentIdAndLevelBetween(id, level, startTime, endTime);
-                iosUnusedTotal += unused; iosUsedTotal += used; iosExpiredTotal += expired;
+            Map<Long, com.example.aidevicecontrol.service.CodeLevelService.Moved> moved = codeLevelService.moved(id);
+            int maxLevel = com.example.aidevicecontrol.util.LevelNames.MAX_LEVEL;
+            long[][] openCodes = new long[maxLevel + 1][3], upgradeCodes = new long[maxLevel + 1][3];   // [等级][状态 0 未用 / 1 已用 / 2 过期]
+            for (Object[] r : activationCodeRepository.countByLevelStatusType(id)) {
+                Integer lv = (Integer) r[0], st = (Integer) r[1];
+                if (lv == null || lv < 1 || lv > maxLevel || st == null || st < 0 || st > 2) continue;
+                (isUpgradeCode((Integer) r[2]) ? upgradeCodes : openCodes)[lv][st] += (Long) r[3];
+            }
+            for (var m : moved.values()) {
+                if (m.level() < 1 || m.level() > maxLevel || m.belong() < 1 || m.belong() > maxLevel) continue;
+                openCodes[m.level()][1]--;
+                openCodes[m.belong()][1]++;
+            }
+            long[] openedInPeriod = new long[maxLevel + 1], upgradedInPeriod = new long[maxLevel + 1];
+            for (Object[] r : activationLogRepository.findSuccessLevels(id, startTime, endTime)) {
+                Integer lv = (Integer) r[0];
+                boolean up = isUpgradeCode((Integer) r[2]);
+                if (!up && r[1] != null && moved.containsKey((Long) r[1])) lv = moved.get((Long) r[1]).belong();
+                if (lv == null || lv < 1 || lv > maxLevel) continue;
+                (up ? upgradedInPeriod : openedInPeriod)[lv]++;
+            }
+            for (int level = 1; level <= maxLevel; level++) {
+                long unused = openCodes[level][0], used = openCodes[level][1], expired = openCodes[level][2];
+                long inPeriod = openedInPeriod[level];
+                long[] up = upgradeCodes[level];
+                iosUnusedTotal += unused + up[0]; iosUsedTotal += used + up[1]; iosExpiredTotal += expired + up[2];
 
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("level", level);
@@ -4781,6 +4808,9 @@ public class AdminController {
                 row.put("codesUnused", unused);
                 row.put("codesExpired", expired);
                 row.put("activationsInPeriod", inPeriod);
+                row.put("upgradeCodesTotal", up[0] + up[1] + up[2]);
+                row.put("upgradeCodesUsed", up[1]);
+                row.put("upgradesInPeriod", upgradedInPeriod[level]);
                 levelBreakdown.add(row);
             }
             stats.put("levelBreakdown", levelBreakdown);
@@ -4804,6 +4834,10 @@ public class AdminController {
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
+    }
+
+    private static boolean isUpgradeCode(Integer codeType) {
+        return codeType != null && (codeType == ActivationCode.CODE_TYPE_UPGRADE || codeType == ActivationCode.CODE_TYPE_OTG_UPGRADE);
     }
 
     /**

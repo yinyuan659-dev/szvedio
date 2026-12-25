@@ -24,9 +24,44 @@ enum LogKind: String, CaseIterable, Identifiable {
         case .pc: return "/agent/pc-codes/logs"
         }
     }
+
+    var searchPrompt: String {
+        switch self {
+        case .quota: return "原因 / 操作人"
+        case .transfer: return "昵称 / 设备号 / 移机码 / 备注"
+        default: return "昵称 / 设备号 / 备注"
+        }
+    }
+
+    /// 会员变更的类型，后端 MemberChangeLog.changeType
+    static let changeTypes = [
+        FilterOption("BACKEND_ACTIVATE", "后台开通"), FilterOption("ACTIVATE", "激活"), FilterOption("LEVEL_CHANGE", "等级变更"),
+        FilterOption("EXPIRE_CHANGE", "到期变更"), FilterOption("INFO_CHANGE", "信息变更"), FilterOption("TO_TRIAL", "改为试用"),
+        FilterOption("TRANSFER_OUT", "移机转出"), FilterOption("TRANSFER_IN", "移机转入"), FilterOption("BAN", "封禁"), FilterOption("UNBAN", "解封")
+    ]
+
+    var filters: [FilterItem] {
+        switch self {
+        case .activation:
+            return [.keywordField, .platform, .level(), .codeType, FilterItem("success", "结果", [FilterOption("1", "成功"), FilterOption("0", "失败")]), .banned]
+        case .member:
+            return [.keywordField, .platform, .level(zero: "试用"), FilterItem("type", "变更类型", LogKind.changeTypes), .banned]
+        case .quota:
+            return [FilterItem("type", "配额类型", [FilterOption("1,2,3,4,17", "开通配额"), FilterOption("5,6,7,18,20,21,22", "升级码"), FilterOption("8", "日试用"),
+                                                FilterOption("9", "移机"), FilterOption("11,13,14,15,16", "OTG码"), FilterOption("12", "SRT全码"), FilterOption("10,19", "PC 端")]),
+                    FilterItem("status", "增加 / 扣减", [FilterOption("out", "扣减"), FilterOption("in", "增加")])]
+        case .transfer:
+            return [.platform, .level(), .banned]
+        case .pc:
+            return [.keywordField, .pcLevel,
+                    FilterItem("type", "操作类型", [FilterOption("1", "激活"), FilterOption("2", "续期"), FilterOption("3", "管理员修改"), FilterOption("4", "系统降级")]), .banned]
+        }
+    }
 }
 
 struct LogRow: Identifiable {
+    let kind: LogKind
+    let json: JSON
     let id: Int
     let title: String
     let tag: String
@@ -38,20 +73,23 @@ struct LogRow: Identifiable {
     let time: String?
 
     init(_ kind: LogKind, _ j: JSON) {
+        self.kind = kind
+        json = j
         id = j["id"].int
         time = j["createdAt"].string
         let sub = j["subOperator"].string
         bySubAccount = sub != nil
+        let name = j["nickname"].string ?? j["username"].string ?? "-"
         switch kind {
         case .activation:
             let ok = j["success"].bool
-            title = j["nickname"].string ?? j["username"].string ?? "-"
+            title = name
             tag = ok ? Level.name(j["level"].int) : "失败"
             tagColor = ok ? .orange : .red
             detail = ok ? j["activationCode"].string : j["failReason"].string
             operatorText = sub
         case .member:
-            title = j["nickname"].string ?? j["username"].string ?? "-"
+            title = name
             tag = LogRow.changeName(j["changeType"].text)
             tagColor = j["changeType"].text == "BAN" ? .red : .blue
             detail = j["remark"].string
@@ -68,29 +106,35 @@ struct LogRow: Identifiable {
             tag = "移机"
             tagColor = .purple
             detail = j["remark"].string
-            operatorText = sub
+            operatorText = sub ?? j["operatorName"].string
         case .pc:
-            title = j["username"].string ?? "-"
+            title = name
             tag = j["operationTypeName"].string ?? "操作"
             tagColor = .blue
-            let level = j["newLevel"].int == 2 ? "至尊版" : "豪华版"
-            detail = level + "，到期 " + Format.time(j["newExpireAt"].string)
+            detail = LogRow.pcLevel(j["newLevel"].int) + "，到期 " + Format.time(j["newExpireAt"].string)
             operatorText = sub ?? j["operator"].string ?? j["agentUsername"].string
         }
     }
 
-    private static func changeName(_ type: String) -> String {
-        let names = ["LEVEL_CHANGE": "等级变更", "EXPIRE_CHANGE": "到期变更", "INFO_CHANGE": "信息变更",
-                     "TO_TRIAL": "改为试用", "TRANSFER_OUT": "移机转出", "TRANSFER_IN": "移机转入",
-                     "BAN": "封禁", "UNBAN": "解封", "BACKEND_ACTIVATE": "后台开通", "ACTIVATE": "激活"]
-        return names[type] ?? type
+    /// 配额日志不对应某个会员；账号已经删除的也没有资料
+    var hasMember: Bool { return kind != .quota && !json["memberDeleted"].bool && json["userId"].int > 0 }
+
+    static func changeName(_ type: String) -> String {
+        return LogKind.changeTypes.first { $0.value == type }?.label ?? type
     }
+
+    static func pcLevel(_ level: Int) -> String { return level == 2 ? "至尊版" : "豪华版" }
 }
 
 struct LogsView: View {
     @EnvironmentObject private var auth: AuthStore
     @StateObject private var pager = Pager<LogRow>()
     @State private var kind = LogKind.activation
+    @State private var keyword = ""
+    @State private var searched = ""
+    /// 各种日志能筛的不一样，换一种就清空
+    @State private var filter = FilterValue()
+    @State private var filtering = false
     @State private var loaded = false
 
     private var kinds: [LogKind] {
@@ -104,27 +148,32 @@ struct LogsView: View {
             }
             .pickerStyle(.segmented)
             .padding()
-            PagedList(pager: pager, emptyText: "还没有记录") { row in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(row.title).font(.headline).lineLimit(1)
-                        Spacer()
-                        Tag(text: row.tag, color: row.tagColor)
-                    }
-                    if let detail = row.detail {
-                        Text(detail).font(.subheadline).textSelection(.enabled)
-                    }
-                    if let text = row.operatorText {
-                        Text(text).font(.footnote).foregroundColor(row.bySubAccount ? .accentColor : .secondary)
-                    }
-                    Text(Format.time(row.time)).font(.footnote).foregroundColor(.secondary)
-                }
-                .padding(.vertical, 2)
+            PagedList(pager: pager, emptyText: searched.isEmpty && filter.count == 0 ? "还没有记录" : "没有符合条件的记录") { row in
+                NavigationLink(destination: LogDetailView(row: row)) { LogRowView(row: row) }
             }
+        }
+        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: LocalizedStringKey(kind.searchPrompt))
+        .onSubmit(of: .search) { load() }
+        .onChange(of: keyword) { value in
+            if value.isEmpty && !searched.isEmpty { load() }
         }
         .navigationTitle("日志")
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: kind) { _ in load() }
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                FilterButton(count: filter.count) { filtering = true }
+            }
+        }
+        .sheet(isPresented: $filtering) {
+            FilterSheet(items: kind.filters, value: filter) { value in
+                filter = value
+                load()
+            }
+        }
+        .onChange(of: kind) { _ in
+            filter = FilterValue()
+            load()
+        }
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -134,11 +183,159 @@ struct LogsView: View {
 
     private func load() {
         let current = kind
+        searched = keyword.trimmed
+        let conditions = filter.query(keyword: searched)
         Task {
             await pager.start { page, size in
-                let json = try await APIClient.shared.get(current.path, ["page": "\(page)", "size": "\(size)"])
+                let json = try await APIClient.shared.get(current.path, paged: conditions, page, size)
                 return (json["content"].array.map { LogRow(current, $0) }, json["totalElements"].int)
             }
         }
+    }
+}
+
+struct LogRowView: View {
+    let row: LogRow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(row.title).font(.headline).lineLimit(1)
+                Spacer()
+                if row.json["banned"].bool { Tag(text: "封禁", color: .red) }
+                Tag(text: row.tag, color: row.tagColor)
+            }
+            if let detail = row.detail {
+                Text(detail).font(.subheadline).lineLimit(2)
+            }
+            if row.hasMember {
+                Text("备注：" + (row.json["memberRemark"].string ?? "-")).font(.footnote).foregroundColor(.secondary).lineLimit(2)
+                PeriodText(openedAt: row.json["openedAt"].string, expireAt: row.json["expireAt"].string)
+            }
+            if let text = row.operatorText {
+                Text(text).font(.footnote).foregroundColor(row.bySubAccount ? .accentColor : .secondary)
+            }
+            Text(Format.time(row.time)).font(.footnote).foregroundColor(.secondary)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// 点一条日志进来：这条日志的全部内容 + 会员现在的资料
+struct LogDetailView: View {
+    @EnvironmentObject private var auth: AuthStore
+    let row: LogRow
+
+    private struct Line: Identifiable {
+        let id: Int
+        let title: String
+        let value: String?
+    }
+
+    var body: some View {
+        List {
+            Section("日志") {
+                ForEach(lines(logInfo)) { line in InfoRow(line.title, line.value) }
+            }
+            if row.hasMember {
+                Section(memberTitle) {
+                    ForEach(lines(memberInfo)) { line in InfoRow(line.title, line.value) }
+                    // 会员详情里能接着改备注、升级、封禁
+                    if row.kind != .pc {
+                        NavigationLink("打开会员详情", destination: MemberLoaderView(userId: row.json["userId"].int))
+                    } else if auth.can("canUsePc") {
+                        NavigationLink("打开 PC 账号", destination: PcUserLoaderView(userId: row.json["userId"].int))
+                    }
+                }
+            } else if row.kind != .quota {
+                Section { Text("账号已经删除").foregroundColor(.secondary) }
+            }
+        }
+        .navigationTitle(row.kind.title + "日志")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func lines(_ pairs: [(String, String?)]) -> [Line] {
+        return pairs.enumerated().map { Line(id: $0.offset, title: $0.element.0, value: $0.element.1) }
+    }
+
+    private var memberTitle: String {
+        switch row.kind {
+        case .pc: return "PC 账号现在的资料"
+        case .transfer: return "移入账号现在的资料"
+        default: return "会员现在的资料"
+        }
+    }
+
+    private func levelChange(_ name: (Int) -> String) -> String {
+        return name(row.json["oldLevel"].int) + " → " + name(row.json["newLevel"].int)
+    }
+
+    private var logInfo: [(String, String?)] {
+        let j = row.json
+        let time = ("时间", Optional(Format.time(row.time)))
+        switch row.kind {
+        case .activation:
+            return [("昵称", row.title), time,
+                    ("结果", j["success"].bool ? "成功" : "失败"),
+                    ("失败原因", j["failReason"].string),
+                    ("开通等级", Level.name(j["level"].int)),
+                    ("激活码", j["activationCode"].string),
+                    ("码类型", Level.codeTypeName(j["codeType"].int)),
+                    ("方式", j["deviceInfo"].string),
+                    ("子帐户操作", row.operatorText),
+                    ("IP", j["ipAddress"].string)]
+        case .member:
+            return [("昵称", row.title), time,
+                    ("变更类型", row.tag),
+                    ("等级变化", levelChange { Level.name($0) }),
+                    ("原到期时间", Format.time(j["oldExpireAt"].string)),
+                    ("新到期时间", Format.time(j["newExpireAt"].string)),
+                    ("激活码", j["activationCode"].string),
+                    ("说明", j["remark"].string),
+                    ("操作人", row.operatorText),
+                    ("IP", j["ipAddress"].string)]
+        case .quota:
+            return [("配额类型", row.title), ("变动数量", row.tag), time, ("原因", row.detail), ("操作人", row.operatorText)]
+        case .transfer:
+            return [("移出账号", j["nicknameA"].string), ("移入账号", j["nicknameB"].string), time,
+                    ("原归属代理", j["fromAgentName"].string),
+                    ("移出方原设备", j["oldDeviceA"].string),
+                    ("移入方原设备", j["oldDeviceB"].string),
+                    ("移机码", j["transferCode"].string),
+                    ("移机备注", j["remark"].string),
+                    ("移出方备注", j["remarkA"].string),
+                    ("操作人", row.operatorText),
+                    ("IP", j["ipAddress"].string)]
+        case .pc:
+            return [("昵称", row.title), time,
+                    ("操作类型", row.tag),
+                    ("等级变化", levelChange(LogRow.pcLevel)),
+                    ("时长", j["durationMonths"].int > 0 ? "\(j["durationMonths"].int) 个月" : nil),
+                    ("原到期时间", Format.time(j["oldExpireAt"].string)),
+                    ("新到期时间", Format.time(j["newExpireAt"].string)),
+                    ("激活码", j["code"].string),
+                    ("说明", j["remark"].string),
+                    ("操作人", row.operatorText)]
+        }
+    }
+
+    private var memberInfo: [(String, String?)] {
+        let j = row.json
+        let level = j["currentLevel"].int
+        var info: [(String, String?)] = []
+        if row.kind == .pc {
+            info.append(("等级", LogRow.pcLevel(level)))
+        } else {
+            info.append(("类型", j["platform"].string))
+            info.append(("等级", level > 0 ? Level.name(level) : "未激活"))
+        }
+        info.append(("开通时间", Format.time(j["openedAt"].string)))
+        info.append(("到期时间", Format.time(j["expireAt"].string)))
+        if row.kind != .pc { info.append(("注册时间", Format.time(j["registeredAt"].string))) }
+        info.append(("状态", j["banned"].bool ? "已封禁" : "正常"))
+        info.append(("备注", j["memberRemark"].string))
+        info.append(("设备号", j["deviceId"].string))
+        return info
     }
 }

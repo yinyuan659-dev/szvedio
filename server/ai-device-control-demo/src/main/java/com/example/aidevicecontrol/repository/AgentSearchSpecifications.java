@@ -1,0 +1,345 @@
+package com.example.aidevicecontrol.repository;
+
+import com.example.aidevicecontrol.dto.AgentSearchQuery;
+import com.example.aidevicecontrol.entity.*;
+import com.example.aidevicecontrol.enums.UserType;
+import jakarta.persistence.criteria.*;
+import org.springframework.data.jpa.domain.Specification;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 二级代理后台各列表的查询条件（条件含义见 AgentSearchQuery）。
+ */
+public final class AgentSearchSpecifications {
+
+    private static final char ESC = '!';
+
+    private AgentSearchSpecifications() {}
+
+    // ==================== 会员 ====================
+
+    /**
+     * 会员列表。没写关键词 = 自己名下的；写了关键词 = 昵称 / 账号搜全网（开通、升级要能找到别人名下和没开通的），
+     * 设备号全网要写完整才找得到；备注和设备号的模糊搜索只在自己名下搜——别的代理写的备注不能拿来搜。
+     */
+    public static Specification<User> members(Long agentId, AgentSearchQuery q) {
+        return (root, query, cb) -> {
+            List<Predicate> and = new ArrayList<>();
+            and.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
+            Predicate own = ownMember(agentId, root, query, cb);
+            if (q.userId() != null) {
+                and.add(cb.equal(root.get("id"), q.userId()));
+            } else if (q.keyword() == null || q.sub() != null) {
+                and.add(own);
+            }
+            if (q.keyword() != null) {
+                String field = q.keywordField();
+                List<Predicate> or = new ArrayList<>();
+                if (field == null || field.equals("nickname")) {
+                    or.add(like(cb, root.get("nickname"), q.keyword()));
+                    or.add(like(cb, root.get("username"), q.keyword()));
+                }
+                if (field == null || field.equals("deviceId")) {
+                    or.add(cb.equal(root.get("deviceId"), q.keyword()));
+                    or.add(cb.and(own, like(cb, root.get("deviceId"), q.keyword())));
+                }
+                if (field == null || field.equals("remark")) {
+                    or.add(cb.and(own, like(cb, root.get("remark"), q.keyword())));
+                }
+                and.add(cb.or(or.toArray(new Predicate[0])));
+            }
+            addMemberFilters(and, root, cb, q);
+            if (q.level() != null) {
+                and.add(q.level() == 0
+                        ? cb.or(cb.isNull(root.get("activated")), cb.notEqual(root.get("activated"), 1))
+                        : cb.and(cb.equal(root.get("activated"), 1), cb.equal(root.get("activationLevel"), q.level())));
+            }
+            if (q.openType() != null) and.add(openType(q.openType(), root, query, cb));
+            if (q.sub() != null) {
+                Subquery<Long> codes = query.subquery(Long.class);
+                Root<ActivationCode> c = codes.from(ActivationCode.class);
+                codes.select(c.get("id")).where(cb.equal(c.get("agentId"), agentId), sub(c, cb, q));
+                and.add(root.get("activationCodeId").in(codes));
+            }
+            String timeField = q.timeField() == null ? "created" : q.timeField();
+            addTime(and, cb, root.get(switch (timeField) {
+                case "activated" -> "activationTime";
+                case "expire" -> "activationExpireAt";
+                case "login" -> "lastLoginAt";
+                default -> "createdAt";
+            }), q);
+            return cb.and(and.toArray(new Predicate[0]));
+        };
+    }
+
+    /** 名下 = 和 MemberOwnership.isOwn 同一口径：转让过的以转让后的归属为准，否则看当前激活码 / 用过的 SRT码是不是这个代理的 */
+    private static Predicate ownMember(Long agentId, Root<User> root, CriteriaQuery<?> query, CriteriaBuilder cb) {
+        Subquery<Long> codes = query.subquery(Long.class);
+        Root<ActivationCode> c = codes.from(ActivationCode.class);
+        codes.select(c.get("id")).where(cb.equal(c.get("agentId"), agentId));
+        Subquery<Long> srtUsers = query.subquery(Long.class);
+        Root<ActivationCode> s = srtUsers.from(ActivationCode.class);
+        srtUsers.select(s.get("usedByUserId")).where(cb.equal(s.get("agentId"), agentId),
+                cb.equal(s.get("codeType"), ActivationCode.CODE_TYPE_SRT_FULL), cb.isNotNull(s.get("usedByUserId")));
+        return cb.or(cb.equal(root.get("ownerAgentId"), agentId),
+                cb.and(cb.isNull(root.get("ownerAgentId")),
+                        cb.or(root.get("activationCodeId").in(codes), root.get("id").in(srtUsers))));
+    }
+
+    private static Predicate openType(String type, Root<User> root, CriteriaQuery<?> query, CriteriaBuilder cb) {
+        if (type.equals("srt")) return cb.equal(root.get("srtFullActivated"), 1);
+        Subquery<Long> codes = query.subquery(Long.class);
+        Root<ActivationCode> c = codes.from(ActivationCode.class);
+        if (type.equals("upgraded")) {
+            codes.select(c.get("usedByUserId")).where(cb.equal(c.get("status"), 1), cb.isNotNull(c.get("usedByUserId")),
+                    c.get("codeType").in(ActivationCode.CODE_TYPE_UPGRADE, ActivationCode.CODE_TYPE_OTG_UPGRADE));
+            return cb.and(cb.equal(root.get("activated"), 1), root.get("id").in(codes));
+        }
+        int codeType = type.equals("trial") ? ActivationCode.CODE_TYPE_DAILY_TRIAL
+                : type.equals("otg") ? ActivationCode.CODE_TYPE_OTG : ActivationCode.CODE_TYPE_NORMAL;
+        codes.select(c.get("id")).where(cb.equal(c.get("codeType"), codeType));
+        return cb.and(cb.equal(root.get("activated"), 1), root.get("activationCodeId").in(codes));
+    }
+
+    // ==================== PC 账号 ====================
+
+    /** PC 账号。没写关键词 = 自己开通 / 操作过的；写了 = 昵称 / 账号搜全网，备注和设备号只在自己这边搜 */
+    public static Specification<User> pcUsers(Long agentId, AgentSearchQuery q) {
+        return (root, query, cb) -> {
+            List<Predicate> and = new ArrayList<>();
+            and.add(cb.equal(root.get("userType"), UserType.VIP_CONTROL));
+            Predicate own = ownPc(agentId, root, query, cb, null);
+            if (q.userId() != null) and.add(cb.equal(root.get("id"), q.userId()));
+            else if (q.keyword() == null) and.add(own);
+            if (q.keyword() != null) {
+                String field = q.keywordField();
+                List<Predicate> or = new ArrayList<>();
+                if (field == null || field.equals("nickname")) {
+                    or.add(like(cb, root.get("nickname"), q.keyword()));
+                    or.add(like(cb, root.get("username"), q.keyword()));
+                }
+                if (field == null || field.equals("deviceId")) or.add(cb.and(own, like(cb, root.get("lastPcDeviceId"), q.keyword())));
+                if (field == null || field.equals("remark")) or.add(cb.and(own, like(cb, root.get("remark"), q.keyword())));
+                and.add(cb.or(or.toArray(new Predicate[0])));
+            }
+            if (q.banned() != null) and.add(cb.equal(root.get("banned"), q.banned()));
+            if (q.level() != null) {
+                and.add(q.level() == 2 ? cb.equal(root.get("pcActivationLevel"), 2)
+                        : cb.or(cb.isNull(root.get("pcActivationLevel")), cb.notEqual(root.get("pcActivationLevel"), 2)));
+            }
+            if (q.status() != null) {
+                LocalDateTime now = LocalDateTime.now();
+                Expression<LocalDateTime> expire = root.get("pcActivationExpireAt");
+                and.add(switch (q.status()) {
+                    case "valid" -> cb.and(cb.equal(root.get("pcActivated"), 1), cb.greaterThan(expire, now));
+                    case "expired" -> cb.and(cb.isNotNull(expire), cb.lessThanOrEqualTo(expire, now));
+                    case "original" -> cb.and(cb.equal(root.get("pcOriginalActivated"), 1),
+                            cb.or(cb.isNull(root.get("pcOriginalExpireAt")), cb.greaterThan(root.<LocalDateTime>get("pcOriginalExpireAt"), now)));
+                    default -> throw new RuntimeException("搜索条件 status 不对");
+                });
+            }
+            if (q.sub() != null) and.add(ownPc(agentId, root, query, cb, q));
+            String timeField = q.timeField() == null ? "created" : q.timeField();
+            addTime(and, cb, root.get(switch (timeField) {
+                case "activated" -> "pcActivationTime";
+                case "expire" -> "pcActivationExpireAt";
+                case "login" -> "lastLoginAt";
+                default -> "createdAt";
+            }), q);
+            return cb.and(and.toArray(new Predicate[0]));
+        };
+    }
+
+    /** 这个代理开通 / 操作过的 PC 账号（有它的 PC 日志，或当前 PC 激活码是它的）；bySub 不为空时只算那个子帐户操作的 */
+    private static Predicate ownPc(Long agentId, Root<User> root, CriteriaQuery<?> query, CriteriaBuilder cb, AgentSearchQuery bySub) {
+        Subquery<Long> logs = query.subquery(Long.class);
+        Root<PcActivationLog> l = logs.from(PcActivationLog.class);
+        logs.select(l.get("userId"));
+        if (bySub != null) {
+            logs.where(cb.equal(l.get("agentId"), agentId), sub(l, cb, bySub));
+            return root.get("id").in(logs);
+        }
+        logs.where(cb.equal(l.get("agentId"), agentId));
+        Subquery<Long> codes = query.subquery(Long.class);
+        Root<PcActivationCode> c = codes.from(PcActivationCode.class);
+        codes.select(c.get("id")).where(cb.equal(c.get("agentId"), agentId));
+        return cb.or(root.get("id").in(logs), root.get("pcActivationCodeId").in(codes));
+    }
+
+    // ==================== 日志 ====================
+
+    public static Specification<ActivationLog> activationLogs(Long agentId, AgentSearchQuery q) {
+        return (root, query, cb) -> {
+            List<Predicate> and = logBase(agentId, root, cb, q);
+            if (q.level() != null) and.add(cb.equal(root.get("level"), q.level()));
+            if (q.success() != null) and.add(cb.equal(root.get("success"), q.success()));
+            if (!q.typeNumbers().isEmpty()) {
+                Subquery<Long> codes = query.subquery(Long.class);
+                Root<ActivationCode> c = codes.from(ActivationCode.class);
+                codes.select(c.get("id")).where(c.get("codeType").in(q.typeNumbers()));
+                and.add(root.get("activationCodeId").in(codes));
+            }
+            addUser(and, List.of(root.get("userId")), query, cb, q);
+            addKeyword(and, List.of(root.get("userId")), query, cb, q,
+                    root.get("username"), root.get("activationCode"), root.get("subOperator"), root.get("failReason"));
+            return cb.and(and.toArray(new Predicate[0]));
+        };
+    }
+
+    public static Specification<MemberChangeLog> memberChangeLogs(Long agentId, AgentSearchQuery q) {
+        return (root, query, cb) -> {
+            List<Predicate> and = logBase(agentId, root, cb, q);
+            if (q.level() != null) {
+                and.add(q.level() == 0 ? cb.or(cb.isNull(root.get("newLevel")), cb.equal(root.get("newLevel"), 0))
+                        : cb.equal(root.get("newLevel"), q.level()));
+            }
+            if (q.type() != null) and.add(cb.equal(root.get("changeType"), q.type()));
+            addUser(and, List.of(root.get("userId")), query, cb, q);
+            addKeyword(and, List.of(root.get("userId")), query, cb, q, root.get("username"), root.get("activationCode"),
+                    root.get("remark"), root.get("operatorName"), root.get("subOperator"));
+            return cb.and(and.toArray(new Predicate[0]));
+        };
+    }
+
+    public static Specification<TransferLog> transferLogs(Long agentId, AgentSearchQuery q) {
+        return (root, query, cb) -> {
+            List<Predicate> and = logBase(agentId, root, cb, q);
+            List<Expression<Long>> users = List.of(root.get("userAId"), root.get("userBId"));
+            addUser(and, users, query, cb, q);
+            if (q.level() != null) and.add(root.get("userBId").in(usersWithLevel(q.level(), query, cb)));
+            addKeyword(and, users, query, cb, q, root.get("userAUsername"), root.get("userBUsername"), root.get("deviceAId"),
+                    root.get("deviceBId"), root.get("transferCode"), root.get("remark"), root.get("subOperator"));
+            return cb.and(and.toArray(new Predicate[0]));
+        };
+    }
+
+    public static Specification<QuotaLog> quotaLogs(Long agentId, AgentSearchQuery q) {
+        return (root, query, cb) -> {
+            List<Predicate> and = logBase(agentId, root, cb, q);
+            if (!q.typeNumbers().isEmpty()) and.add(root.get("level").in(q.typeNumbers()));
+            if ("in".equals(q.status())) and.add(cb.greaterThan(root.<Integer>get("amount"), 0));
+            if ("out".equals(q.status())) and.add(cb.lessThan(root.<Integer>get("amount"), 0));
+            if (q.keyword() != null) {
+                and.add(cb.or(like(cb, root.get("reason"), q.keyword()), like(cb, root.get("adminUsername"), q.keyword()),
+                        like(cb, root.get("subOperator"), q.keyword())));
+            }
+            return cb.and(and.toArray(new Predicate[0]));
+        };
+    }
+
+    public static Specification<PcActivationLog> pcLogs(Long agentId, AgentSearchQuery q) {
+        return (root, query, cb) -> {
+            List<Predicate> and = logBase(agentId, root, cb, q);
+            if (q.level() != null) and.add(cb.equal(root.get("newLevel"), q.level()));
+            if (!q.typeNumbers().isEmpty()) and.add(root.get("operationType").in(q.typeNumbers()));
+            addUser(and, List.of(root.get("userId")), query, cb, q);
+            addKeyword(and, List.of(root.get("userId")), query, cb, q, root.get("username"), root.get("code"),
+                    root.get("remark"), root.get("operator"), root.get("subOperator"));
+            return cb.and(and.toArray(new Predicate[0]));
+        };
+    }
+
+    // ==================== 激活码 ====================
+
+    /**
+     * @param belong 归属等级和生成时等级不一样的码（CodeLevelService）。按等级筛时按归属算：
+     *               高清码的主人升到超清了，这张码在「超清」里、不在「高清」里；升级码本身按它自己的等级
+     */
+    public static Specification<ActivationCode> codes(Long agentId, AgentSearchQuery q, java.util.Map<Long, Integer> belong) {
+        return (root, query, cb) -> {
+            List<Predicate> and = new ArrayList<>();
+            and.add(cb.equal(root.get("agentId"), agentId));
+            if (q.status() != null) and.add(cb.equal(root.get("status"), q.statusNumber()));
+            if (!q.typeNumbers().isEmpty()) and.add(root.get("codeType").in(q.typeNumbers()));
+            if (q.level() != null) and.add(ActivationCodeSpecifications.belongsTo(root, cb, List.of(q.level()), belong));
+            if (q.sub() != null) and.add(sub(root, cb, q));
+            addUser(and, List.of(root.get("usedByUserId")), query, cb, q);
+            addKeyword(and, List.of(root.get("usedByUserId")), query, cb, q, root.get("code"), root.get("usedByUsername"), root.get("subOperator"));
+            addTime(and, cb, root.get("activated".equals(q.timeField()) ? "usedAt" : "expire".equals(q.timeField()) ? "expireAt" : "createdAt"), q);
+            return cb.and(and.toArray(new Predicate[0]));
+        };
+    }
+
+    // ==================== 公用 ====================
+
+    private static List<Predicate> logBase(Long agentId, Root<?> root, CriteriaBuilder cb, AgentSearchQuery q) {
+        List<Predicate> and = new ArrayList<>();
+        and.add(cb.equal(root.get("agentId"), agentId));
+        if (q.sub() != null) and.add(sub(root, cb, q));
+        addTime(and, cb, root.get("createdAt"), q);
+        return and;
+    }
+
+    private static Predicate sub(Path<?> root, CriteriaBuilder cb, AgentSearchQuery q) {
+        Path<Long> id = root.get("subAccountId");
+        if (AgentSearchQuery.SUB_SELF.equals(q.sub())) return cb.isNull(id);
+        if (AgentSearchQuery.SUB_ANY.equals(q.sub())) return cb.isNotNull(id);
+        return cb.equal(id, q.subAccountId());
+    }
+
+    private static void addTime(List<Predicate> and, CriteriaBuilder cb, Path<LocalDateTime> field, AgentSearchQuery q) {
+        if (q.from() != null) and.add(cb.greaterThanOrEqualTo(field, q.from()));
+        if (q.toExclusive() != null) and.add(cb.lessThan(field, q.toExclusive()));
+    }
+
+    /** 会员类型 / 封禁 */
+    private static void addMemberFilters(List<Predicate> and, Root<User> user, CriteriaBuilder cb, AgentSearchQuery q) {
+        if (q.platform() != null) UserSpecifications.addPlatform(and, user, cb, q.platform());
+        if (q.banned() != null) and.add(cb.equal(user.get("banned"), q.banned()));
+    }
+
+    /** 日志 / 码按「对应会员现在的」类型、封禁状态筛 */
+    private static void addUser(List<Predicate> and, List<Expression<Long>> userIds, CriteriaQuery<?> query, CriteriaBuilder cb, AgentSearchQuery q) {
+        if (q.userId() != null) and.add(cb.or(userIds.stream().map(id -> cb.equal(id, q.userId())).toArray(Predicate[]::new)));
+        if (q.platform() == null && q.banned() == null) return;
+        Subquery<Long> users = query.subquery(Long.class);
+        Root<User> u = users.from(User.class);
+        List<Predicate> where = new ArrayList<>();
+        addMemberFilters(where, u, cb, q);
+        users.select(u.get("id")).where(where.toArray(new Predicate[0]));
+        and.add(cb.or(userIds.stream().map(id -> id.in(users)).toArray(Predicate[]::new)));
+    }
+
+    /** 关键词：日志自己的几列 + 会员的昵称 / 设备号 / 备注；指定了 keywordField 就只搜会员的那一项 */
+    @SafeVarargs
+    private static void addKeyword(List<Predicate> and, List<Expression<Long>> userIds, CriteriaQuery<?> query, CriteriaBuilder cb,
+                                   AgentSearchQuery q, Expression<String>... ownColumns) {
+        if (q.keyword() == null) return;
+        String field = q.keywordField();
+        Subquery<Long> users = query.subquery(Long.class);
+        Root<User> u = users.from(User.class);
+        List<Predicate> match = new ArrayList<>();
+        if (field == null || field.equals("nickname")) {
+            match.add(like(cb, u.get("nickname"), q.keyword()));
+            match.add(like(cb, u.get("username"), q.keyword()));
+        }
+        if (field == null || field.equals("deviceId")) {
+            match.add(like(cb, u.get("deviceId"), q.keyword()));
+            match.add(like(cb, u.get("lastPcDeviceId"), q.keyword()));
+        }
+        if (field == null || field.equals("remark")) match.add(like(cb, u.get("remark"), q.keyword()));
+        users.select(u.get("id")).where(cb.or(match.toArray(new Predicate[0])));
+        List<Predicate> or = new ArrayList<>();
+        for (Expression<Long> id : userIds) or.add(id.in(users));
+        if (field == null) for (Expression<String> column : ownColumns) or.add(like(cb, column, q.keyword()));
+        and.add(cb.or(or.toArray(new Predicate[0])));
+    }
+
+    private static Subquery<Long> usersWithLevel(int level, CriteriaQuery<?> query, CriteriaBuilder cb) {
+        Subquery<Long> users = query.subquery(Long.class);
+        Root<User> u = users.from(User.class);
+        users.select(u.get("id")).where(level == 0
+                ? cb.or(cb.isNull(u.get("activated")), cb.notEqual(u.get("activated"), 1))
+                : cb.and(cb.equal(u.get("activated"), 1), cb.equal(u.get("activationLevel"), level)));
+        return users;
+    }
+
+    /** 包含。用户输入的 % _ 按普通字符算 */
+    private static Predicate like(CriteriaBuilder cb, Expression<String> column, String keyword) {
+        String k = keyword.toLowerCase().replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        return cb.like(cb.lower(column), "%" + k + "%", ESC);
+    }
+}

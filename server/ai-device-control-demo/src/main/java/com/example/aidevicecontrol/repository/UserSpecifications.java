@@ -123,40 +123,7 @@ public class UserSpecifications {
             //  （Android 端设备号 = "android" + 32位hex；iOS 无前缀）。历史上部分 Android 账号
             //   注册成了 VIP_VIEW 枚举，按枚举分类会漏，故设备端两个枚举一并纳入后按前缀切分。
             if (userType != null && !userType.isEmpty()) {
-                if ("ANDROID_OTG_VIEW".equals(userType)) {
-                    // §57.6 OTG 专版：android 前缀 + otg 后缀（android-otg App 设备号末尾带 otg）
-                    predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
-                    predicates.add(cb.like(cb.lower(root.get("deviceId")), "android%"));
-                    predicates.add(cb.like(cb.lower(root.get("deviceId")), "%otg"));
-                } else if ("ANDROID_SRT_VIEW".equals(userType)) {
-                    // srtapp（健康养生）：设备号 androidsrt 前缀
-                    predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
-                    predicates.add(cb.like(cb.lower(root.get("deviceId")), "androidsrt%"));
-                } else if ("ANDROID_CS_VIEW".equals(userType)) {
-                    // jfhcs（金凤凰 cs 版）：设备号 androidcs 前缀；jfh2 老安装也还是这个前缀
-                    predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
-                    predicates.add(cb.like(cb.lower(root.get("deviceId")), "androidcs%"));
-                } else if ("ANDROID_JFQ_VIEW".equals(userType)) {
-                    // jfh2 新装：设备号 androidjfq 前缀
-                    predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
-                    predicates.add(cb.like(cb.lower(root.get("deviceId")), "androidjfq%"));
-                } else if ("ANDROID_VIEW".equals(userType)) {
-                    // §57.6 起「Android设备端」= 金凤凰主版（排除 OTG / srtapp / jfhcs / jfh2）
-                    predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
-                    predicates.add(cb.like(cb.lower(root.get("deviceId")), "android%"));
-                    predicates.add(cb.notLike(cb.lower(root.get("deviceId")), "%otg"));
-                    predicates.add(cb.notLike(cb.lower(root.get("deviceId")), "androidsrt%"));
-                    predicates.add(cb.notLike(cb.lower(root.get("deviceId")), "androidcs%"));
-                    predicates.add(cb.notLike(cb.lower(root.get("deviceId")), "androidjfq%"));
-                } else if ("VIP_VIEW".equals(userType)) {
-                    predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
-                    predicates.add(cb.or(
-                            cb.isNull(root.get("deviceId")),
-                            cb.notLike(cb.lower(root.get("deviceId")), "android%")
-                    ));
-                } else {
-                    predicates.add(cb.equal(root.get("userType"), UserType.valueOf(userType)));
-                }
+                addPlatform(predicates, root, cb, userType);
                 deviceTypeImplied = true;
             }
 
@@ -250,5 +217,43 @@ public class UserSpecifications {
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    /** 「用户类型」筛选，按设备号前缀分（总后台用户管理、二级代理后台的会员类型共用） */
+    static void addPlatform(List<Predicate> predicates, Root<User> root, CriteriaBuilder cb, String userType) {
+        if ("ANDROID_OTG_VIEW".equals(userType)) {
+            // §57.6 OTG 专版：android 前缀 + otg 后缀（android-otg App 设备号末尾带 otg）
+            predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
+            predicates.add(cb.like(cb.lower(root.get("deviceId")), "android%"));
+            predicates.add(cb.like(cb.lower(root.get("deviceId")), "%otg"));
+        } else if ("ANDROID_SRT_VIEW".equals(userType)) {
+            // srtapp（健康养生）：设备号 androidsrt 前缀
+            predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
+            predicates.add(cb.like(cb.lower(root.get("deviceId")), "androidsrt%"));
+        } else if ("ANDROID_CS_VIEW".equals(userType)) {
+            // jfhcs（金凤凰 cs 版）：设备号 androidcs 前缀；jfh2 老安装也还是这个前缀
+            predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
+            predicates.add(cb.like(cb.lower(root.get("deviceId")), "androidcs%"));
+        } else if ("ANDROID_JFQ_VIEW".equals(userType)) {
+            // jfh2 新装：设备号 androidjfq 前缀
+            predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
+            predicates.add(cb.like(cb.lower(root.get("deviceId")), "androidjfq%"));
+        } else if ("ANDROID_VIEW".equals(userType)) {
+            // §57.6 起「Android设备端」= 金凤凰主版（排除 OTG / srtapp / jfhcs / jfh2）
+            predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
+            predicates.add(cb.like(cb.lower(root.get("deviceId")), "android%"));
+            predicates.add(cb.notLike(cb.lower(root.get("deviceId")), "%otg"));
+            predicates.add(cb.notLike(cb.lower(root.get("deviceId")), "androidsrt%"));
+            predicates.add(cb.notLike(cb.lower(root.get("deviceId")), "androidcs%"));
+            predicates.add(cb.notLike(cb.lower(root.get("deviceId")), "androidjfq%"));
+        } else if ("VIP_VIEW".equals(userType)) {
+            predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
+            predicates.add(cb.or(
+                    cb.isNull(root.get("deviceId")),
+                    cb.notLike(cb.lower(root.get("deviceId")), "android%")
+            ));
+        } else {
+            predicates.add(cb.equal(root.get("userType"), UserType.valueOf(userType)));
+        }
     }
 }

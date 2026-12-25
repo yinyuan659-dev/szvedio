@@ -65,6 +65,7 @@ struct ActivateView: View {
 
     init(member: Member?, onDone: @escaping () -> Void = {}) {
         _member = State(initialValue: member)
+        _remark = State(initialValue: member?.remark ?? "")
         fixed = member != nil
         self.onDone = onDone
     }
@@ -118,12 +119,17 @@ struct ActivateView: View {
                 }
             }
             InfoRow("剩余配额", "\(remaining(member, level))")
-            TextField("备注，可不填", text: $remark)
+            HStack {
+                Text("备注")
+                TextField("必填", text: $remark).multilineTextAlignment(.trailing)
+            }
         } footer: {
             Text(usesOtgQuota(member) ? "该账号是 OTG 专版，扣 OTG 配额。" : (auth.isAgent ? "扣你的配额。" : "扣所属二级代理的配额。"))
         }
         Section {
-            SubmitButton(title: "开通", disabled: remaining(member, level) <= 0) { confirm(member) }
+            SubmitButton(title: "开通", disabled: remaining(member, level) <= 0 || remark.trimmed.isEmpty) { confirm(member) }
+        } footer: {
+            if remark.trimmed.isEmpty { Text("请先填写备注。") }
         }
     }
 
@@ -131,16 +137,14 @@ struct ActivateView: View {
         let period = codeType == 3 ? "日试用 1 天" : "正式 1 年"
         let quotaName = codeType == 3 ? "日试用" : (usesOtgQuota(member) ? "OTG-\(level)" : Level.name(level))
         runner.ask("给 \(member.nickname) 开通？",
-                   message: "\(Level.name(level))，\(period)。会扣 1 个\(quotaName)配额，不能撤销。",
+                   message: "\(Level.name(level))，\(period)。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
                    button: "确认开通") {
             submit(member)
         }
     }
 
     private func submit(_ member: Member) {
-        var body: [String: Any] = ["userId": member.id, "level": level, "codeType": codeType]
-        if !remark.trimmed.isEmpty { body["remark"] = remark.trimmed }
-        let request = body
+        let request: [String: Any] = ["userId": member.id, "level": level, "codeType": codeType, "remark": remark.trimmed]
         runner.run {
             let json = try await APIClient.shared.post("/agent/members/activate", request)
             await auth.refreshProfile()

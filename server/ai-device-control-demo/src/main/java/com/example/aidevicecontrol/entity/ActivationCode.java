@@ -68,6 +68,16 @@ public class ActivationCode extends SubAccountStamped {
     @Transient
     private LocalDateTime usedByRegisteredAt;
 
+    // 归属等级：会员升级后这张码算在哪一级（非持久化，列表查询时由 CodeLevelService 算好回填；没变过 = level）
+    @Transient
+    private Integer belongLevel;
+
+    // 使用者的昵称 / 备注（非持久化，二级代理「我的激活码」列表回填）
+    @Transient
+    private String usedByNickname;
+    @Transient
+    private String usedByRemark;
+
     // 构造函数
     public ActivationCode() {}
     
@@ -134,6 +144,15 @@ public class ActivationCode extends SubAccountStamped {
     public LocalDateTime getUsedByRegisteredAt() { return usedByRegisteredAt; }
     public void setUsedByRegisteredAt(LocalDateTime usedByRegisteredAt) { this.usedByRegisteredAt = usedByRegisteredAt; }
     
+    public Integer getBelongLevel() { return belongLevel != null ? belongLevel : level; }
+    public void setBelongLevel(Integer belongLevel) { this.belongLevel = belongLevel; }
+
+    public String getUsedByNickname() { return usedByNickname; }
+    public void setUsedByNickname(String usedByNickname) { this.usedByNickname = usedByNickname; }
+
+    public String getUsedByRemark() { return usedByRemark; }
+    public void setUsedByRemark(String usedByRemark) { this.usedByRemark = usedByRemark; }
+
     // 辅助方法
     public String getLevelName() {
         // ⭐ 2026-07-31 统一命名：与总后台/代理后台产品口径一致（1=高清 2=超清 3=超高清 4=超高帧）。

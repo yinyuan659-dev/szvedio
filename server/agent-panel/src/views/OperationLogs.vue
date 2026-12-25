@@ -6,7 +6,13 @@
     <el-card>
       <el-tabs v-model="activeTab" @tab-change="handleTabChange">
         <el-tab-pane label="激活日志" name="activation">
-          <el-table :data="activationLogs" v-loading="loading" stripe>
+          <SearchBar
+            :fields="['keyword', 'keywordField', 'platform', 'level', 'type', 'success', 'banned', 'sub', 'time']"
+            :types="CODE_TYPES"
+            type-label="码类型"
+            @search="p => handleSearch('activation', p)"
+          />
+          <el-table :data="activationLogs" v-loading="loading" stripe class="clickable-table" @row-click="row => detail = activationItems(row)">
             <el-table-column prop="nickname" label="昵称" width="120" />
             <el-table-column prop="activationCode" label="激活码" width="180">
               <template #default="{ row }">
@@ -32,6 +38,15 @@
                 {{ row.failReason || '-' }}
               </template>
             </el-table-column>
+            <el-table-column label="备注" width="150" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.memberRemark || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="开通时间" width="150">
+              <template #default="{ row }">{{ formatTime(row.openedAt) }}</template>
+            </el-table-column>
+            <el-table-column label="到期时间" width="150">
+              <template #default="{ row }">{{ formatTime(row.expireAt) }}</template>
+            </el-table-column>
             <el-table-column label="子帐户操作" width="210" show-overflow-tooltip>
               <template #default="{ row }">{{ row.subOperator || '-' }}</template>
             </el-table-column>
@@ -45,7 +60,15 @@
         </el-tab-pane>
         
         <el-tab-pane label="配额日志" name="quota">
-          <el-table :data="quotaLogs" v-loading="loading" stripe>
+          <SearchBar
+            :fields="['keyword', 'type', 'status', 'sub', 'time']"
+            keyword-placeholder="原因 / 操作人"
+            :types="QUOTA_TYPES"
+            type-label="配额类型"
+            :statuses="QUOTA_DIRECTIONS"
+            @search="p => handleSearch('quota', p)"
+          />
+          <el-table :data="quotaLogs" v-loading="loading" stripe class="clickable-table" @row-click="row => detail = quotaItems(row)">
             <el-table-column prop="level" label="类型" width="80">
               <template #default="{ row }">
                 <!-- 配额类型编号（5/6/7=升级码，8=日试用，9=移机，13~16=OTG，20~22=OTG升级），不是会员等级 -->
@@ -74,12 +97,19 @@
         </el-tab-pane>
         
         <el-tab-pane label="会员变更" name="member">
-          <el-table :data="memberLogs" v-loading="loading" stripe>
+          <SearchBar
+            :fields="['keyword', 'keywordField', 'platform', 'level', 'type', 'banned', 'sub', 'time']"
+            zero-level="试用"
+            :types="CHANGE_TYPES"
+            type-label="变更类型"
+            @search="p => handleSearch('member', p)"
+          />
+          <el-table :data="memberLogs" v-loading="loading" stripe class="clickable-table" @row-click="row => detail = memberChangeItems(row)">
             <el-table-column prop="nickname" label="会员昵称" width="120" />
             <el-table-column prop="changeType" label="变更类型" width="100">
               <template #default="{ row }">
                 <el-tag :type="getChangeType(row.changeType)" size="small">
-                  {{ getChangeTypeName(row.changeType) }}
+                  {{ changeTypeName(row.changeType) }}
                 </el-tag>
               </template>
             </el-table-column>
@@ -101,7 +131,16 @@
             <el-table-column label="操作人" width="210" show-overflow-tooltip>
               <template #default="{ row }">{{ row.subOperator || row.operatorName || '-' }}</template>
             </el-table-column>
-            <el-table-column prop="remark" label="备注" show-overflow-tooltip />
+            <el-table-column prop="remark" label="说明" min-width="160" show-overflow-tooltip />
+            <el-table-column label="会员备注" width="150" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.memberRemark || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="开通时间" width="150">
+              <template #default="{ row }">{{ formatTime(row.openedAt) }}</template>
+            </el-table-column>
+            <el-table-column label="到期时间" width="150">
+              <template #default="{ row }">{{ formatTime(row.expireAt) }}</template>
+            </el-table-column>
             <el-table-column prop="createdAt" label="时间" width="165">
               <template #default="{ row }">
                 {{ formatDate(row.createdAt) }}
@@ -111,9 +150,23 @@
         </el-tab-pane>
         
         <el-tab-pane label="移机日志" name="transfer">
-          <el-table :data="transferLogs" v-loading="loading" stripe>
+          <SearchBar
+            :fields="['keyword', 'platform', 'level', 'banned', 'sub', 'time']"
+            keyword-placeholder="昵称 / 设备号 / 移机码 / 备注"
+            @search="p => handleSearch('transfer', p)"
+          />
+          <el-table :data="transferLogs" v-loading="loading" stripe class="clickable-table" @row-click="row => detail = transferItems(row)">
             <el-table-column prop="nicknameA" label="昵称A(从)" width="120" />
             <el-table-column prop="nicknameB" label="昵称B(到)" width="120" />
+            <el-table-column label="会员备注" width="150" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.memberRemark || row.remarkA || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="开通时间" width="150">
+              <template #default="{ row }">{{ formatTime(row.openedAt) }}</template>
+            </el-table-column>
+            <el-table-column label="到期时间" width="150">
+              <template #default="{ row }">{{ formatTime(row.expireAt) }}</template>
+            </el-table-column>
             <!-- §58 移机追踪：账号A 移机时的归属代理（老记录显示 -） -->
             <el-table-column prop="fromAgentName" label="原归属代理" width="110">
               <template #default="{ row }">
@@ -163,6 +216,8 @@
         @current-change="loadData"
       />
     </el-card>
+    
+    <DetailDialog title="日志详情" :items="detail" @close="detail = null" />
   </div>
 </template>
 
@@ -170,13 +225,31 @@
 import { LEVEL_NAMES, quotaTypeName, levelName } from '@/utils/levels'
 import { ref, onMounted } from 'vue'
 import { getMyActivationLogs, getMyQuotaLogs, getMemberChangeLogs, getTransferLogs } from '@/api/agent'
-import { ElMessage } from 'element-plus'
+import SearchBar from '@/components/SearchBar.vue'
+import DetailDialog from '@/components/DetailDialog.vue'
+import { CHANGE_TYPES, CODE_TYPES, changeTypeName, formatTime } from '@/utils/search'
+import { activationItems, memberChangeItems, quotaItems, transferItems } from '@/utils/logDetail'
 
 const loading = ref(false)
 const activeTab = ref('activation')
 const currentPage = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
+
+const detail = ref(null)       // 点开的那一行
+const searchParams = {}        // 每个标签页各自生效的搜索条件
+
+// 配额类型按大类搜，编号见 quotaTypeName
+const QUOTA_TYPES = [
+  { value: '1,2,3,4,17', label: '开通配额' },
+  { value: '5,6,7,18,20,21,22', label: '升级码' },
+  { value: '8', label: '日试用' },
+  { value: '9', label: '移机' },
+  { value: '11,13,14,15,16', label: 'OTG码' },
+  { value: '12', label: 'SRT全码' },
+  { value: '10,19', label: 'PC 端' }
+]
+const QUOTA_DIRECTIONS = [{ value: 'out', label: '扣减' }, { value: 'in', label: '增加' }]
 
 const activationLogs = ref([])
 const quotaLogs = ref([])
@@ -187,6 +260,7 @@ const loadData = async () => {
   loading.value = true
   try {
     const params = {
+      ...searchParams[activeTab.value],
       page: currentPage.value - 1,
       size: pageSize.value
     }
@@ -212,11 +286,16 @@ const loadData = async () => {
     }
     total.value = res.totalElements || 0
   } catch (e) {
-    console.error(e)
-    ElMessage.error('获取日志失败')
+    console.error(e)   // 提示由 request.js 统一弹
   } finally {
     loading.value = false
   }
+}
+
+const handleSearch = (tab, params) => {
+  searchParams[tab] = params
+  currentPage.value = 1
+  loadData()
 }
 
 const handleTabChange = () => {
@@ -264,18 +343,6 @@ const getChangeType = (type) => {
     'ACTIVATE': 'success'
   }
   return types[type] || 'info'
-}
-
-const getChangeTypeName = (type) => {
-  const names = {
-    'LEVEL_CHANGE': '等级变更',
-    'EXPIRE_CHANGE': '到期变更',
-    'BAN': '封禁',
-    'UNBAN': '解封',
-    'BACKEND_ACTIVATE': '后台激活',
-    'ACTIVATE': '激活'
-  }
-  return names[type] || type
 }
 
 const truncateId = (id) => {

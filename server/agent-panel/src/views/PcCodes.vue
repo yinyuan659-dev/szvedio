@@ -131,22 +131,29 @@
             </el-alert>
           </div>
           
-          <div class="search-section" style="margin-top: 16px">
-            <el-input 
-              v-model="upgradeSearch" 
-              placeholder="搜索昵称/账号" 
-              clearable 
-              style="width: 300px; margin-right: 10px"
-              @keyup.enter="doSearchPcDevice"
-            />
-            <el-button type="primary" @click="doSearchPcDevice" :loading="searchingDevice">搜索用户</el-button>
-          </div>
+          <!-- 没写关键词 = 自己开通 / 操作过的；写了 = 昵称 / 账号搜全网，备注、设备号只在名下搜 -->
+          <SearchBar
+            style="margin-top: 16px"
+            :fields="['keyword', 'keywordField', 'level', 'status', 'banned', 'sub', 'time']"
+            keyword-placeholder="昵称 / 账号搜全网，设备号 / 备注搜名下"
+            :levels="PC_LEVELS"
+            :statuses="PC_STATUSES"
+            :time-fields="PC_TIME_FIELDS"
+            @search="handlePcSearch"
+          />
           
-          <el-table :data="searchResults" v-loading="searchingDevice" stripe style="margin-top: 16px">
+          <el-table :data="searchResults" v-loading="searchingDevice" stripe>
             <el-table-column prop="nickname" label="昵称" min-width="150">
               <template #default="{row}">
                 {{ row.nickname || '-' }}
+                <el-tag v-if="row.banned" type="danger" size="small">已封禁</el-tag>
               </template>
+            </el-table-column>
+            <el-table-column label="备注" width="150" show-overflow-tooltip>
+              <template #default="{row}">{{ row.remark || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="开通时间" width="150">
+              <template #default="{row}">{{ formatTime(row.activationTime) }}</template>
             </el-table-column>
             <el-table-column label="当前等级" width="100">
               <template #default="{row}">
@@ -220,13 +227,33 @@
               </template>
             </el-table-column>
           </el-table>
+          
+          <el-pagination
+            v-model:current-page="userPagination.page"
+            v-model:page-size="userPagination.size"
+            :total="userPagination.total"
+            :page-sizes="[10, 20, 50, 100]"
+            layout="total, sizes, prev, pager, next"
+            @size-change="loadPcUsers"
+            @current-change="loadPcUsers"
+          />
         </div>
       </el-tab-pane>
       
       <!-- 激活日志 -->
       <el-tab-pane label="激活日志" name="logs">
-        <el-table :data="logs" v-loading="loadingLogs" stripe>
-          <el-table-column prop="username" label="用户名" width="150" />
+        <SearchBar
+          :fields="['keyword', 'keywordField', 'level', 'type', 'banned', 'sub', 'time']"
+          :levels="PC_LEVELS"
+          :types="PC_OP_TYPES"
+          type-label="操作类型"
+          @search="handleLogSearch"
+        />
+        <el-table :data="logs" v-loading="loadingLogs" stripe class="clickable-table" @row-click="row => detail = pcLogItems(row)">
+          <el-table-column prop="nickname" label="昵称" width="150" />
+          <el-table-column label="备注" width="150" show-overflow-tooltip>
+            <template #default="{row}">{{ row.memberRemark || '-' }}</template>
+          </el-table-column>
           <el-table-column prop="code" label="激活码" width="200">
             <template #default="{row}">{{ row.code || '-' }}</template>
           </el-table-column>
@@ -265,6 +292,8 @@
         />
       </el-tab-pane>
     </el-tabs>
+    
+    <DetailDialog title="PC 日志详情" :items="detail" @close="detail = null" />
     
     <!-- 生成激活码对话框 -->
     <el-dialog v-model="generateDialog.visible" title="生成PC端激活码" width="500px">
@@ -340,7 +369,7 @@
     </el-dialog>
     
     <!-- §59d 改PC等级对话框（不消耗配额，走总后台同一套逻辑；受「PC端等级修改」权限控制） -->
-    <PcRenameDialog ref="pcRenameRef" :submit-fn="renamePcAccount" @done="searchResults = []" />
+    <PcRenameDialog ref="pcRenameRef" :submit-fn="renamePcAccount" @done="loadPcUsers" />
 
     <el-dialog v-model="changePcLevelDialog.visible" title="修改PC账号等级" width="480px">
       <el-form :model="changePcLevelDialog.form" label-width="100px">
@@ -415,7 +444,7 @@ import {
   generatePcCodes,
   getPcCodes,
   getPcCodeLogs,
-  searchPcUser,
+  getPcUsers,
   upgradePcUser,
   openPcOriginal,
   getPcQuota,
@@ -424,6 +453,16 @@ import {
   renamePcAccount
 } from '@/api/agent'
 import PcRenameDialog from '@/components/PcRenameDialog.vue'
+import SearchBar from '@/components/SearchBar.vue'
+import DetailDialog from '@/components/DetailDialog.vue'
+import { formatTime } from '@/utils/search'
+import { pcLogItems } from '@/utils/logDetail'
+
+// 搜索条件的选项
+const PC_LEVELS = [{ value: 1, label: '豪华版' }, { value: 2, label: '至尊版' }]
+const PC_STATUSES = [{ value: 'valid', label: '有效期内' }, { value: 'expired', label: '已过期' }, { value: 'original', label: '已开原画质' }]
+const PC_TIME_FIELDS = [{ value: 'activated', label: '开通时间' }, { value: 'expire', label: '到期时间' }, { value: 'created', label: '注册时间' }, { value: 'login', label: '最近登录' }]
+const PC_OP_TYPES = [{ value: 1, label: '激活' }, { value: 2, label: '续期' }, { value: 3, label: '管理员修改' }, { value: 4, label: '系统降级' }]
 
 // 配置
 const config = ref({
@@ -458,6 +497,8 @@ const pagination = reactive({
 // 日志
 const logs = ref([])
 const loadingLogs = ref(false)
+const detail = ref(null)       // 点开的那条日志
+let logSearch = {}
 const logPagination = reactive({
   page: 1,
   size: 20,
@@ -482,7 +523,8 @@ const resultDialog = reactive({
 })
 
 // ==================== PC设备升级相关 ====================
-const upgradeSearch = ref('')
+let pcSearch = {}              // 当前生效的搜索条件
+const userPagination = reactive({ page: 1, size: 20, total: 0 })
 const searchResults = ref([])
 const searchingDevice = ref(false)
 
@@ -580,6 +622,7 @@ const loadLogs = async () => {
   loadingLogs.value = true
   try {
     const params = {
+      ...logSearch,
       page: logPagination.page - 1,
       size: logPagination.size
     }
@@ -591,6 +634,12 @@ const loadLogs = async () => {
   } finally {
     loadingLogs.value = false
   }
+}
+
+const handleLogSearch = (params) => {
+  logSearch = params
+  logPagination.page = 1
+  loadLogs()
 }
 
 // 显示生成对话框
@@ -673,6 +722,7 @@ const getOpTypeName = (type) => {
     case 1: return '激活'
     case 2: return '续期'
     case 3: return '管理员修改'
+    case 4: return '系统降级'
     default: return '未知'
   }
 }
@@ -702,21 +752,18 @@ const loadPcQuota = async () => {
   }
 }
 
-// 搜索PC用户（通过昵称/账号）
-// §62 修复「子代理升级PC等级无效」：改走账号级接口 /pc-codes/search-user。
-// PC 登录等级完全以账号(User.pc_*)为准，原来调的设备级接口写的是 PcDeviceActivation 表，登录不读 → 升级无效。
-const doSearchPcDevice = async () => {
-  if (!upgradeSearch.value || !upgradeSearch.value.trim()) {
-    ElMessage.warning('请输入昵称或账号')
-    return
-  }
+// PC 用户列表。PC 登录等级以账号（User.pc_*）为准，升级 / 改等级走的都是账号级接口
+const loadPcUsers = async () => {
   searchingDevice.value = true
   try {
-    const res = await searchPcUser(upgradeSearch.value.trim())
-    // 归一化为表格/弹框使用的字段名（保持模板不变）
-    searchResults.value = (res || []).map(u => ({
+    const res = await getPcUsers({ ...pcSearch, page: userPagination.page - 1, size: userPagination.size })
+    // 归一化为表格/弹框使用的字段名
+    searchResults.value = (res.content || []).map(u => ({
       userId: u.id,
       nickname: u.nickname,
+      banned: u.banned,
+      remark: u.remark,
+      activationTime: u.pcActivationTime,
       activationLevel: u.pcActivationLevel || 1,
       activationLevelName: u.pcActivationLevelName || '豪华版',
       activationExpireAt: u.pcActivationExpireAt,
@@ -724,14 +771,18 @@ const doSearchPcDevice = async () => {
       pcOriginalActive: u.pcOriginalActive === true,
       pcOriginalExpireAt: u.pcOriginalExpireAt
     }))
-    if (searchResults.value.length === 0) {
-      ElMessage.info('未找到匹配的PC用户')
-    }
+    userPagination.total = res.totalElements || 0
   } catch (e) {
-    ElMessage.error(e.response?.data?.error || '搜索失败')
+    console.error(e)   // 提示由 request.js 统一弹
   } finally {
     searchingDevice.value = false
   }
+}
+
+const handlePcSearch = (params) => {
+  pcSearch = params
+  userPagination.page = 1
+  loadPcUsers()
 }
 
 // 显示升级对话框
@@ -765,7 +816,7 @@ const doUpgradePcDevice = async () => {
     
     // 刷新数据
     loadPcQuota()
-    doSearchPcDevice()
+    loadPcUsers()
     loadStats()
   } catch (e) {
     ElMessage.error(e.response?.data?.error || '升级失败')
@@ -789,7 +840,7 @@ const doOpenPcOriginal = async (row) => {
     const res = await openPcOriginal(row.userId)
     ElMessage.success(`PC原画质已开通，到期 ${formatDate(res.pcOriginalExpireAt)}`)
     loadPcQuota()
-    doSearchPcDevice()
+    loadPcUsers()
   } catch (e) {
     ElMessage.error(e.response?.data?.error || e.message || '开通失败')
   }
@@ -817,7 +868,7 @@ const doChangePcLevel = async () => {
     })
     ElMessage.success(res.message || '等级修改成功')
     changePcLevelDialog.visible = false
-    doSearchPcDevice()
+    loadPcUsers()
   } catch (e) {
     ElMessage.error(e.response?.data?.error || '等级修改失败')
   } finally {
@@ -850,7 +901,7 @@ const doChangePcExpire = async () => {
     })
     ElMessage.success(res.message || '到期时间修改成功')
     changePcExpireDialog.visible = false
-    doSearchPcDevice()
+    loadPcUsers()
   } catch (e) {
     ElMessage.error(e.response?.data?.error || '到期时间修改失败')
   } finally {
@@ -873,6 +924,7 @@ onMounted(() => {
   loadConfig()
   loadStats()
   loadPcQuota()
+  loadPcUsers()
 })
 </script>
 
@@ -964,12 +1016,5 @@ onMounted(() => {
 
 .quota-info {
   margin-bottom: 10px;
-}
-
-.search-section {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
 }
 </style>

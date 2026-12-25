@@ -40,6 +40,11 @@ body {
   margin-top: 20px;
 }
 
+// 点一行看详情的表格
+.clickable-table .el-table__row {
+  cursor: pointer;
+}
+
 // 状态标签样式
 .status-tag {
   &.success {

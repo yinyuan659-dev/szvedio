@@ -19,6 +19,7 @@
 		081EF4970E9F9E6EFCD80FF9 /* DeviceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0BF04820E9041577985214 /* DeviceView.swift */; };
 		BBD4F1C481D61315CBBFEFAA /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20A1CA9007155244DFBE7A91 /* HomeView.swift */; };
 		CF3196A945C673BEA6FF6A86 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F19C7E26DDCC317697AE3F45 /* LoginView.swift */; };
+		C3F27A9051D84E6BB0A7D219 /* FilterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E41B6D7A25F4C0398EC7F52 /* FilterView.swift */; };
 		6A687986F48A4079BBB3AB64 /* LogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39DB1B84CE5562F90ACA7930 /* LogsView.swift */; };
 		B3AFF486FC6C0BC12F41799D /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC1F3499AA2F6D568B693E47 /* MainTabView.swift */; };
 		9C6E0127181AC7B9FFE9D6CF /* MembersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69141FE1C7ADEB0F4A3F3AD2 /* MembersView.swift */; };
@@ -45,6 +46,7 @@
 		FB0BF04820E9041577985214 /* DeviceView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DeviceView.swift; sourceTree = "<group>"; };
 		20A1CA9007155244DFBE7A91 /* HomeView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		F19C7E26DDCC317697AE3F45 /* LoginView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
+		8E41B6D7A25F4C0398EC7F52 /* FilterView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = FilterView.swift; sourceTree = "<group>"; };
 		39DB1B84CE5562F90ACA7930 /* LogsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LogsView.swift; sourceTree = "<group>"; };
 		BC1F3499AA2F6D568B693E47 /* MainTabView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
 		69141FE1C7ADEB0F4A3F3AD2 /* MembersView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MembersView.swift; sourceTree = "<group>"; };
@@ -118,6 +120,7 @@
 				FB0BF04820E9041577985214 /* DeviceView.swift */,
 				20A1CA9007155244DFBE7A91 /* HomeView.swift */,
 				F19C7E26DDCC317697AE3F45 /* LoginView.swift */,
+				8E41B6D7A25F4C0398EC7F52 /* FilterView.swift */,
 				39DB1B84CE5562F90ACA7930 /* LogsView.swift */,
 				BC1F3499AA2F6D568B693E47 /* MainTabView.swift */,
 				69141FE1C7ADEB0F4A3F3AD2 /* MembersView.swift */,
@@ -213,6 +216,7 @@
 				081EF4970E9F9E6EFCD80FF9 /* DeviceView.swift in Sources */,
 				BBD4F1C481D61315CBBFEFAA /* HomeView.swift in Sources */,
 				CF3196A945C673BEA6FF6A86 /* LoginView.swift in Sources */,
+				C3F27A9051D84E6BB0A7D219 /* FilterView.swift in Sources */,
 				6A687986F48A4079BBB3AB64 /* LogsView.swift in Sources */,
 				B3AFF486FC6C0BC12F41799D /* MainTabView.swift in Sources */,
 				9C6E0127181AC7B9FFE9D6CF /* MembersView.swift in Sources */,

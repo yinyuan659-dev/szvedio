@@ -13,7 +13,7 @@ import org.springframework.stereotype.Repository;
  * PC端激活日志数据访问接口
  */
 @Repository
-public interface PcActivationLogRepository extends JpaRepository<PcActivationLog, Long> {
+public interface PcActivationLogRepository extends JpaRepository<PcActivationLog, Long>, org.springframework.data.jpa.repository.JpaSpecificationExecutor<PcActivationLog> {
     
     // 查询用户的所有激活日志（按时间倒序）
     Page<PcActivationLog> findByUserIdOrderByCreatedAtDesc(Long userId, Pageable pageable);
@@ -31,6 +31,10 @@ public interface PcActivationLogRepository extends JpaRepository<PcActivationLog
     @Query("SELECT l FROM PcActivationLog l WHERE l.username LIKE %:keyword% ORDER BY l.createdAt DESC")
     Page<PcActivationLog> searchByUsername(@Param("keyword") String keyword, Pageable pageable);
     
+    /** 这些 PC 账号里，哪些是某代理开通 / 操作过的 */
+    @Query("SELECT DISTINCT l.userId FROM PcActivationLog l WHERE l.agentId = :agentId AND l.userId IN :userIds")
+    java.util.List<Long> findOperatedUserIds(@Param("agentId") Long agentId, @Param("userIds") java.util.Collection<Long> userIds);
+
     // 统计代理激活次数
     long countByAgentId(Long agentId);
     

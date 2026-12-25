@@ -49,6 +49,7 @@ public final class SubAccountAccess {
             new Rule("GET", "/api/agent/transfer-logs", LOGS),
             // PC 端
             new Rule("GET", "/api/agent/pc-codes/search-user", PC_ANY),
+            new Rule("GET", "/api/agent/pc-codes/users", PC_ANY),
             new Rule("GET", "/api/agent/pc-codes/quota", PC_ANY),
             new Rule("GET", "/api/agent/pc-codes/logs", PC),
             new Rule("POST", "/api/agent/pc-codes/upgrade-user", PC),

@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 @Repository
-public interface ActivationLogRepository extends JpaRepository<ActivationLog, Long> {
+public interface ActivationLogRepository extends JpaRepository<ActivationLog, Long>, org.springframework.data.jpa.repository.JpaSpecificationExecutor<ActivationLog> {
     
     List<ActivationLog> findByUserId(Long userId);
     
@@ -44,6 +44,11 @@ public interface ActivationLogRepository extends JpaRepository<ActivationLog, Lo
     long countSuccessByAgentIdAndLevelBetween(@Param("agentId") Long agentId, @Param("level") Integer level,
                                                @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
     
+    /** 时间段内某代理的成功激活：[等级, 码 id, 码类型]（码已不在的类型为空） */
+    @Query("SELECT al.level, al.activationCodeId, c.codeType FROM ActivationLog al LEFT JOIN ActivationCode c ON c.id = al.activationCodeId " +
+           "WHERE al.agentId = :agentId AND al.success = 1 AND al.createdAt BETWEEN :start AND :end")
+    List<Object[]> findSuccessLevels(@Param("agentId") Long agentId, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
     // 删除用户的激活日志
     void deleteByUserId(Long userId);
 

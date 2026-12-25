@@ -71,6 +71,24 @@ struct InfoRow: View {
     }
 }
 
+/// 列表行里的「开通 … 到期 …」
+struct PeriodText: View {
+    let openedAt: String?
+    let expireAt: String?
+
+    var body: some View {
+        HStack {
+            Text("开通 " + Format.time(openedAt))
+            Spacer(minLength: 8)
+            Text("到期 " + Format.time(expireAt))
+        }
+        .font(.footnote)
+        .foregroundColor(.secondary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+}
+
 struct Tag: View {
     let text: String
     let color: Color

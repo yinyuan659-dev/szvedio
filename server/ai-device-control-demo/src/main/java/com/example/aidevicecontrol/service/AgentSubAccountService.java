@@ -119,6 +119,13 @@ public class AgentSubAccountService {
         return r;
     }
 
+    /** 搜索条件用的子帐户名单：[{id, name}] */
+    public List<Map<String, Object>> options(Long agentId) {
+        return subRepository.findByAgentIdOrderByCreatedAtDesc(agentId).stream()
+                .map(s -> Map.<String, Object>of("id", s.getId(), "name", s.getNickname() != null && !s.getNickname().isBlank()
+                        ? s.getNickname() + "（" + s.getUsername() + "）" : s.getUsername())).toList();
+    }
+
     @Transactional
     public Map<String, Object> create(Long agentId, Map<String, Object> body, String byType, String byName) {
         Agent agent = agentRepository.findById(agentId).orElseThrow(() -> new RuntimeException("代理不存在"));

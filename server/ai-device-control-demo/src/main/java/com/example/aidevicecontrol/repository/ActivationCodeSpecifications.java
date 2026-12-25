@@ -1,12 +1,15 @@
 package com.example.aidevicecontrol.repository;
 
 import com.example.aidevicecontrol.entity.ActivationCode;
+import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 激活码查询动态条件构建器（对齐 UserSpecifications 风格）
@@ -23,6 +26,7 @@ public class ActivationCodeSpecifications {
      * @param codeType  码类型: 1=普通激活码, 2=升级码, 3=日试用码
      * @param usedAtStart 使用时间（=激活时间，升级码除外）范围起点，精确到分
      * @param usedAtEnd   使用时间范围终点，精确到分
+     * @param belong      归属等级和生成时等级不一样的码（CodeLevelService），按等级筛时按归属算
      */
     public static Specification<ActivationCode> buildFilter(
             Long agentId,
@@ -30,7 +34,8 @@ public class ActivationCodeSpecifications {
             List<Integer> levels,
             Integer codeType,
             LocalDateTime usedAtStart,
-            LocalDateTime usedAtEnd
+            LocalDateTime usedAtEnd,
+            Map<Long, Integer> belong
     ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -42,7 +47,7 @@ public class ActivationCodeSpecifications {
                 predicates.add(cb.equal(root.get("status"), status));
             }
             if (levels != null && !levels.isEmpty()) {
-                predicates.add(root.get("level").in(levels));
+                predicates.add(belongsTo(root, cb, levels, belong));
             }
             if (codeType != null) {
                 predicates.add(cb.equal(root.get("codeType"), codeType));
@@ -59,5 +64,14 @@ public class ActivationCodeSpecifications {
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    /** 归属等级在 levels 里：换过归属的按归属算，其余按码自己的等级 */
+    static Predicate belongsTo(Root<ActivationCode> root, CriteriaBuilder cb, List<Integer> levels, Map<Long, Integer> belong) {
+        Predicate own = root.get("level").in(levels);
+        if (belong.isEmpty()) return own;
+        List<Long> movedIn = belong.entrySet().stream().filter(e -> levels.contains(e.getValue())).map(Map.Entry::getKey).toList();
+        Predicate stay = cb.and(own, cb.not(root.get("id").in(belong.keySet())));
+        return movedIn.isEmpty() ? stay : cb.or(stay, root.get("id").in(movedIn));
     }
 }

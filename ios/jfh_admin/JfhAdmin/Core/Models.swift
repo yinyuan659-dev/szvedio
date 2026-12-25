@@ -16,6 +16,19 @@ enum Level {
         }
     }
 
+    /// 激活码类型
+    static func codeTypeName(_ type: Int) -> String {
+        switch type {
+        case 1: return "普通激活码"
+        case 2: return "升级码"
+        case 3: return "日试用码"
+        case 4: return "OTG码"
+        case 5: return "SRT全码"
+        case 6: return "OTG升级码"
+        default: return "-"
+        }
+    }
+
     /// 配额类型编号，和后端 AgentService.allocateQuota 一致
     static func quotaTypeName(_ type: Int) -> String {
         switch type {
@@ -58,10 +71,30 @@ enum Format {
 
     static func serverString(_ date: Date) -> String { return serverFormatter.string(from: date) }
 
+    /// 搜索条件用，精确到分
+    static func serverMinute(_ date: Date) -> String { return time(serverString(date)) }
+
+    static let beijing = TimeZone(identifier: "Asia/Shanghai") ?? .current
+
+    private static let beijingCalendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = beijing
+        return c
+    }()
+
+    /// 北京时间某天的 0 点
+    static func dayStart(daysAgo: Int = 0) -> Date {
+        let today = beijingCalendar.startOfDay(for: Date())
+        return beijingCalendar.date(byAdding: .day, value: -daysAgo, to: today) ?? today
+    }
+
+    /// 北京时间今天的 23:59
+    static func dayEnd() -> Date { return dayStart().addingTimeInterval(24 * 3600 - 60) }
+
     private static let serverFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        f.timeZone = beijing
         f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
         return f
     }()
@@ -75,8 +108,10 @@ struct Member: Identifiable {
     let banned: Bool
     let activated: Bool
     let level: Int
+    let openedAt: String?
     let expireAt: String?
     let lastLoginAt: String?
+    let lastLoginIp: String?
     let createdAt: String?
     let password: String?
     let secondaryPassword: String?
@@ -84,6 +119,10 @@ struct Member: Identifiable {
     let dailyTrialCount: Int
     let points: Int
     let srtFull: Bool
+    // 自己名下的才有：开通用的码类型、开通时的等级、谁开通的
+    let openCodeType: Int
+    let openLevel: Int
+    let openedBy: String?
     // 这一行能做什么由后端按「权限 + 是不是名下」算好
     let canViewPassword: Bool
     let canDeviceOps: Bool
@@ -101,8 +140,10 @@ struct Member: Identifiable {
         banned = j["banned"].bool
         activated = j["activated"].int == 1
         level = j["activationLevel"].int
+        openedAt = j["activationTime"].string
         expireAt = j["activationExpireAt"].string
         lastLoginAt = j["lastLoginAt"].string
+        lastLoginIp = j["lastLoginIp"].string
         createdAt = j["createdAt"].string
         password = j["passwordPlain"].string
         secondaryPassword = j["secondaryPasswordPlain"].string
@@ -110,6 +151,9 @@ struct Member: Identifiable {
         dailyTrialCount = j["dailyTrialCount"].int
         points = j["points"].int
         srtFull = j["srtFullActivated"].int == 1
+        openCodeType = j["openCodeType"].int
+        openLevel = j["openLevel"].int
+        openedBy = j["openedBy"].string
         canViewPassword = j["canViewPassword"].bool
         canDeviceOps = j["canDeviceOps"].bool
         canResetPassword = j["canResetPassword"].bool
@@ -141,4 +185,10 @@ struct Member: Identifiable {
     }
 
     var levelText: String { return activated ? Level.name(level) : "未激活" }
+
+    /// 怎么开通的，如「普通激活码」「普通激活码，高清升级上来的」
+    var openText: String? {
+        guard activated, openCodeType > 0 else { return nil }
+        return Level.codeTypeName(openCodeType) + (openLevel > 0 && openLevel < level ? "，\(Level.name(openLevel))升级上来的" : "")
+    }
 }

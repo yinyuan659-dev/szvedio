@@ -5,27 +5,15 @@
     </div>
     
     <el-card class="filter-card">
-      <el-form :inline="true" :model="filter">
-        <el-form-item label="状态">
-          <el-select v-model="filter.status" placeholder="全部" clearable style="width: 120px">
-            <el-option label="未使用" :value="0" />
-            <el-option label="已使用" :value="1" />
-            <el-option label="已过期" :value="2" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="等级">
-          <el-select v-model="filter.level" placeholder="全部" clearable style="width: 120px">
-            <el-option label="高清" :value="1" />
-            <el-option label="超清" :value="2" />
-            <el-option label="超高清" :value="3" />
-            <el-option label="超高帧" :value="4" />
-            <el-option :label="LEVEL_NAMES[5]" :value="5" />
-          </el-select>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="loadData">查询</el-button>
-        </el-form-item>
-      </el-form>
+      <SearchBar
+        :fields="['keyword', 'status', 'level', 'type', 'sub', 'time']"
+        keyword-placeholder="激活码 / 使用者昵称 / 设备号 / 备注"
+        :statuses="STATUSES"
+        :types="CODE_TYPES"
+        type-label="码类型"
+        :time-fields="TIME_FIELDS"
+        @search="handleSearch"
+      />
     </el-card>
     
     <el-card class="table-card">
@@ -50,6 +38,8 @@
             <el-tag v-else :type="getLevelType(row.level)">
               {{ getLevelName(row.level, row.codeType) }}
             </el-tag>
+            <!-- 使用者后来升级了：这张码归到升级后的等级，搜那个等级能搜到 -->
+            <div v-if="row.belongLevel && row.belongLevel !== row.level" class="belong">现在{{ getLevelName(row.belongLevel) }}</div>
           </template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100">
@@ -61,8 +51,11 @@
         </el-table-column>
         <el-table-column prop="usedByUsername" label="使用者" width="130">
           <template #default="{ row }">
-            {{ row.usedByUsername || '-' }}
+            {{ row.usedByNickname || row.usedByUsername || '-' }}
           </template>
+        </el-table-column>
+        <el-table-column label="备注" width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.usedByRemark || '-' }}</template>
         </el-table-column>
         <el-table-column prop="usedAt" label="使用时间" width="165">
           <template #default="{ row }">
@@ -138,14 +131,17 @@ import { getMyCodes } from '@/api/agent'
 import { ElMessage } from 'element-plus'
 import { InfoFilled, CopyDocument, Download } from '@element-plus/icons-vue'
 import QRCode from 'qrcode'
+import SearchBar from '@/components/SearchBar.vue'
+import { CODE_TYPES } from '@/utils/search'
+
+const STATUSES = [{ value: 0, label: '未使用' }, { value: 1, label: '已使用' }, { value: 2, label: '已过期' }]
+const TIME_FIELDS = [{ value: 'activated', label: '使用时间' }, { value: 'created', label: '创建时间' }, { value: 'expire', label: '过期时间' }]
 
 const loading = ref(false)
 const tableData = ref([])
 
-const filter = reactive({
-  status: null,
-  level: null
-})
+// 当前生效的搜索条件（SearchBar 点了搜索才更新）
+let searchParams = {}
 
 const pagination = reactive({
   page: 1,
@@ -195,21 +191,20 @@ const formatDate = (dateStr) => {
 const loadData = async () => {
   loading.value = true
   try {
-    const params = {
-      page: pagination.page - 1,
-      size: pagination.size
-    }
-    if (filter.status !== null) params.status = filter.status
-    if (filter.level !== null) params.level = filter.level
-    
-    const res = await getMyCodes(params)
+    const res = await getMyCodes({ ...searchParams, page: pagination.page - 1, size: pagination.size })
     tableData.value = res.content || []
     pagination.total = res.totalElements || 0
   } catch (error) {
-    ElMessage.error('获取数据失败')
+    console.error(error)   // 提示由 request.js 统一弹
   } finally {
     loading.value = false
   }
+}
+
+const handleSearch = (params) => {
+  searchParams = params
+  pagination.page = 1
+  loadData()
 }
 
 // 显示二维码
@@ -286,9 +281,14 @@ onMounted(() => {
 .filter-card {
   margin-bottom: 20px;
   
-  :deep(.el-form-item) {
-    margin-bottom: 0;
+  :deep(.el-card__body) {
+    padding-bottom: 8px;
   }
+}
+
+.belong {
+  font-size: 12px;
+  color: #909399;
 }
 
 .pagination-container {

@@ -461,19 +461,25 @@
                   </el-table-column>
                   <el-table-column prop="quota" label="剩余配额" min-width="100" align="center" />
                   <el-table-column prop="codesTotal" label="已生成总数" min-width="100" align="center" />
-                  <el-table-column label="已使用" min-width="90" align="center">
+                  <el-table-column prop="codesUsed" label="已使用" min-width="90" align="center">
                     <template #default="{ row }"><span style="color:#67c23a">{{ row.codesUsed }}</span></template>
                   </el-table-column>
-                  <el-table-column label="未使用" min-width="90" align="center">
+                  <el-table-column prop="codesUnused" label="未使用" min-width="90" align="center">
                     <template #default="{ row }"><span style="color:#e6a23c">{{ row.codesUnused }}</span></template>
                   </el-table-column>
-                  <el-table-column label="已过期" min-width="90" align="center">
+                  <el-table-column prop="codesExpired" label="已过期" min-width="90" align="center">
                     <template #default="{ row }"><span style="color:#f56c6c">{{ row.codesExpired }}</span></template>
                   </el-table-column>
                   <el-table-column prop="activationsInPeriod" label="时间段内新增激活" min-width="130" align="center">
                     <template #default="{ row }"><span style="color:#409eff; font-weight:bold">{{ row.activationsInPeriod }}</span></template>
                   </el-table-column>
+                  <el-table-column prop="upgradeCodesTotal" label="升级码总数" min-width="100" align="center" />
+                  <el-table-column prop="upgradeCodesUsed" label="升级码已用" min-width="100" align="center" />
+                  <el-table-column prop="upgradesInPeriod" label="时间段内升级" min-width="110" align="center" />
                 </el-table>
+                <div style="color: #909399; font-size: 12px; margin-bottom: 8px;">
+                  会员升级后算在升级后的挡位里：高清升到超清，那张开通码计入「超清」，不再计入「高清」。升级码单独统计。
+                </div>
                 
                 <el-divider>PC端统计</el-divider>
                 <div class="stats-row">
@@ -568,9 +574,13 @@
                 <span class="code-text">{{ row.code }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="等级" width="80">
+            <el-table-column label="等级" width="150">
               <template #default="{ row }">
                 <el-tag :type="getLevelType(row.level)" size="small">{{ getLevelName(row.level) }}</el-tag>
+                <!-- 使用者后来升级了：这张码归到升级后的等级，按那个等级搜能搜到 -->
+                <template v-if="row.belongLevel && row.belongLevel !== row.level">
+                  → <el-tag :type="getLevelType(row.belongLevel)" size="small">{{ getLevelName(row.belongLevel) }}</el-tag>
+                </template>
               </template>
             </el-table-column>
             <el-table-column label="码类型" width="90">
@@ -707,7 +717,8 @@ const levelBreakdownSummary = (param) => {
   return columns.map((col, index) => {
     if (index === 0) return '合计'
     const key = col.property
-    if (!key || !['quota', 'codesTotal', 'codesUsed', 'codesUnused', 'codesExpired', 'activationsInPeriod'].includes(key)) return ''
+    if (!key || !['quota', 'codesTotal', 'codesUsed', 'codesUnused', 'codesExpired', 'activationsInPeriod',
+      'upgradeCodesTotal', 'upgradeCodesUsed', 'upgradesInPeriod'].includes(key)) return ''
     return data.reduce((sum, row) => sum + (Number(row[key]) || 0), 0)
   })
 }
