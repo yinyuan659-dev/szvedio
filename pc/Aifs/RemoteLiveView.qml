@@ -20,7 +20,7 @@ import Aifs.Components 1.0
 // （连上时 MainPage 把手机的存起来、归零，断开时还原），截图慢放的方向和放大自动和这里一致。
 //
 // 这里有什么：对方画面 + 收键鼠的那层（RcInputArea）+ 各种提示（等画面、重连、只看不操作、传文件进度、
-// 拖文件进来发送）+ 下面一排自己的按钮（RemoteLiveControlBar）+ 全屏 + 断开前的确认。
+// 拖文件进来发送）+ 浮在画面下方的一排自己的按钮（RemoteLiveControlBar）+ 全屏 + 断开前的确认。
 // 状态只读写 RemoteControlStore。
 //
 // 键盘鼠标归谁（用户 12-12 定的）：跟着「键鼠控制」开关走。
@@ -53,10 +53,17 @@ Item {
     signal mirrorRequested(string mode)
     signal rotateRequested()                                // 顺时针再转 90°
 
+    property bool statsOpen: false          // 左上角的信息面板（点右上角 ⓘ 展开 / 收起，和手机实时流一样）
+
     readonly property bool active: RemoteControlStore.liveActive
     readonly property bool fullscreenOn: active && RemoteControlStore.fullscreen
-    // 全屏时按钮栏平时收起：刚进全屏露 2.5 秒，之后鼠标碰到屏幕最下沿才出来
-    readonly property bool barShown: !fullscreenOn || bottomEdge.hovered || barHover.hovered || barPeek.running
+    // 按钮栏浮在画面上（和手机实时流一样，12-24 用户定的），什么时候露出来：
+    //   键鼠控制关着：鼠标在画面里就露着，和手机一样；
+    //   键鼠控制开着 / 全屏：鼠标刚进画面露 2.5 秒，之后移到画面下方才出来——不然会一直挡着正在操作的地方；
+    //   还没画面 / 正在重连：一直露着，好点「断开」。
+    readonly property bool barShown: stage.hoverLow || barHover.hovered || controlBar.menuOpen || barPeek.running
+                                     || RemoteControlStore.videoWidth === 0 || RemoteControlStore.reconnecting
+                                     || (stage.hovering && !RemoteControlStore.inputEnabled && !fullscreenOn)
 
     Binding { target: RemoteControlStore; property: "phoneLiveOn"; value: view.phoneLiveOn }
     Binding { target: RemoteControlStore; property: "captureCount"; value: view.captureCount }
@@ -91,6 +98,7 @@ Item {
             view.holdPhoneRequested()
             view.clearCapturesRequested()
             view.captureSourceRequested(true)
+            barPeek.restart()
             Qt.callLater(view.focusInput)
         } else {
             RemoteControlStore.fullscreen = false
@@ -150,6 +158,14 @@ Item {
         z: 8000
         visible: view.active
 
+        // 鼠标在不在画面里 / 在不在画面下方。键鼠控制开着时悬停事件被 RcInputArea 吃掉，外层收不到，所以两处各放一个
+        // HoverHandler。不要改成在最上面盖一层来检测：那样 RcInputArea 收不到悬停，鼠标移动就发不到对方（12-24 实测）。
+        readonly property bool hovering: pictureHover.hovered || inputHover.hovered
+        readonly property real hoverY: mapFromItem(null, inputHover.hovered ? inputHover.point.scenePosition
+                                                                             : pictureHover.point.scenePosition).y
+        readonly property bool hoverLow: hovering && hoverY > height - controlBar.anchors.bottomMargin - controlBar.height - 40
+        onHoveringChanged: if (hovering) barPeek.restart()
+
         Rectangle { anchors.fill: parent; color: "#0C0D0F"; radius: view.fullscreenOn ? 0 : 4 }
         // 全屏时盖着整个窗口：别让鼠标漏到下面的主界面
         MouseArea {
@@ -164,8 +180,9 @@ Item {
         Item {
             id: picture
             anchors.fill: parent
-            anchors.bottomMargin: view.fullscreenOn ? 0 : barStrip.height
-            clip: true      // 放大后不要画到按钮栏和窗口外面去
+            clip: true      // 放大后不要画到窗口外面去
+
+            HoverHandler { id: pictureHover }
 
             // 会被镜像 / 旋转 / 放大的那一层：画面和收键鼠的层都放在里面，鼠标位置由 Qt 按同一个变换换算回去，
             // 所以镜像、旋转、放大以后点哪里还是对方屏幕上的哪里。
@@ -205,6 +222,7 @@ Item {
                     anchors.fill: remoteVideo
                     contentRect: remoteVideo.contentRect
                     active: RemoteControlStore.inputEnabled && RemoteControlStore.inputAvailable
+                    HoverHandler { id: inputHover }     // 见 stage.hovering
                 }
             }
 
@@ -285,6 +303,7 @@ Item {
 
             // 现在操作不了对方时，明说原因
             Rectangle {
+                id: viewOnlyPill
                 visible: RemoteControlStore.videoWidth > 0 && !inputArea.active && !RemoteControlStore.reconnecting
                 anchors.top: parent.top
                 anchors.topMargin: 10
@@ -306,13 +325,85 @@ Item {
                 }
             }
 
+            // ----- 信息：和手机实时流一样，鼠标在画面里时右上角有 ⓘ，点它展开 / 收起左上角的面板 -----
+            Rectangle {
+                id: statsToggle
+                visible: RemoteControlStore.videoWidth > 0 && (stage.hovering || statsToggleArea.containsMouse)
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                // 比手机那个往下让一点：画面大的时候右上角是对方窗口的关闭按钮，不能盖住
+                anchors.topMargin: Math.max(10, picture.height * 0.06)
+                z: 6
+                width: 26
+                height: 26
+                radius: 13
+                color: statsToggleArea.containsMouse ? "#C8000000" : (view.statsOpen ? "#C81565C0" : "#A0000000")
+                border.color: "#7FD8FF"
+                border.width: 1
+                Text {
+                    anchors.centerIn: parent
+                    text: "ⓘ"
+                    font.pixelSize: 15
+                    color: "#E8F5E9"
+                }
+                MouseArea {
+                    id: statsToggleArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        view.statsOpen = !view.statsOpen
+                        view.focusInput()
+                    }
+                }
+            }
+
+            // 只显示、不收鼠标：点在面板上还是点到对方的画面
+            Rectangle {
+                id: statsPanel
+                visible: view.statsOpen && RemoteControlStore.videoWidth > 0
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.leftMargin: 10
+                anchors.topMargin: viewOnlyPill.visible ? 46 : 10     // 让开上面中间那条提示
+                z: 5
+                width: statsText.implicitWidth + 20
+                height: statsText.implicitHeight + 16
+                radius: 6
+                color: "#A0000000"
+
+                function row(key, value, color) {
+                    return '<span style="color:#7FD8FF">' + I18n.t(key) + '</span>: '
+                           + '<span style="color:' + (color || "#E8F5E9") + '">' + value + '</span>'
+                }
+
+                Text {
+                    id: statsText
+                    anchors.centerIn: parent
+                    textFormat: Text.RichText
+                    text: [
+                        statsPanel.row("rc.info_peer", RemoteControlStore.grouped(RemoteControlStore.peerId)),
+                        statsPanel.row("rc.info_size", RemoteControlStore.videoWidth + "x" + RemoteControlStore.videoHeight),
+                        statsPanel.row("rc.info_fps", RemoteControlStore.fps),
+                        statsPanel.row("rc.info_link", RemoteControlStore.relayed ? I18n.t("rc.link_relay") : I18n.t("rc.link_p2p"),
+                                       RemoteControlStore.relayed ? "#FFC857" : "#9CDCAA"),
+                        statsPanel.row("rc.info_net", RemoteControlStore.rttText)
+                    ].join("<br>")
+                    font.family: "Consolas"
+                    font.pixelSize: 12
+                    color: "#E8F5E9"
+                    lineHeight: 1.15
+                }
+            }
+
             // 传文件：正在发的进度 / 刚结束那个的结果
             Rectangle {
                 id: filePill
                 readonly property bool sending: RemoteControlStore.fileActive
                 visible: sending || RemoteControlStore.fileNoticeKey !== ""
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: 18
+                anchors.bottomMargin: controlBar.anchors.bottomMargin + controlBar.height + 10     // 让开按钮栏
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(parent.width - 40, fileRow.implicitWidth + 32)
                 height: 36
@@ -374,7 +465,7 @@ Item {
                 opacity: 0
                 visible: opacity > 0
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: 64
+                anchors.bottomMargin: controlBar.anchors.bottomMargin + controlBar.height + 54
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(parent.width - 16, hintText.implicitWidth + 36)
                 height: Math.max(36, hintText.implicitHeight + 16)
@@ -395,57 +486,53 @@ Item {
             }
         }
 
-        // ----- 底部按钮栏：平时固定在画面下面（不压着对方的任务栏）；全屏时盖在画面上、自动收起 -----
-        Rectangle {
-            id: barStrip
+        // ----- 底部按钮：半透明，浮在画面上 -----
+        RemoteLiveControlBar {
+            id: controlBar
             z: 20
-            width: parent.width
-            height: 44
-            y: view.barShown ? parent.height - height : parent.height
-            color: "#17181C"
-            Behavior on y { NumberAnimation { duration: 150 } }
-
-            HoverHandler { id: barHover }
-            // 按钮栏空白处的点击不要漏到下面的画面上（全屏时按钮栏盖着画面）
-            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: function(wheel) { wheel.accepted = true } }
-
-            RemoteLiveControlBar {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                slowmoRecording: view.slowmoRecording
-                viewZoom: view.viewZoom
-                viewRotation: view.viewRotation
-                viewMirror: view.viewMirror
-                onActed: view.focusInput()
-                onCaptureRequested: view.capture()
-                onSlowmoRequested: {
-                    if (!view.slowmoRecording && !RemoteControlStore.captureReady) view.showHint(I18n.t("rc.snap_wait"))
-                    else view.slowmoToggleRequested()
-                }
-                onZoomResetRequested: view.zoomResetRequested()
-                onMirrorRequested: function(mode) { view.mirrorRequested(mode) }
-                onRotateRequested: view.rotateRequested()
-                onHintRequested: function(text) { view.showHint(text) }
-                onDisconnectRequested: {
-                    // 断开会清掉这次的截图和慢放：有东西才问
-                    if (view.captureCount > 0) leaveBox.ask()
-                    else RemoteControlStore.disconnect()
-                }
-            }
-        }
-
-        // 全屏时屏幕最下沿 3 像素：鼠标碰到就把按钮栏放出来
-        Item {
-            z: 30
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            height: 3
-            visible: view.fullscreenOn
-            HoverHandler { id: bottomEdge }
+            anchors.leftMargin: 10
+            anchors.rightMargin: 10
+            anchors.bottomMargin: taskbarClearance()
+            opacity: view.barShown ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 200 } }
+
+            // 抬高到对方任务栏的上面，浮出来时任务栏照样能点（任务栏最多约占屏幕高的 5%）。
+            // 画面下面有黑边时从画面的下沿算起；转过 / 放大过就按整个画面区估
+            function taskbarClearance() {
+                var strip = 0, h = picture.height
+                if (view.viewRotation === 0 && view.viewZoom <= 1.0 && remoteVideo.contentRect.height > 0) {
+                    h = remoteVideo.contentRect.height
+                    strip = Math.max(0, picture.height - remoteVideo.contentRect.y - h)
+                }
+                if (strip >= height + 20) return 10      // 黑边放得下整排按钮
+                return Math.max(10, Math.round(strip + h * 0.055))
+            }
+
+            HoverHandler { id: barHover }
+
+            slowmoRecording: view.slowmoRecording
+            viewZoom: view.viewZoom
+            viewRotation: view.viewRotation
+            viewMirror: view.viewMirror
+            onActed: view.focusInput()
+            onCaptureRequested: view.capture()
+            onSlowmoRequested: {
+                if (!view.slowmoRecording && !RemoteControlStore.captureReady) view.showHint(I18n.t("rc.snap_wait"))
+                else view.slowmoToggleRequested()
+            }
+            onZoomResetRequested: view.zoomResetRequested()
+            onMirrorRequested: function(mode) { view.mirrorRequested(mode) }
+            onRotateRequested: view.rotateRequested()
+            onHintRequested: function(text) { view.showHint(text) }
+            onDisconnectRequested: {
+                // 断开会清掉这次的截图和慢放：有东西才问
+                if (view.captureCount > 0) leaveBox.ask()
+                else RemoteControlStore.disconnect()
+            }
         }
 
         RemoteConfirmBox {

@@ -2766,7 +2766,7 @@ Rectangle {
                                 height: parent.height * gridCell.itemZoom
                                 
                                 source: ""
-                                fillMode: mainPage.captureFillMode  // 手机：拉伸铺满；远程：按比例
+                                fillMode: Image.Stretch  // 手机和远程一样
                                 cache: false
                                 visible: gridCell.hasData
                                 asynchronous: false
@@ -4008,8 +4008,7 @@ Rectangle {
                                    ? parent.height : parent.width
                             height: (mainPage.videoRotation === 90 || mainPage.videoRotation === 270) 
                                     ? parent.width : parent.height
-                            // 手机：拉伸铺满；远程：按比例（桌面上的字拉变形了不好认）
-                            fillMode: mainPage.phoneLiveHeld ? VideoOutput.PreserveAspectFit : VideoOutput.Stretch
+                            fillMode: VideoOutput.Stretch   // 拉伸铺满，手机和远程一样
                             visible: slowMotionPlayer.hasContent
                             
                             // ⭐ 满放跟随实时流 videoZoom, 通过 slowmoZoom/slowmoOffsetX/Y 同步
@@ -5931,7 +5930,6 @@ Rectangle {
     //                                     截图、慢放、网格都读 videoZoom 那一组，所以远程直接借用它，断开时还给手机
     readonly property bool phoneLiveHeld: RemoteControlStore.liveActive
     property var phoneView: null
-    readonly property int captureFillMode: phoneLiveHeld ? Image.PreserveAspectFit : Image.Stretch
 
     function applyLocalView(zoom, offsetX, offsetY, mirror, rotation) {
         videoZoom = zoom            // 先放大倍数、后平移：平移按当时的倍数夹取
@@ -12595,7 +12593,7 @@ Rectangle {
                 source: fullscreenViewerVisible && fullscreenItemIndex >= 0 
                         ? "image://capture/frame/" + fullscreenItemIndex + "/" + fullscreenDisplayFrame + "?t=" + fullscreenRefreshToken
                         : ""
-                fillMode: mainPage.captureFillMode  // 手机：拉伸铺满；远程：按比例
+                fillMode: Image.Stretch  // 手机和远程一样
                 cache: false
                 asynchronous: false
                 mirror: mainPage.videoMirrorMode === "horizontal"

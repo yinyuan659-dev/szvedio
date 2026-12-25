@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 
-// 远程控制：实时流窗口里「对方电脑画面」下面那一排按钮（远程版的底部按钮栏）。
+// 远程控制：实时流窗口里浮在「对方电脑画面」下方的那一排按钮（远程版的底部按钮栏）。
 //
 // 和手机那两排（MainPage 里的 liveControlBar、OtgLiveControlBar.qml）是并列的第三排：外观共用
 // LiveBarButton / LiveBarMenu，内容全是远程控制自己的——
@@ -10,8 +10,10 @@ import QtQuick.Layouts
 // 会话的事只读写 RemoteControlStore；截图、慢放、镜像这些和手机共用的，只发信号，由 RemoteLiveView 往外转。
 // 不碰 MainPage，也不碰手机那两排。
 //
-// 窗口窄的时候（实时流窗口在右上角小格里）：镜像 / 旋转 / 恢复大小 / 传文件 / Ctrl+Alt+Del 收进「更多」，
-// 再窄连「全屏」也收进去；左边的「正在控制：…」和右边的统计也依次缩短、隐藏。
+// 从左到右（12-24 用户定的）：正在控制 → 画质 → 键鼠控制 →（屏幕）→ 截图 → 慢放 → 镜像 → 旋转 →（倍数）→
+// 全屏 → 传文件 → Ctrl+Alt+Del → 断开。半透明，没有底条。
+// 放不下时先藏「正在控制」，再把 镜像 / 旋转 / 恢复大小 / 传文件 / Ctrl+Alt+Del 收进「更多」，再窄连「全屏」也收进去。
+// 帧率、分辨率、线路、网络、对方识别码不在这一排：点画面右上角的 ⓘ 看（RemoteLiveView）。
 RowLayout {
     id: bar
 
@@ -32,7 +34,17 @@ RowLayout {
     signal mirrorRequested(string mode)
     signal rotateRequested()
 
-    readonly property bool roomy: width >= 900      // 放得下全部按钮
+    readonly property bool menuOpen: qualityMenu.visible || mirrorMenu.visible || moreMenu.visible
+    // 全部按钮排开要多宽（按钮藏着时 implicitWidth 也有值）
+    readonly property real fullWidth: {
+        var list = [qualityBtn, inputBtn, snapBtn, slowmoBtn, mirrorBtn, rotateBtn, fullscreenBtn, fileBtn, cadBtn, leaveBtn]
+        if (RemoteControlStore.screenCount > 1) list.push(screenBtn)
+        if (viewZoom > 1.0) list.push(zoomBtn)
+        var w = spacing * (list.length - 1)
+        for (var i = 0; i < list.length; i++) w += list[i].implicitWidth
+        return w
+    }
+    readonly property bool roomy: width >= fullWidth      // 放得下全部按钮
     readonly property bool tiny: width < (RemoteControlStore.screenCount > 1 ? 600 : 520)   // 连「全屏」都放不下
 
     readonly property var qualityKeys: ["rc.q_smooth", "rc.q_standard", "rc.q_hd", "rc.q_original"]
@@ -72,21 +84,26 @@ RowLayout {
     }
 
     // 正在控制谁
-    Text {
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        Layout.maximumWidth: Math.ceil(implicitWidth) + 2
-        elide: Text.ElideRight
-        text: I18n.t("rc.controlling")
-              + (RemoteControlStore.peerName !== "" ? RemoteControlStore.peerName + "  " : "")
-              + RemoteControlStore.grouped(RemoteControlStore.peerId)
-        font.family: "PingFang HK"
-        font.pixelSize: 12
-        font.weight: Font.DemiBold
-        color: "#FFFFFF"
+    Rectangle {
+        visible: bar.width >= bar.fullWidth + 130
+        implicitHeight: 32
+        implicitWidth: Math.min(peerText.implicitWidth + 20, Math.max(0, bar.width - bar.fullWidth - bar.spacing * 2))
+        radius: 4
+        color: "#80000000"
+        Text {
+            id: peerText
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - 20)
+            elide: Text.ElideRight
+            text: I18n.t("rc.controlling")
+                  + (RemoteControlStore.peerName !== "" ? RemoteControlStore.peerName + "  " : "")
+                  + RemoteControlStore.grouped(RemoteControlStore.peerId)
+            font.family: "PingFang HK"
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            color: "#FFFFFF"
+        }
     }
-
-    Item { Layout.fillWidth: true; implicitHeight: 1 }
 
     // 画质：对方按档位改分辨率 / 帧率 / 码率，连接不断。显示的是对方回报的当前档
     LiveBarButton {
@@ -113,6 +130,7 @@ RowLayout {
 
     // 键鼠控制：开 = 鼠标键盘都发给对方；关 = 和看手机一样（左键 / 空格截图、滚轮放大）
     LiveBarButton {
+        id: inputBtn
         highlighted: RemoteControlStore.inputEnabled
         label: RemoteControlStore.inputEnabled ? I18n.t("rc.input_on") : I18n.t("rc.input_off")
         onClicked: {
@@ -123,6 +141,7 @@ RowLayout {
 
     // 对方有多块屏幕时才出现：点一下换下一块
     LiveBarButton {
+        id: screenBtn
         visible: RemoteControlStore.screenCount > 1
         label: I18n.t("rc.screen") + (RemoteControlStore.screenIndex + 1) + " / " + RemoteControlStore.screenCount
         onClicked: {
@@ -132,6 +151,7 @@ RowLayout {
     }
 
     LiveBarButton {
+        id: snapBtn
         label: I18n.t("rc.snap")
         onClicked: {
             bar.captureRequested()
@@ -140,6 +160,7 @@ RowLayout {
     }
 
     LiveBarButton {
+        id: slowmoBtn
         highlighted: bar.slowmoRecording
         label: bar.slowmoRecording ? I18n.t("rc.slowmo_stop") : I18n.t("rc.slowmo")
         onClicked: {
@@ -173,6 +194,7 @@ RowLayout {
     }
 
     LiveBarButton {
+        id: rotateBtn
         visible: bar.roomy
         highlighted: bar.viewRotation !== 0
         label: bar.viewRotation + "°"
@@ -184,6 +206,7 @@ RowLayout {
 
     // 放大了才出现：显示倍数，点一下恢复
     LiveBarButton {
+        id: zoomBtn
         visible: bar.roomy && bar.viewZoom > 1.0
         label: bar.viewZoom.toFixed(1) + "x"
         onClicked: {
@@ -193,7 +216,8 @@ RowLayout {
     }
 
     LiveBarButton {
-        visible: !bar.tiny
+        id: fullscreenBtn
+        visible: bar.roomy || !bar.tiny
         highlighted: RemoteControlStore.fullscreen
         label: RemoteControlStore.fullscreen ? I18n.t("rc.exit_fullscreen") : I18n.t("rc.fullscreen")
         onClicked: {
@@ -203,6 +227,7 @@ RowLayout {
     }
 
     LiveBarButton {
+        id: fileBtn
         visible: bar.roomy
         highlighted: RemoteControlStore.fileActive
         label: I18n.t("rc.send_file")
@@ -213,7 +238,8 @@ RowLayout {
     }
 
     LiveBarButton {
-        visible: bar.width >= 1040
+        id: cadBtn
+        visible: bar.roomy
         label: "Ctrl+Alt+Del"
         onClicked: {
             bar.hintRequested(I18n.t("rc.cad_unsupported"))
@@ -246,28 +272,12 @@ RowLayout {
         }
     }
 
-    // 帧率 · 尺寸 · 线路 · 网络来回时间（直连绿色，中转橙色）
-    Text {
-        visible: RemoteControlStore.videoWidth > 0 && bar.width >= 1240
-        text: RemoteControlStore.fps + " fps · " + RemoteControlStore.videoWidth + "×" + RemoteControlStore.videoHeight
-              + " · " + (RemoteControlStore.relayed ? I18n.t("rc.link_relay") : I18n.t("rc.link_p2p"))
-              + " · " + I18n.t("rc.net") + RemoteControlStore.rttText
-        font.family: "Consolas"
-        font.pixelSize: 12
-        color: RemoteControlStore.relayed ? "#FFB74D" : "#81C784"
-    }
-    // 窄的时候至少留着网络来回时间
-    Text {
-        visible: RemoteControlStore.videoWidth > 0 && bar.width < 1240 && bar.width >= 620
-        text: I18n.t("rc.net") + RemoteControlStore.rttText
-        font.family: "Consolas"
-        font.pixelSize: 12
-        color: RemoteControlStore.relayed ? "#FFB74D" : "#81C784"
-    }
-
     LiveBarButton {
+        id: leaveBtn
         danger: true
         label: I18n.t("rc.disconnect")
         onClicked: bar.disconnectRequested()
     }
+
+    Item { Layout.fillWidth: true; implicitHeight: 1 }      // 靠左排，和手机那排一样
 }
