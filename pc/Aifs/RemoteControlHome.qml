@@ -4,7 +4,7 @@ import QtQuick.Controls
 // 远程控制：主界面（没在控制别人时显示；连上以后对方的画面在主界面的实时流窗口里，见 RemoteLiveView）。
 //   左卡 = 本机被控的设置（RemoteHostPanel，和登录页那块是同一个；不依赖登录）
 //   右卡 = 控制别人：输对方识别码 → 已绑定的直接连 / 带临时密码直接连 / 不带密码请对方同意；
-//          输对方的保护密码绑定（解绑也要）；已绑定 / 最近连接列表
+//          输对方的安全密码绑定（解绑也要）；已绑定 / 最近连接列表
 // 右卡只读写 RemoteControlStore，不碰 MainPage。
 Item {
     id: home
@@ -48,7 +48,7 @@ Item {
         RemoteControlStore.clearError()
         RemoteControlStore.bind(peerIdInput.text, secInput.text)
     }
-    // 解绑也要对方的保护密码；对方已经改过密码的（失效的）只是从列表里去掉，不用输
+    // 解绑也要对方的安全密码；对方已经改过密码的（失效的）只是从列表里去掉，不用输
     function askUnbind(row) {
         RemoteControlStore.clearError()
         RemoteControlStore.clearBindError()
@@ -350,7 +350,7 @@ Item {
                 }
                 Item { width: 1; height: 10 }
 
-                // 用对方的保护密码绑定上面填的那台电脑
+                // 用对方的安全密码绑定上面填的那台电脑
                 FieldLabel { text: I18n.t("rc.bind_hint") }
                 Item { width: 1; height: 5 }
                 Item {
@@ -400,7 +400,7 @@ Item {
                         }
                     }
                 }
-                Text {   // 绑定 / 解绑没成功的原因：要能看全（比如「对方还没设置好保护密码」）
+                Text {   // 绑定 / 解绑没成功的原因：要能看全（比如「对方还没设置好安全密码」）
                     width: parent.width
                     topPadding: 6
                     wrapMode: Text.Wrap

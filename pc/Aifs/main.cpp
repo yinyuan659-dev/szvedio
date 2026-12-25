@@ -45,6 +45,7 @@
 #include "websocketclient.h"
 #include "rcbackend.h"
 #include "rcframesource.h"
+#include "screengrab.h"
 #include "rcinputarea.h"
 #include "netproxy.h"
 #include <QJsonDocument>
@@ -1186,6 +1187,9 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance("Aifs.Components", 1, 0, "RcHost", RcHostService::instance());
     // 远程控制：截图 / 慢放的帧源（对方电脑的画面）。RemoteControlStore 看它 ready，MainPage 把它换给截图 / 慢放
     qmlRegisterSingletonInstance("Aifs.Components", 1, 0, "RcFrames", RcFrameSource::instance());
+    // 鼠标抓拍模式（Q 键）：ScreenGrab = 选区和鼠标，ScreenFrames = 截图 / 慢放的帧源（本机屏幕选区）
+    qmlRegisterSingletonInstance("Aifs.Components", 1, 0, "ScreenGrab", ScreenGrab::instance());
+    qmlRegisterSingletonInstance("Aifs.Components", 1, 0, "ScreenFrames", RcFrameSource::screenInstance());
     qmlRegisterType<RcInputArea>("Aifs.Components", 1, 0, "RcInputArea");   // 远程控制：盖在对方画面上收键鼠
     
     // 注册 ShortcutStore 单例（快捷键管理）
@@ -1226,7 +1230,9 @@ int main(int argc, char *argv[])
     // 程序退出前主动关闭 WebSocket，让后端立刻收到 DISCONNECT 并清除在线状态
     QObject::connect(&app, &QCoreApplication::aboutToQuit, []() {
         WebSocketClient::instance()->disconnectFromServer();
+        ScreenGrab::instance()->stop();
         RcFrameSource::instance()->shutdown();   // 停掉存帧编码、删掉帧文件
+        RcFrameSource::screenInstance()->shutdown();
     });
 
     // ⭐ 登录成功后（§44）：不再把真人账号同步给子进程；只清掉可能残留的真人账号凭证，

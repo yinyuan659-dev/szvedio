@@ -75,6 +75,8 @@ struct RcFrameSource::Encoder {
     QString name;
     GstElement *pipeline = nullptr;
     GstElement *src = nullptr;
+    bool bgrx = false;
+    int epoch = 0;
     qint64 startUs = 0;
     guint64 lastPts = 0;
     int nonKeyFrames = 0;            // 只有取样线程用
@@ -114,20 +116,28 @@ struct RcFrameSource::Encoder {
             }
             return GST_FLOW_OK;
         }
-        self->owner->storeFrame(data);
+        self->owner->storeFrame(data, self->epoch);
         return GST_FLOW_OK;
     }
 };
 
 RcFrameSource *RcFrameSource::instance()
 {
-    static RcFrameSource *inst = new RcFrameSource;
+    static RcFrameSource *inst = new RcFrameSource(QStringLiteral("rcframes"), QStringLiteral("截图慢放存帧："), true);
     return inst;
 }
 
-RcFrameSource::RcFrameSource()
+RcFrameSource *RcFrameSource::screenInstance()
 {
-    m_dir = QCoreApplication::applicationDirPath() + QStringLiteral("/captures/rcframes");
+    static RcFrameSource *inst = new RcFrameSource(QStringLiteral("screenframes"), QStringLiteral("鼠标抓拍存帧："), false);
+    return inst;
+}
+
+RcFrameSource::RcFrameSource(const QString &dirName, const QString &logName, bool followsView)
+    : m_logName(logName)
+    , m_followsView(followsView)
+{
+    m_dir = QCoreApplication::applicationDirPath() + QStringLiteral("/captures/") + dirName;
     m_prefix = newPrefix(0);
     m_ctlPool.setMaxThreadCount(1);
     m_ioPool.setMaxThreadCount(1);
@@ -161,8 +171,9 @@ void RcFrameSource::pushSample(GstSample *sample)
     GstCaps *caps = sample ? gst_sample_get_caps(sample) : nullptr;
     GstBuffer *buffer = sample ? gst_sample_get_buffer(sample) : nullptr;
     GstVideoInfo info;
-    if (!caps || !buffer || !gst_video_info_from_caps(&info, caps)
-        || GST_VIDEO_INFO_FORMAT(&info) != GST_VIDEO_FORMAT_NV12) return;
+    if (!caps || !buffer || !gst_video_info_from_caps(&info, caps)) return;
+    const bool bgrx = GST_VIDEO_INFO_FORMAT(&info) == GST_VIDEO_FORMAT_BGRx;
+    if (!bgrx && GST_VIDEO_INFO_FORMAT(&info) != GST_VIDEO_FORMAT_NV12) return;
     const int width = GST_VIDEO_INFO_WIDTH(&info);
     const int height = GST_VIDEO_INFO_HEIGHT(&info);
     const qint64 now = g_get_monotonic_time();
@@ -170,8 +181,8 @@ void RcFrameSource::pushSample(GstSample *sample)
     QMutexLocker lock(&m_encMutex);
     if (m_closed || m_noEncoder || m_building) return;
     // 第一帧，或者换了画质 / 屏幕、尺寸变了：（重）建编码管线，建好之前的帧不存
-    if (!m_encoder || m_encoder->width != width || m_encoder->height != height) {
-        requestBuildLocked(width, height);
+    if (!m_encoder || m_encoder->width != width || m_encoder->height != height || m_encoder->bgrx != bgrx) {
+        requestBuildLocked(width, height, bgrx);
         return;
     }
     if (m_encoder->failed) return;   // 正在换下一个编码器
@@ -190,16 +201,16 @@ void RcFrameSource::pushSample(GstSample *sample)
     gst_app_src_push_buffer(GST_APP_SRC(m_encoder->src), copy);     // 不阻塞：后面是会丢旧帧的队列
 }
 
-void RcFrameSource::requestBuildLocked(int width, int height)
+void RcFrameSource::requestBuildLocked(int width, int height, bool bgrx)
 {
     m_building = true;
     Encoder *old = m_encoder;
     m_encoder = nullptr;
-    m_ctlPool.start([this, old, width, height, epoch = m_epoch, first = m_candidate]() {
+    m_ctlPool.start([this, old, width, height, bgrx, epoch = m_epoch, first = m_candidate]() {
         destroyEncoder(old);
         Encoder *made = nullptr;
         int candidate = first;
-        for (; candidate < kEncoderCount && !made; ++candidate) made = createEncoder(candidate, width, height);
+        for (; candidate < kEncoderCount && !made; ++candidate) made = createEncoder(candidate, width, height, bgrx);
         if (made) --candidate;
 
         bool stale = false;
@@ -211,6 +222,7 @@ void RcFrameSource::requestBuildLocked(int width, int height)
                 m_candidate = qMin(candidate, kEncoderCount);
                 m_nextDueUs = 0;
                 if (made) {
+                    made->epoch = epoch;
                     made->startUs = g_get_monotonic_time();
                     m_encoder = made;
                 } else {
@@ -221,14 +233,14 @@ void RcFrameSource::requestBuildLocked(int width, int height)
         if (stale) {
             destroyEncoder(made);
         } else if (made) {
-            RCLOG << "截图慢放存帧：编码器 " << made->name << "，" << width << "x" << height << "，最多 " << made->fps << " 帧/秒";
+            RCLOG << m_logName << "编码器 " << made->name << "，" << width << "x" << height << "，最多 " << made->fps << " 帧/秒";
         } else {
-            RCLOG << "截图慢放存帧：没有能用的编码器，远程画面不受影响，但截不了图";
+            RCLOG << m_logName << "没有能用的编码器，画面不受影响，但截不了图";
         }
     });
 }
 
-RcFrameSource::Encoder *RcFrameSource::createEncoder(int candidate, int width, int height)
+RcFrameSource::Encoder *RcFrameSource::createEncoder(int candidate, int width, int height, bool bgrx)
 {
     const char *name = kEncoders[candidate];
     GstElementFactory *factory = gst_element_factory_find(name);
@@ -240,15 +252,18 @@ RcFrameSource::Encoder *RcFrameSource::createEncoder(int candidate, int width, i
     // 队列满了丢最旧的帧：编码或磁盘跟不上时截图慢放缺几帧，不往回堵
     const QString desc = QStringLiteral(
         "appsrc name=src is-live=true format=time ! "
-        "queue leaky=downstream max-size-buffers=6 max-size-bytes=0 max-size-time=0 ! videoconvert ! "
+        "queue leaky=downstream max-size-buffers=6 max-size-bytes=0 max-size-time=0 ! %2 ! "
         "%1 name=enc ! h264parse config-interval=-1 ! "
         "video/x-h264,stream-format=byte-stream,alignment=au ! "
         "appsink name=sink sync=false async=false emit-signals=true max-buffers=6 drop=false")
-        .arg(QLatin1String(name));
+        .arg(QLatin1String(name),
+             // 屏幕抠出来是 BGRx：转成 4:2:0 再编。不写死的话有的编码器会选 4:4:4，体积大、解得慢
+             bgrx ? QStringLiteral("videoconvert n-threads=2 ! video/x-raw,format=(string){NV12,I420}")
+                  : QStringLiteral("videoconvert"));
     GError *err = nullptr;
     GstElement *pipeline = gst_parse_launch(desc.toUtf8().constData(), &err);
     if (err || !pipeline) {
-        RCLOG << "截图慢放存帧：" << name << " 建不起来 " << QString::fromUtf8(err ? err->message : "?");
+        RCLOG << m_logName << name << " 建不起来 " << QString::fromUtf8(err ? err->message : "?");
         if (err) g_error_free(err);
         if (pipeline) gst_object_unref(pipeline);
         return nullptr;
@@ -282,11 +297,12 @@ RcFrameSource::Encoder *RcFrameSource::createEncoder(int candidate, int width, i
     e->width = width;
     e->height = height;
     e->fps = fps;
+    e->bgrx = bgrx;
     e->name = QString::fromLatin1(name);
     e->pipeline = pipeline;
     e->src = gst_bin_get_by_name(GST_BIN(pipeline), "src");
 
-    GstCaps *caps = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, "NV12",
+    GstCaps *caps = gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, bgrx ? "BGRx" : "NV12",
                                         "width", G_TYPE_INT, width, "height", G_TYPE_INT, height,
                                         "framerate", GST_TYPE_FRACTION, fps, 1, nullptr);
     gst_app_src_set_caps(GST_APP_SRC(e->src), caps);
@@ -301,7 +317,7 @@ RcFrameSource::Encoder *RcFrameSource::createEncoder(int candidate, int width, i
     gst_bus_set_sync_handler(bus, Encoder::onBus, e, nullptr);
     gst_object_unref(bus);
     if (gst_element_set_state(pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
-        RCLOG << "截图慢放存帧：" << name << " 启动失败，换下一个";
+        RCLOG << m_logName << name << " 启动失败，换下一个";
         destroyEncoder(e);
         return nullptr;
     }
@@ -333,24 +349,52 @@ void RcFrameSource::encoderFailed(int encoderId, const QString &why)
             m_encoder = nullptr;                    // 下一帧来时从下一个编码器开始重建
             if (++m_candidate >= kEncoderCount) m_noEncoder = true;
         }
-        RCLOG << "截图慢放存帧：" << bad->name << " 出错（" << why << "），换下一个编码器";
+        RCLOG << m_logName << bad->name << " 出错（" << why << "），换下一个编码器";
         destroyEncoder(bad);
     });
 }
 
+// 摘下现在的编码器（调用方负责拆），作废正在建的
+RcFrameSource::Encoder *RcFrameSource::takeEncoder(int *epoch)
+{
+    QMutexLocker lock(&m_encMutex);
+    *epoch = ++m_epoch;
+    Encoder *old = m_encoder;
+    m_encoder = nullptr;
+    m_building = false;
+    m_noEncoder = false;                            // 下次再给一次机会
+    if (m_candidate >= kEncoderCount) m_candidate = 0;
+    m_nextDueUs = 0;
+    return old;
+}
+
+void RcFrameSource::cut(bool sessionOver)
+{
+    int epoch = 0;
+    Encoder *old = takeEncoder(&epoch);
+    int generation = 0;
+    QStringList doomed;
+    {
+        QMutexLocker lock(&m_mutex);
+        m_storeEpoch = epoch;
+        generation = m_generation;
+        if (sessionOver) {
+            doomed = dropFramesLocked(m_nextIndex);  // 没被截图 / 慢放占着的都不要了
+            m_nextIndex += kSessionGap;
+        }
+        m_cutIndex = m_nextIndex;
+        m_oldest = -1;
+        m_newest = -1;
+    }
+    setReady(false, generation);
+    removeFilesAsync(doomed);
+    if (old) m_ctlPool.start([old]() { destroyEncoder(old); });
+}
+
 void RcFrameSource::endSession()
 {
-    Encoder *old = nullptr;
-    {
-        QMutexLocker lock(&m_encMutex);
-        ++m_epoch;
-        old = m_encoder;
-        m_encoder = nullptr;
-        m_building = false;
-        m_noEncoder = false;                        // 下次连接再给一次机会
-        if (m_candidate >= kEncoderCount) m_candidate = 0;
-        m_nextDueUs = 0;
-    }
+    int epoch = 0;
+    Encoder *old = takeEncoder(&epoch);
     QString oldPrefix;
     int generation = 0;
     {
@@ -358,6 +402,7 @@ void RcFrameSource::endSession()
         oldPrefix = m_prefix;
         generation = ++m_generation;
         m_prefix = newPrefix(generation);
+        m_storeEpoch = epoch;
         m_available.clear();
         m_ranges.clear();
         m_oldest = -1;
@@ -383,13 +428,14 @@ QString RcFrameSource::framePathLocked(qint64 frameIndex) const
 }
 
 // 编码线程里调（同一时刻只有一个编码管线，所以只有一个写的人）。存成功了才占一个帧号，帧号中间没有洞
-bool RcFrameSource::storeFrame(const QByteArray &data)
+bool RcFrameSource::storeFrame(const QByteArray &data, int epoch)
 {
     QString path;
     qint64 index = -1;
     int generation = 0;
     {
         QMutexLocker lock(&m_mutex);
+        if (epoch != m_storeEpoch) return false;   // 上一轮的编码器迟到的帧
         index = m_nextIndex;
         generation = m_generation;
         path = framePathLocked(index);
@@ -412,7 +458,7 @@ bool RcFrameSource::storeFrame(const QByteArray &data)
     bool first = false;
     {
         QMutexLocker lock(&m_mutex);
-        if (generation != m_generation) {          // 写的时候会话已经结束
+        if (generation != m_generation || epoch != m_storeEpoch) {   // 写的时候会话已经结束 / 画面已经断开
             lock.unlock();
             QFile::remove(path);
             return false;
@@ -490,9 +536,15 @@ void RcFrameSource::unregisterH264ValidRange(int id)
 // 锁里只摘帧号，返回要删的文件，删除交给后台
 QStringList RcFrameSource::cleanupLocked()
 {
-    QStringList doomed;
     const qint64 cutoff = m_newest - kKeepFrames;
-    if (m_newest < 0 || cutoff < 0) return doomed;
+    if (m_newest < 0 || cutoff < 0) return QStringList();
+    return dropFramesLocked(cutoff);
+}
+
+// 扔掉 cutoff（含）以前、没被截图 / 慢放占着的帧
+QStringList RcFrameSource::dropFramesLocked(qint64 cutoff)
+{
+    QStringList doomed;
     qint64 oldest = m_newest;
     for (auto it = m_available.begin(); it != m_available.end();) {
         const qint64 index = *it;
@@ -508,7 +560,7 @@ QStringList RcFrameSource::cleanupLocked()
             it = m_available.erase(it);
         }
     }
-    m_oldest = oldest;
+    m_oldest = qMax(oldest, m_cutIndex);           // 画面断开之前的帧不能算进新截图里
     return doomed;
 }
 

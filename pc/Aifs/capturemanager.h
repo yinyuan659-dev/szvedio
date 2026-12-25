@@ -184,6 +184,7 @@ struct CaptureItem {
     QVector<int> keyFrameOffsets; // 旧关键帧偏移列表（兼容旧 item）
     int savedFrameCount = 0;    // 已保存/可用帧数
     int h264ValidRangeId = -1;  // H.264 独立帧文件保护范围
+    IFrameSource *source = nullptr;   // 这张是从哪路画面截的，读帧一直找它（鼠标抓拍进出时来源会换，已有的截图不清）
     // （liveSnapshot 已删：全分辨率 QImage 快照无读取方，且连拍时内存暴涨+主线程整帧拷贝，见 capture()）
 
     // ── AI 放大（2026-07-06 改：每帧独立识别）──
@@ -387,6 +388,11 @@ public:
     //   内部 qobject_cast 到具体类型再取 IFrameSource* 注入。nullptr 时清空帧源。
     Q_INVOKABLE void setFrameSourceObject(QObject* source);
 
+    // 截图跟不跟界面上的镜像 / 旋转 / 放大走（鼠标抓拍的屏幕截图不跟，见 IFrameSource::followsLocalView）。
+    // itemFollowsView = 已有的第几张；nextCaptureFollowsView = 现在截的话那一张
+    Q_INVOKABLE bool itemFollowsView(int itemIndex) const;
+    Q_INVOKABLE bool nextCaptureFollowsView() const;
+
     // ── AI 牌位置识别放大 ────────────────────────────────────
     bool aiCardZoomEnabled() const { return m_aiCardZoomEnabled; }
     void setAiCardZoomEnabled(bool enabled);
@@ -436,6 +442,8 @@ private slots:
     void onCardDetected(int itemIndex, int frameOffset, CardBox box, int origW, int origH);
 
 private:
+    IFrameSource *sourceForCapture() const;     // 现在截图从哪路取帧（慢放抓拍跟着慢放的来源）
+    int rotationFor(int itemIndex) const;
     void removeOldest();
     void ensureCapturesDir();
     void checkPendingCaptures(qint64 frameIndex);

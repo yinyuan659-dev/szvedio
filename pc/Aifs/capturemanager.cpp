@@ -563,7 +563,7 @@ QVariantMap CaptureManager::aiZoomForFrame(int itemIndex, int frameOffset) const
     // §26-② 旋转错位修复：cx/cy 存的是「识别那一刻旋转角」空间的坐标；用户切旋转后
     // 帧图按新角度重新解码显示，这里把坐标旋转到当前空间（δ=顺时针补转角，归一化坐标系）。
     double cx = z.cx, cy = z.cy;
-    const int delta = ((m_videoRotation - z.rotation) % 360 + 360) % 360;
+    const int delta = ((rotationFor(itemIndex) - z.rotation) % 360 + 360) % 360;
     if (delta == 90)       { const double t = cx; cx = 1.0 - cy; cy = t; }
     else if (delta == 180) { cx = 1.0 - cx; cy = 1.0 - cy; }
     else if (delta == 270) { const double t = cx; cx = cy; cy = 1.0 - t; }
@@ -708,7 +708,7 @@ void CaptureManager::onCardDetected(int itemIndex, int frameOffset, CardBox box,
     z.zoom = m_aiZoomScale;
     z.cx = nx;
     z.cy = ny;
-    z.rotation = m_videoRotation;  // §26-②：坐标属于当前旋转空间，记录供切旋转后换算
+    z.rotation = rotationFor(itemIndex);  // §26-②：坐标属于当前旋转空间，记录供切旋转后换算
     item.aiFrames.insert(frameOffset, z);
 
     aiZoomLog(QString("✅ 识别成功: itemIndex=%1 frameOffset=%2 conf=%3 候选数=%4 推理耗时=%5ms 牌中心(归一化)=(%6,%7) 放大=%8x 旋转=%9°")
@@ -717,7 +717,7 @@ void CaptureManager::onCardDetected(int itemIndex, int frameOffset, CardBox box,
                   .arg(box.candidates).arg(box.inferMs)
                   .arg(QString::number(nx, 'f', 3)).arg(QString::number(ny, 'f', 3))
                   .arg(QString::number(m_aiZoomScale, 'f', 1))
-                  .arg(m_videoRotation));
+                  .arg(z.rotation));
 
     // 只对当前正显示的那一帧立即放大（识别的是哪帧、结果就用在哪帧）
     if (item.currentOffset == frameOffset)
@@ -985,6 +985,31 @@ void CaptureManager::checkPendingCaptures(qint64 frameIndex)
     }
 }
 
+IFrameSource *CaptureManager::sourceForCapture() const
+{
+    if (m_slowMotionActive && m_slowMotionPlayer && m_slowMotionPlayer->frameSource())
+        return m_slowMotionPlayer->frameSource();
+    return m_frameSource;
+}
+
+bool CaptureManager::itemFollowsView(int itemIndex) const
+{
+    if (itemIndex < 0 || itemIndex >= m_items.size()) return true;
+    const IFrameSource *source = m_items[itemIndex].source;
+    return !source || source->followsLocalView();
+}
+
+bool CaptureManager::nextCaptureFollowsView() const
+{
+    const IFrameSource *source = sourceForCapture();
+    return !source || source->followsLocalView();
+}
+
+int CaptureManager::rotationFor(int itemIndex) const
+{
+    return itemFollowsView(itemIndex) ? m_videoRotation : 0;
+}
+
 void CaptureManager::capture()
 {
     // ⭐ 2026-07-19：截图节流（按住空格 = 键盘自动重复 ~30 次/s，低端机主线程被
@@ -998,14 +1023,15 @@ void CaptureManager::capture()
     m_lastCaptureMs = nowMs;
 
     qint64 eventIndex = -1;
+    IFrameSource *const source = sourceForCapture();
     
     qDebug() << "📷 Capture: slowMotionActive=" << m_slowMotionActive
              << ", slowMotionPlayer=" << (m_slowMotionPlayer ? "有效" : "NULL");
 
-    if (m_frameSource) {
-        qDebug() << "📷 Capture: frame newest=" << m_frameSource->newestH264Frame()
-                 << ", oldest=" << m_frameSource->oldestH264Frame()
-                 << ", dir=" << m_frameSource->h264FrameDirectory();
+    if (source) {
+        qDebug() << "📷 Capture: frame newest=" << source->newestH264Frame()
+                 << ", oldest=" << source->oldestH264Frame()
+                 << ", dir=" << source->h264FrameDirectory();
     }
     
     // 根据慢放模式选择事件帧来源
@@ -1018,10 +1044,10 @@ void CaptureManager::capture()
                  << "recordedFrames=" << m_slowMotionPlayer->recordedFrames();
     } else {
         // 实时流模式：从独立 H.264 帧文件索引获取最新帧
-        if (m_frameSource) {
-            qint64 newestIdx = m_frameSource->newestH264Frame();
-            int queueDepth = m_frameSource->bufferSize();
-            qint64 oldestIdx = m_frameSource->oldestH264Frame();
+        if (source) {
+            qint64 newestIdx = source->newestH264Frame();
+            int queueDepth = source->bufferSize();
+            qint64 oldestIdx = source->oldestH264Frame();
             if (newestIdx < 0 || oldestIdx < 0) {
                 eventIndex = -1;
             } else {
@@ -1077,8 +1103,8 @@ void CaptureManager::capture()
         } else {
             qDebug() << "📷 Capture (SlowMotion): followLive，endIndex=" << endIndex << "(不压到慢放 endIndex)";
         }
-    } else if (m_frameSource) {
-        oldestAvailable = m_frameSource->oldestH264Frame();
+    } else if (source) {
+        oldestAvailable = source->oldestH264Frame();
         startIndex = qMax(startIndex, oldestAvailable);
     } else if (m_gpuPipeline) {
         oldestAvailable = m_gpuPipeline->oldestFrame();
@@ -1098,8 +1124,9 @@ void CaptureManager::capture()
 
     item.naluDir.clear();
     item.savedFrameCount = item.totalFrames();
-    if (m_frameSource) {
-        item.h264ValidRangeId = m_frameSource->registerH264ValidRange(startIndex, endIndex);
+    item.source = source;
+    if (source) {
+        item.h264ValidRangeId = source->registerH264ValidRange(startIndex, endIndex);
     }
 
     // ⭐ 连续截图卡实时流修复（2026-07-19）：去掉 liveSnapshot 抓取。
@@ -1114,7 +1141,7 @@ void CaptureManager::capture()
 
     qDebug() << "Capture: item" << item.id
              << "range:" << startIndex << "-" << endIndex
-             << "source:" << (m_frameSource ? m_frameSource->h264FrameDirectory() : QString())
+             << "source:" << (source ? source->h264FrameDirectory() : QString())
              << "frames:" << item.totalFrames();
 
     emit countChanged();
@@ -1187,20 +1214,24 @@ QImage CaptureManager::decodeFromDisk(int itemIndex, int frameOffset)
     const int gen = m_clearGeneration.load(std::memory_order_acquire);
 
     qint64 globalIndex = -1;
+    IFrameSource *source = nullptr;
+    int rotation = 0;
     {
         QMutexLocker lock(&m_mutex);
         if (itemIndex < 0 || itemIndex >= m_items.size()) return QImage();
         const CaptureItem &item = m_items[itemIndex];
         if (frameOffset < 0 || frameOffset >= item.totalFrames()) return QImage();
         globalIndex = item.startIndex + frameOffset;
+        source = item.source;
+        rotation = rotationFor(itemIndex);
     }
 
     if (m_clearGeneration.load(std::memory_order_acquire) != gen) return QImage();
-    if (!m_frameSource) return QImage();
+    if (!source) return QImage();
 
     QElapsedTimer gzT;
     gzT.start();
-    QByteArray data = m_frameSource->readH264Frame(globalIndex);
+    QByteArray data = source->readH264Frame(globalIndex);
     const qint64 gzReadMs = gzT.elapsed();
     if (data.isEmpty()) {
         gzLog("DEC", QString("item=%1 frame=%2 读盘为空（文件不在）").arg(itemIndex).arg(frameOffset));
@@ -1220,7 +1251,7 @@ QImage CaptureManager::decodeFromDisk(int itemIndex, int frameOffset)
     QImage result;
     qint64 gzConvertMs = 0;   // gz.txt：H264 解完后转成 RGB 用了多久（JPEG 没有这一步）
     // ⭐ 按帧源格式分支：网页内核(JPEG)直接 QImage 解，GStreamer(H264) 走软解码器。
-    if (m_frameSource->frameFormat() == IFrameSource::FrameFormat::JPEG) {
+    if (source->frameFormat() == IFrameSource::FrameFormat::JPEG) {
         // JPEG 解码不碰任何共享状态，全程锁外
         if (!result.loadFromData(data, "JPEG")) {
             gzLog("DEC", QString("item=%1 frame=%2 JPEG 解码失败 %3KB").arg(itemIndex).arg(frameOffset).arg(data.size() / 1024));
@@ -1274,15 +1305,15 @@ QImage CaptureManager::decodeFromDisk(int itemIndex, int frameOffset)
     }
 
     const qint64 gzDecodeMs = gzT.elapsed() - gzReadMs;
-    if (m_videoRotation != 0) {
+    if (rotation != 0) {
         QTransform t;
-        t.rotate(m_videoRotation);
+        t.rotate(rotation);
         result = result.transformed(t, Qt::FastTransformation);  // 整帧旋转也在锁外
     }
     // 「解码」= 取解码器 + H264 / JPEG 解码；「转色」= 解出来的 YUV 转成 RGB（11-13 起分开记，之前两项合在「解码」里）
     gzLog("DEC", QString("item=%1 frame=%2 %3 %4x%5 源%6KB 读盘%7ms 解码%8ms 转色%9ms 旋转%10ms")
         .arg(itemIndex).arg(frameOffset)
-        .arg(m_frameSource->frameFormat() == IFrameSource::FrameFormat::JPEG ? "JPEG" : "H264")
+        .arg(source->frameFormat() == IFrameSource::FrameFormat::JPEG ? "JPEG" : "H264")
         .arg(result.width()).arg(result.height()).arg(data.size() / 1024)
         .arg(gzReadMs).arg(qMax<qint64>(0, gzDecodeMs - gzConvertMs)).arg(gzConvertMs)
         .arg(gzT.elapsed() - gzReadMs - gzDecodeMs));
@@ -1329,13 +1360,13 @@ void CaptureManager::clearAll()
     m_pendingCaptures.clear();
 
     QStringList dirsToDelete;
-    QList<int> rangesToRelease;
+    QList<QPair<IFrameSource *, int>> rangesToRelease;
     for (int i = 0; i < m_items.size(); i++) {
         if (!m_items[i].naluDir.isEmpty()) {
             dirsToDelete.append(m_items[i].naluDir);
         }
         if (m_items[i].h264ValidRangeId >= 0) {
-            rangesToRelease.append(m_items[i].h264ValidRangeId);
+            rangesToRelease.append(qMakePair(m_items[i].source, m_items[i].h264ValidRangeId));
         }
     }
 
@@ -1357,9 +1388,8 @@ void CaptureManager::clearAll()
     emit countChanged();
     setCurrentItemIndex(-1);
 
-    IFrameSource *player = m_frameSource;
-    for (int rangeId : rangesToRelease) {
-        if (player) player->unregisterH264ValidRange(rangeId);
+    for (const auto &range : rangesToRelease) {
+        if (range.first) range.first->unregisterH264ValidRange(range.second);
     }
 
     if (!dirsToDelete.isEmpty()) {
@@ -1400,6 +1430,7 @@ void CaptureManager::removeItem(int index)
 
     QString dirToDelete = m_items[index].naluDir;
     int rangeToRelease = m_items[index].h264ValidRangeId;
+    IFrameSource *source = m_items[index].source;
 
     m_items.removeAt(index);
     m_cachedItemIndex = -1;
@@ -1417,8 +1448,8 @@ void CaptureManager::removeItem(int index)
     emit itemRemoved(index);
     emit countChanged();
 
-    if (rangeToRelease >= 0 && m_frameSource) {
-        m_frameSource->unregisterH264ValidRange(rangeToRelease);
+    if (rangeToRelease >= 0 && source) {
+        source->unregisterH264ValidRange(rangeToRelease);
     }
 
     if (!dirToDelete.isEmpty()) {

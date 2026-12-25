@@ -86,6 +86,8 @@ class SlowMotionPlayer : public QObject
     // GpuPipeline
     Q_PROPERTY(GpuPipeline* gpuPipeline READ gpuPipeline WRITE setGpuPipeline NOTIFY gpuPipelineChanged)
     Q_PROPERTY(GstPlayer* gstPlayer READ gstPlayer WRITE setGstPlayer NOTIFY gstPlayerChanged)
+    // 慢放里的画面跟不跟界面上的镜像 / 旋转走（鼠标抓拍的屏幕画面不跟）
+    Q_PROPERTY(bool followsView READ followsView NOTIFY gstPlayerChanged)
     
     // VideoSink（用于直接渲染，避免 QImage 内存开销）
     Q_PROPERTY(QVideoSink* videoSink READ videoSink WRITE setVideoSink NOTIFY videoSinkChanged)
@@ -130,8 +132,10 @@ public:
     void setGpuPipeline(GpuPipeline* pipeline);
     void setGstPlayer(GstPlayer* player);
     // ⭐ 帧源注入：GStreamer 模式注入 GstPlayer，网页内核模式注入 WebFrameSource。
+    //   慢放里还有内容时先记着，等清空或重新开始录再换：现有内容的帧都在旧来源那里
     void setFrameSource(IFrameSource* source);
     IFrameSource* frameSource() const { return m_gstPlayer; }
+    bool followsView() const { return !m_gstPlayer || m_gstPlayer->followsLocalView(); }
 
     // ⭐ 供 QML 调用的帧源切换（QML 传 QObject*：GstPlayer 或 WebFrameSource）。
     Q_INVOKABLE void setFrameSourceObject(QObject* source);
@@ -197,6 +201,7 @@ private:
 private:
     GpuPipeline *m_gpuPipeline = nullptr;
     IFrameSource *m_gstPlayer = nullptr;   // 帧源（GstPlayer 或 WebFrameSource），保留旧名减少改动面
+    IFrameSource *m_nextSource = nullptr;  // 等慢放清空后要换成的来源，空 = 不用换
     QVideoSink *m_videoSink = nullptr;
     
     State m_state = IDLE;

@@ -296,7 +296,7 @@ void RcHostService::setProtectPassword(const QString &current, const QString &ne
 {
     changeSetting(QStringLiteral("/api/binding/rc/host/protect"),
                   QJsonObject{{"current", current.trimmed()}, {"next", next.trimmed()}}, [this]() {
-        RCLOG << "本机的保护密码已设置 / 修改";
+        RCLOG << "本机的安全密码已设置 / 修改";
         emit protectSaved();
     });
 }

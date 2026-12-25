@@ -943,7 +943,7 @@ Rectangle {
             // ⭐ 抓拍时保存当前缩放状态，新 item 将继承这个缩放
             // ⭐ PC等级1(豪华版)：不保存缩放，截图item始终1倍
             var nextIndex = captureManager.count  // 下一个 item 的索引
-            if (mainPage.pcActivationLevel >= 2) {
+            if (mainPage.pcActivationLevel >= 2 && captureManager.nextCaptureFollowsView()) {   // 屏幕选区的截图不跟手机画面的缩放
                 // ⭐ 抓拍继承实时流缩放：按实时流容器尺寸换算成归一化分量存入（与 item/单个放大同一套）
                 var z = mainPage.videoZoom
                 var fx = 0, fy = 0
@@ -2365,8 +2365,8 @@ Rectangle {
                                 if (W <= 0 || H <= 0) return
                                 // ⭐ §26-① 镜像错位修复：识别坐标算在未镜像的解码帧上，显示层 Image.mirror
                                 //   翻转了画面 → 牌实际出现在对称位置，取景前先翻坐标。
-                                if (mainPage.videoMirrorMode === "horizontal") cx = 1 - cx
-                                else if (mainPage.videoMirrorMode === "vertical") cy = 1 - cy
+                                if (mainPage.mirrorModeFor(gridCell.dataIndex) === "horizontal") cx = 1 - cx
+                                else if (mainPage.mirrorModeFor(gridCell.dataIndex) === "vertical") cy = 1 - cy
                                 // 放大后把(cx,cy)归一化点平移到容器中心
                                 var offX = (0.5 - cx) * W * zoom
                                 var offY = (0.5 - cy) * H * zoom
@@ -2414,8 +2414,8 @@ Rectangle {
                                 // ⭐ §26-① 镜像错位修复：同 onCardZoomReady——坐标先按当前镜像模式翻转。
                                 //   （旋转换算 §26-② 已在 C++ aiZoomForFrame 内完成，返回的即当前旋转空间坐标）
                                 var cx = r.cx, cy = r.cy
-                                if (mainPage.videoMirrorMode === "horizontal") cx = 1 - cx
-                                else if (mainPage.videoMirrorMode === "vertical") cy = 1 - cy
+                                if (mainPage.mirrorModeFor(gridCell.dataIndex) === "horizontal") cx = 1 - cx
+                                else if (mainPage.mirrorModeFor(gridCell.dataIndex) === "vertical") cy = 1 - cy
                                 var offX = (0.5 - cx) * W * r.zoom
                                 var offY = (0.5 - cy) * H * r.zoom
                                 var maxX = W * (r.zoom - 1) / 2
@@ -2770,8 +2770,9 @@ Rectangle {
                                 cache: false
                                 visible: gridCell.hasData
                                 asynchronous: false
-                                mirror: mainPage.videoMirrorMode === "horizontal"
-                                mirrorVertically: mainPage.videoMirrorMode === "vertical"
+                                readonly property string mirrorMode: mainPage.mirrorModeFor(gridCell.dataIndex)
+                                mirror: mirrorMode === "horizontal"
+                                mirrorVertically: mirrorMode === "vertical"
 
                                 function loadCurrentFrame() {
                                     loadFrame(gridCell.currentFrame)
@@ -3965,6 +3966,18 @@ Rectangle {
                 onReleasePhoneRequested: mainPage.releasePhoneLive()
                 onClearCapturesRequested: mainPage.clearCapturesForSourceSwitch()
             }
+
+            // ============ 鼠标抓拍模式（独立文件 ScreenGrabView.qml，Q 键进出）============
+            //   第三种实时流画面：本机屏幕上跟着鼠标走的选区。没进模式时不显示、不拦事件。
+            ScreenGrabView {
+                id: screenGrabView
+                anchors.fill: parent
+                z: 1050
+                captureCount: captureManager.count
+                slowmoRecording: slowMotionPlayer.isRecording
+                onSourceRequested: function(screen) { mainPage.bindScreenGrab(screen) }
+                onHintRequested: function(text) { showToast(text) }
+            }
         }
     }
 
@@ -4003,10 +4016,13 @@ Rectangle {
                         // 慢放视频输出（GPU 直接渲染，避免 QImage 内存开销）
                         VideoOutput {
                             id: slowmoVideoOutput
+                            // 屏幕选区录的慢放不跟手机画面的旋转 / 镜像
+                            readonly property int viewRotation: slowMotionPlayer.followsView ? mainPage.videoRotation : 0
+                            readonly property string viewMirror: slowMotionPlayer.followsView ? mainPage.videoMirrorMode : "none"
                             // 根据旋转角度调整宽高（与实时流一致）
-                            width: (mainPage.videoRotation === 90 || mainPage.videoRotation === 270) 
+                            width: (viewRotation === 90 || viewRotation === 270) 
                                    ? parent.height : parent.width
-                            height: (mainPage.videoRotation === 90 || mainPage.videoRotation === 270) 
+                            height: (viewRotation === 90 || viewRotation === 270) 
                                     ? parent.width : parent.height
                             fillMode: VideoOutput.Stretch   // 拉伸铺满，手机和远程一样
                             visible: slowMotionPlayer.hasContent
@@ -4019,14 +4035,14 @@ Rectangle {
                                 Rotation {
                                     origin.x: slowmoVideoOutput.width / 2
                                     origin.y: slowmoVideoOutput.height / 2
-                                    angle: mainPage.videoRotation
+                                    angle: slowmoVideoOutput.viewRotation
                                 },
                                 Scale {
                                     origin.x: slowmoVideoOutput.width / 2
                                     origin.y: slowmoVideoOutput.height / 2
                                     property real baseZoom: mainPage.slowmoZoom
-                                    xScale: mainPage.videoMirrorMode === "horizontal" ? -baseZoom : baseZoom
-                                    yScale: mainPage.videoMirrorMode === "vertical" ? -baseZoom : baseZoom
+                                    xScale: slowmoVideoOutput.viewMirror === "horizontal" ? -baseZoom : baseZoom
+                                    yScale: slowmoVideoOutput.viewMirror === "vertical" ? -baseZoom : baseZoom
                                 }
                             ]
                             
@@ -4317,7 +4333,7 @@ Rectangle {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: slowMotionPlayer.isPlaying ? I18n.t("m.pause_q") : I18n.t("m.play_q")
+                                text: slowMotionPlayer.isPlaying ? I18n.t("m.pause") : I18n.t("m.play")
                                 font.family: "PingFang HK"
                                 font.weight: Font.Medium
                                 font.pixelSize: 13
@@ -5147,11 +5163,12 @@ Rectangle {
         }
     }
     
-    // Q键：慢放播放/暂停
+    // Q键：进入 / 退出鼠标抓拍模式（ScreenGrabView.qml）。慢放的播放 / 暂停只剩按钮（12-24 用户定）
     Shortcut {
         sequence: "Q"
         context: Qt.ApplicationShortcut
-        onActivated: slowMotionPlayer.togglePlay()
+        autoRepeat: false
+        onActivated: screenGrabView.toggle()
     }
     
     // E键：慢放清空
@@ -5422,12 +5439,14 @@ Rectangle {
     //   CaptureManager/SlowMotionPlayer 只认 IFrameSource，UI 完全复用、只换数据源。
     function kernelBindFrameSource() {
         if (typeof webFrameSource === 'undefined' || !webFrameSource) return
+        if (ScreenGrab.active) return                 // 鼠标抓拍占着：同下，退出时 bindScreenGrab 会换回来
         if (RemoteControlStore.liveActive) return     // 远程占着：截图慢放正从对方画面取帧，断开时 bindCaptureSource 会换回来
         captureManager.setFrameSourceObject(webFrameSource)
         slowMotionPlayer.setFrameSourceObject(webFrameSource)
         console.log("📷 [网页内核] 截图/慢放数据源 → WebFrameSource(JPEG)")
     }
     function gstBindFrameSource() {
+        if (ScreenGrab.active) return
         if (RemoteControlStore.liveActive) return     // 同上（stopAll → kernelStop 会走到这里）
         captureManager.setFrameSourceObject(gstPlayer)
         slowMotionPlayer.setFrameSourceObject(gstPlayer)
@@ -5949,6 +5968,26 @@ Rectangle {
         } else {
             gstBindFrameSource()
         }
+    }
+
+    // 鼠标抓拍模式进 / 出：截图、慢放换成从本机屏幕选区取帧 / 换回手机。已有的截图不清（每张记着自己的来源）；
+    // 慢放里有内容的话也留着，等清空或重新开录才真正换来源（SlowMotionPlayer::setFrameSource）
+    function bindScreenGrab(screen) {
+        if (slowMotionPlayer.isRecording) slowMotionPlayer.stopRecording()
+        if (screen) {
+            captureManager.slowMotionActive = false     // 点一下截的是屏幕，不是慢放里停着的那帧
+            slowmoZoom = 1.0
+            slowmoOffsetX = 0
+            slowmoOffsetY = 0
+            captureManager.setFrameSourceObject(ScreenFrames)
+            slowMotionPlayer.setFrameSourceObject(ScreenFrames)
+        } else if (!phoneLiveHeld) {                    // 远程连上了就归远程，由它自己换
+            bindCaptureSource(false)
+        }
+    }
+    // 截图格子按哪种镜像显示：屏幕选区的截图不跟手机画面的镜像走。带上张数，删掉一张、后面的往前挪时会重算
+    function mirrorModeFor(itemIndex) {
+        return captureManager.count > itemIndex && !captureManager.itemFollowsView(itemIndex) ? "none" : videoMirrorMode
     }
 
     function holdPhoneLive() {
@@ -9145,7 +9184,7 @@ Rectangle {
                 ShortcutItem { key: "G"; desc: I18n.t("sc.swap_live") }
                 ShortcutItem { key: "H"; desc: I18n.t("sc.swap_slow") }
                 ShortcutItem { key: "W"; desc: I18n.t("sc.toggle_slow") }
-                ShortcutItem { key: "Q"; desc: I18n.t("sc.slow_play") }
+                ShortcutItem { key: "Q"; desc: I18n.t("sc.screen_grab") }
                 ShortcutItem { key: "E"; desc: I18n.t("sc.slow_clear") }
                 ShortcutItem { key: "C"; desc: I18n.t("sc.snap_clear") }
                 ShortcutItem { key: "D"; desc: I18n.t("sc.del_last") }
@@ -12596,8 +12635,9 @@ Rectangle {
                 fillMode: Image.Stretch  // 手机和远程一样
                 cache: false
                 asynchronous: false
-                mirror: mainPage.videoMirrorMode === "horizontal"
-                mirrorVertically: mainPage.videoMirrorMode === "vertical"
+                readonly property string mirrorMode: mainPage.mirrorModeFor(fullscreenItemIndex)
+                mirror: mirrorMode === "horizontal"
+                mirrorVertically: mirrorMode === "vertical"
                 
                 layer.enabled: false  // 不再使用 shader，颜色调整由 GStreamer videobalance 和 gamma 处理
                 
@@ -13081,8 +13121,9 @@ Rectangle {
                         fillMode: columnPreviewStretch ? Image.Stretch : Image.PreserveAspectFit
                         cache: false
                         asynchronous: false
-                        mirror: mainPage.videoMirrorMode === "horizontal"
-                        mirrorVertically: mainPage.videoMirrorMode === "vertical"
+                        readonly property string mirrorMode: mainPage.mirrorModeFor(colPreviewItem.dataIdx)
+                        mirror: mirrorMode === "horizontal"
+                        mirrorVertically: mirrorMode === "vertical"
                         
                         MouseArea {
                             anchors.fill: parent
@@ -13486,8 +13527,9 @@ Rectangle {
                 fillMode: columnPreviewStretch ? Image.Stretch : Image.PreserveAspectFit
                 cache: false
                 asynchronous: false
-                mirror: mainPage.videoMirrorMode === "horizontal"
-                mirrorVertically: mainPage.videoMirrorMode === "vertical"
+                readonly property string mirrorMode: mainPage.mirrorModeFor(columnPreviewZoomOverlay.zoomDataIdx)
+                mirror: mirrorMode === "horizontal"
+                mirrorVertically: mirrorMode === "vertical"
                 
                 MouseArea {
                     anchors.fill: parent

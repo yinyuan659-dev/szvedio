@@ -208,15 +208,15 @@ Item {
                     }
                 ]
 
-                // 对方画面：RcBackend 解码后直接送到这个 VideoOutput（按比例缩放，不拉伸）
+                // 对方画面：RcBackend 解码后直接送到这个 VideoOutput。拉伸铺满，不留黑边，和手机实时流、截图一样（12-24 用户定）
                 VideoOutput {
                     id: remoteVideo
                     anchors.fill: parent
-                    fillMode: VideoOutput.PreserveAspectFit
+                    fillMode: VideoOutput.Stretch
                     Component.onCompleted: RemoteControlStore.setVideoSink(remoteVideo.videoSink)
                 }
 
-                // 鼠标 / 键盘 → 对方。盖在画面上，按画面实际占的矩形（去掉黑边）换算位置
+                // 鼠标 / 键盘 → 对方。盖在画面上，按画面实际占的矩形换算位置（拉伸了也对：换算的是比例）
                 RcInputArea {
                     id: inputArea
                     anchors.fill: remoteVideo
@@ -500,17 +500,8 @@ Item {
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 200 } }
 
-            // 抬高到对方任务栏的上面，浮出来时任务栏照样能点（任务栏最多约占屏幕高的 5%）。
-            // 画面下面有黑边时从画面的下沿算起；转过 / 放大过就按整个画面区估
-            function taskbarClearance() {
-                var strip = 0, h = picture.height
-                if (view.viewRotation === 0 && view.viewZoom <= 1.0 && remoteVideo.contentRect.height > 0) {
-                    h = remoteVideo.contentRect.height
-                    strip = Math.max(0, picture.height - remoteVideo.contentRect.y - h)
-                }
-                if (strip >= height + 20) return 10      // 黑边放得下整排按钮
-                return Math.max(10, Math.round(strip + h * 0.055))
-            }
+            // 抬高到对方任务栏的上面，浮出来时任务栏照样能点（任务栏最多约占屏幕高的 5%）
+            function taskbarClearance() { return Math.max(10, Math.round(picture.height * 0.055)) }
 
             HoverHandler { id: barHover }
 

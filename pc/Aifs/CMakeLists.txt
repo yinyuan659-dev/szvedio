@@ -116,6 +116,11 @@ qt_add_executable(Phoenix
     rcbackend.h
     rcframesource.cpp    # 远程控制：把对方画面逐帧存下来，给截图 / 慢放用（第三个 IFrameSource）
     rcframesource.h
+    screengrab.cpp       # 鼠标抓拍模式（Q 键）：本机屏幕上跟着鼠标走的选区，第三种实时流画面；QML 里的 ScreenGrab
+    screengrab.h
+    screengrabnative.cpp # 鼠标抓拍模式里直接调 Windows 的部分（抠屏幕 / 画框），不依赖 Qt
+    screengrabnative.h
+    screengrabgeometry.h
     rchostservice.cpp    # remote control: controlled side (RcPeer Host), independent of login; QML: RcHost
     rchostservice.h
     rcshared.cpp         # remote control: quality tiers + STUN picker shared by both sides
@@ -249,6 +254,7 @@ set(PHOENIX_QML_FILES
     RemoteControlHome.qml    # 远程控制页：本机被控设置 / 连接对方 / 已绑定的电脑
     RemoteLiveView.qml       # 远程版实时流：对方画面显示在主界面的实时流窗口里（盖在手机那套上面，手机那套不动）
     RemoteLiveControlBar.qml # 远程版实时流底部按钮栏（画质四档 / 键鼠控制 / 换屏幕 / 全屏 / 传文件 / 断开）
+    ScreenGrabView.qml       # 鼠标抓拍模式：选区画面显示在实时流窗口里，主窗口缩下去 / 叫回来
     RemoteConfirmBox.qml     # 远程控制用的确认框（连接前 / 断开前先问一句）
     RemoteHostPanel.qml      # this PC being controlled: ID / temporary password / protection password / switch (login page + remote page)
     RemoteProtectDialog.qml  # set / change this PC's protection password (opened from RemoteHostPanel)

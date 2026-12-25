@@ -97,7 +97,15 @@ void SlowMotionPlayer::setGstPlayer(GstPlayer* player)
 
 void SlowMotionPlayer::setFrameSource(IFrameSource* source)
 {
-    if (m_gstPlayer == source) return;
+    if (m_gstPlayer == source) {
+        m_nextSource = nullptr;
+        return;
+    }
+    if (source && m_gstPlayer && m_state != IDLE) {
+        m_nextSource = source;
+        return;
+    }
+    m_nextSource = nullptr;
 
     // 断开旧连接（SIGNAL/SLOT 宏经 asQObject，兼容 GstPlayer / WebFrameSource）
     if (m_gstPlayer) {
@@ -253,8 +261,8 @@ void SlowMotionPlayer::setMaxFrameRate(int fps)
 void SlowMotionPlayer::startRecording()
 {
     qint64 newest = -1;
-    if (m_gstPlayer) {
-        newest = m_gstPlayer->newestH264Frame();
+    if (IFrameSource *source = m_nextSource ? m_nextSource : m_gstPlayer) {
+        newest = source->newestH264Frame();
     }
 
     if (newest < 0) {
@@ -348,6 +356,7 @@ void SlowMotionPlayer::clear()
     setState(IDLE);
     emit recordedFramesChanged();
     emit currentFrameChanged();
+    if (m_nextSource) setFrameSource(m_nextSource);
     
     qDebug() << "SlowMotionPlayer: cleared";
 }

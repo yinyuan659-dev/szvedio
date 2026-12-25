@@ -59,6 +59,10 @@ public:
     // 帧目录（仅调试日志用）
     virtual QString h264FrameDirectory() const = 0;
 
+    // 这一路画面跟不跟界面上的「镜像 / 旋转 / 放大」走。手机、网页内核、远程都跟；
+    // 鼠标抓拍（本机屏幕）不跟：手机画面转过 90° 不该把屏幕截图也转过去
+    virtual bool followsLocalView() const { return true; }
+
     // 读出帧的编码格式（解码侧据此分支）
     virtual FrameFormat frameFormat() const = 0;
 };

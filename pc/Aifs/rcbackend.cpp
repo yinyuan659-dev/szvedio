@@ -779,7 +779,7 @@ void RcBackend::post(const QString &path, QJsonObject body, Reply done)
     req.setRawHeader("Authorization", "Bearer " + http->authToken().toUtf8());
     req.setTransferTimeout(15000);
     NetProxy::apply(m_nam, req.url());
-    // 不打印请求体 / 回包：里面有临时密码、保护密码
+    // 不打印请求体 / 回包：里面有临时密码、安全密码
     QNetworkReply *reply = m_nam->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
     connect(reply, &QNetworkReply::finished, this, [reply, done, path]() {
         reply->deleteLater();

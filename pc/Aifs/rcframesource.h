@@ -15,6 +15,10 @@
 typedef struct _GstSample GstSample;
 
 /**
+ * 两路画面共用这个类，各一个对象，帧存在各自的目录里：
+ *   instance()        远程控制：对方电脑的画面（QML 里叫 RcFrames）
+ *   screenInstance()  鼠标抓拍模式：本机屏幕上的选区（QML 里叫 ScreenFrames，见 screengrab.h）
+ *
  * 远程控制的帧源：把对方电脑的画面一帧一帧存下来，给截图 / 慢放用（IFrameSource 的第三个实现）。
  *
  * 和手机那路（GstPlayer::createH264FrameBranch）同一个做法：解码后的每一帧再单独编成 H.264 关键帧，
@@ -38,13 +42,21 @@ class RcFrameSource : public QObject, public IFrameSource
 public:
     /** 第一次要在主线程调（main.cpp 注册时）。这个对象故意不释放：取帧线程随时可能调 pushSample，退出靠 shutdown() */
     static RcFrameSource *instance();
+    static RcFrameSource *screenInstance();
 
     bool ready() const { return m_ready; }
 
-    /** 任意线程：远程画面解码出来的一帧（NV12，系统内存）。不阻塞，来不及就丢 */
+    /** 任意线程：一帧画面（NV12 或 BGRx，系统内存）。不阻塞，来不及就丢 */
     void pushSample(GstSample *sample);
     /** 主线程：这次远程结束了。停编码、作废帧号、删文件（界面应已先清掉截图慢放） */
     void endSession();
+    /**
+     * 主线程：画面从这里断开（鼠标抓拍重新选区 / 退出）。之后的截图不会往前取到断开之前的帧，下一帧到之前算「还没有画面」。
+     * 已经截下来的、慢放录好的都留着。sessionOver = 退出：空出一段帧号，下次进来的帧不会补进这次最后几张截图的「后几帧」里
+     */
+    void cut(bool sessionOver);
+    /** 主线程：接下来这一次截图从几帧之前算起（按下鼠标到松开之间过去的帧数） */
+    void setCaptureLag(int frames) { m_captureLag = frames; }
     /** 程序退出前 */
     void shutdown();
 
@@ -53,7 +65,8 @@ public:
     FrameFormat frameFormat() const override { return FrameFormat::H264; }
     qint64 newestH264Frame() const override { return m_newest.load(std::memory_order_acquire); }
     qint64 oldestH264Frame() const override { return m_oldest.load(std::memory_order_acquire); }
-    int bufferSize() const override { return 0; }   // 远程画面不排队，最新一帧就是屏幕上那帧
+    int bufferSize() const override { return m_captureLag; }   // 画面不排队，最新一帧就是屏幕上那帧
+    bool followsLocalView() const override { return m_followsView; }
     QByteArray readH264Frame(qint64 frameIndex) const override;
     int registerH264ValidRange(qint64 start, qint64 end) override;
     void updateH264ValidRange(int id, qint64 start, qint64 end) override;
@@ -68,28 +81,33 @@ signals:
     void readyChanged();
 
 private:
-    RcFrameSource();
+    RcFrameSource(const QString &dirName, const QString &logName, bool followsView);
 
     struct Encoder;     // 一条编码管线（.cpp 里定义）
 
-    void requestBuildLocked(int width, int height);
-    Encoder *createEncoder(int candidate, int width, int height);
+    void requestBuildLocked(int width, int height, bool bgrx);
+    Encoder *createEncoder(int candidate, int width, int height, bool bgrx);
+    Encoder *takeEncoder(int *epoch);
     static void destroyEncoder(Encoder *encoder);
     void encoderFailed(int encoderId, const QString &why);
-    bool storeFrame(const QByteArray &data);
+    bool storeFrame(const QByteArray &data, int epoch);
 
     QString framePathLocked(qint64 frameIndex) const;
     QStringList cleanupLocked();
+    QStringList dropFramesLocked(qint64 cutoff);
     void removeFilesAsync(const QStringList &paths);
     void setReady(bool ready, int generation);
 
     QString m_dir;
+    QString m_logName;
+    bool m_followsView = true;
+    int m_captureLag = 0;        // 只在主线程读写
 
     // ---- 编码管线（m_encMutex 保护；建 / 拆只在 m_ctlPool 那个线程里做）----
     QMutex m_encMutex;
     Encoder *m_encoder = nullptr;
     bool m_building = false;
-    int m_epoch = 0;             // 每次 endSession 加一：作废还在路上的建管线任务
+    int m_epoch = 0;             // 每次 endSession / cut 加一：作废还在路上的建管线任务
     int m_candidate = 0;         // 从第几个编码器开始试（试过不行的不再试）
     bool m_noEncoder = false;    // 一个能用的都没有
     int m_nextEncoderId = 1;     // 只有 m_ctlPool 那个线程用
@@ -104,6 +122,8 @@ private:
     QHash<int, QPair<qint64, qint64>> m_ranges;
     int m_nextRangeId = 1;       // 只增不减：旧截图手里的编号不会和新的撞
     qint64 m_nextIndex = 1;
+    qint64 m_cutIndex = 0;       // 上次 cut 之后的第一个帧号
+    int m_storeEpoch = 0;        // 只收这一轮编码器出来的帧
     std::atomic<qint64> m_oldest{-1};
     std::atomic<qint64> m_newest{-1};
 
@@ -113,6 +133,7 @@ private:
 
     static constexpr qint64 kKeepFrames = 1200;    // 没被截图 / 慢放占着的帧最多留这么多（截图最多往前取 120 帧）
     static constexpr int kCleanupEvery = 60;
+    static constexpr qint64 kSessionGap = 2000;    // 比「后抓拍」最多的 1000 帧大
 };
 
 #endif // RCFRAMESOURCE_H

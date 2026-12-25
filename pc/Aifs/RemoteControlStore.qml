@@ -112,7 +112,7 @@ QtObject {
 
     // ===== 绑定 =====
     function bind(id, protectPassword) { RcBackend.bind(id, protectPassword) }
-    // 解绑也要输对方的保护密码；已经失效的绑定不用，留空
+    // 解绑也要输对方的安全密码；已经失效的绑定不用，留空
     function unbind(id, protectPassword) { RcBackend.unbind(id, protectPassword) }
     function refreshBindings() { RcBackend.refreshBindings() }
     function clearBindError() { RcBackend.clearBindError() }
