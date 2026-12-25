@@ -224,14 +224,14 @@ const routes = [
         meta: { title: 'OTG设置', icon: 'Cpu', adminOnly: true }
       },
       {
-        // SRT管理 → 流量 / SRT全码：档位流量消耗、每日赠送、调代理&用户流量、开通 SRT全码、给代理加配额、时长配置、流水
+        // SRT管理 → 流量：档位流量消耗、每日赠送、调代理&用户流量、流水
         path: 'srt-points',
         name: 'SrtPoints',
         component: () => import('@/views/admin/SrtPoints.vue'),
-        meta: { title: '流量/SRT全码', icon: 'Coin', adminOnly: true }
+        meta: { title: '流量', icon: 'Coin', adminOnly: true }
       },
       {
-        // SRT管理 → SRT账户：已开通 SRT全码 / 有流量的账户，剩余 GB、用量、充值开通、个人流水
+        // SRT管理 → SRT账户：原画质会员 / 有流量的账户，剩余 GB、用量、充值、个人流水、关闭以前的 SRT码
         path: 'srt-accounts',
         name: 'SrtAccounts',
         component: () => import('@/views/admin/SrtAccounts.vue'),

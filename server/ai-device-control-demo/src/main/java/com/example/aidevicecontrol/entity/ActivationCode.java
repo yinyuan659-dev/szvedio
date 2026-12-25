@@ -60,6 +60,10 @@ public class ActivationCode extends SubAccountStamped {
     @Column(length = 64)
     private String signature;  // HMAC签名(防伪)
     
+    // 1 = 这张日试用是叠加在会员上的（不是开通会员用的码，归属等级统计不看它）
+    @Column(name = "trial_card")
+    private Integer trialCard;
+
     @CreationTimestamp
     @Column(name = "created_at")
     private LocalDateTime createdAt;  // 生成时间
@@ -102,6 +106,9 @@ public class ActivationCode extends SubAccountStamped {
     }
     
     // Getters and Setters
+    public Integer getTrialCard() { return trialCard; }
+    public void setTrialCard(Integer trialCard) { this.trialCard = trialCard; }
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     

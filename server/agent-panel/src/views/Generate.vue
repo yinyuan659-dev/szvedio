@@ -21,18 +21,11 @@
                 <el-radio :value="4">OTG码 <el-tag size="small" type="warning">1年</el-tag></el-radio>
                 <!-- OTG 升级码 OTG-2~OTG-4：只能给已开通的 OTG 专版账号升级，消耗 OTG 升级码配额（与主版升级码分开统计） -->
                 <el-radio :value="6">OTG升级码 <el-tag size="small" type="warning">升级</el-tag></el-radio>
-                <!-- srtapp：SRT码开通 SRT全码（没开通不能推流），消耗 SRT全码配额 -->
-                <el-radio :value="5">SRT码 <el-tag size="small" type="success">SRT全码</el-tag></el-radio>
               </el-radio-group>
             </el-form-item>
 
-            <el-form-item v-if="form.codeType === 5">
-              <el-alert type="info" :closable="false" show-icon
-                title="SRT码：用户在健康养生 App 点「开始运动」后输入，开通 SRT全码（时长按总后台默认）；已开通的可续期叠加。没开通 SRT全码 不能推流。" />
-            </el-form-item>
-            
             <!-- 普通激活码/日试用码/OTG码：可选level 1-4（OTG码 = OTG-1~OTG-4） -->
-            <el-form-item v-else-if="form.codeType !== 2 && form.codeType !== 6" label="等级" prop="level">
+            <el-form-item v-if="form.codeType !== 2 && form.codeType !== 6" label="等级" prop="level">
               <el-radio-group v-model="form.level">
                 <el-radio :value="1">{{ form.codeType === 4 ? 'OTG-1 ' : '' }}高清 <el-tag size="small">等级1</el-tag></el-radio>
                 <el-radio :value="2">{{ form.codeType === 4 ? 'OTG-2 ' : '' }}超清 <el-tag size="small" type="info">等级2</el-tag></el-radio>
@@ -41,7 +34,7 @@
                 <el-radio v-if="form.codeType !== 4" :value="5">{{ form.codeType === 3 ? '原画质测试' : LEVEL_NAMES[5] }} <el-tag size="small" type="danger">等级5</el-tag></el-radio>
               </el-radio-group>
               <div v-if="form.codeType === 3" class="tip" style="margin-left: 0;">
-                日卡都解锁 1920×1440 / 2K / 4K（到期跟日卡）：原画质测试 = 同 SRT码，不扣流量、不送；高清~超高帧日卡送流量（总后台可调，默认 50GB），推流照常扣。
+                日卡都解锁 1920×1440 / 2K / 4K（到期跟日卡）：原画质测试 = 不扣流量、不送；高清~超高帧日卡送流量（总后台可调，默认 50GB），推流照常扣。
               </div>
               <div v-if="form.codeType === 4" class="tip" style="margin-left: 0;">OTG码只能在 OTG 专版 App 上开通，普通激活码不能开 OTG。</div>
             </el-form-item>
@@ -109,7 +102,6 @@
             <el-descriptions-item label="OTG-2 升级码">{{ quota.otgUpgrade2 }}</el-descriptions-item>
             <el-descriptions-item label="OTG-3 升级码">{{ quota.otgUpgrade3 }}</el-descriptions-item>
             <el-descriptions-item label="OTG-4 升级码">{{ quota.otgUpgrade4 }}</el-descriptions-item>
-            <el-descriptions-item label="SRT全码配额">{{ quota.srtFull }}</el-descriptions-item>
           </el-descriptions>
         </el-card>
       </el-col>
@@ -172,12 +164,11 @@ const quota = reactive({
   dailyTrial: 0,
   otg: 0,
   otg1: 0, otg2: 0, otg3: 0, otg4: 0,
-  otgUpgrade2: 0, otgUpgrade3: 0, otgUpgrade4: 0,
-  srtFull: 0
+  otgUpgrade2: 0, otgUpgrade3: 0, otgUpgrade4: 0
 })
 
 const form = reactive({
-  codeType: 1,  // 1=普通激活码, 2=升级码, 3=日试用码, 4=OTG码(OTG-1~4), 5=SRT码, 6=OTG升级码(OTG-2~4)
+  codeType: 1,  // 1=普通激活码, 2=升级码, 3=日试用码, 4=OTG码(OTG-1~4), 6=OTG升级码(OTG-2~4)
   level: 1,     // 1=高清, 2=超清, 3=超高清, 4=超高帧
   count: 1
 })
@@ -203,7 +194,6 @@ const currentQuota = computed(() => {
   if (form.codeType === 3) return quota.dailyTrial   // 日试用码
   if (form.codeType === 4) return quota['otg' + form.level] || 0   // OTG-1~OTG-4
   if (form.codeType === 6) return quota['otgUpgrade' + form.level] || 0   // OTG-2~OTG-4 升级码
-  if (form.codeType === 5) return quota.srtFull      // SRT码
   // 普通激活码按等级
   switch (form.level) {
     case 1: return quota.sd
@@ -248,7 +238,6 @@ const loadQuota = async () => {
     quota.otg = res.quotaOtg || 0   // §57.4
     for (let lv = 1; lv <= 4; lv++) quota['otg' + lv] = res['quotaOtg' + lv] || 0
     for (let lv = 2; lv <= 4; lv++) quota['otgUpgrade' + lv] = res['quotaOtgUpgrade' + lv] || 0
-    quota.srtFull = res.quotaSrtFull || 0
   } catch (error) {
     console.error('获取配额失败:', error)
   }
@@ -269,7 +258,6 @@ const getCodeTypeName = (codeType, level) => {
     case 1: return '普通激活码'
     case 3: return level >= 5 ? '原画质测试码' : '日试用码'
     case 4: return 'OTG-' + level + '码'
-    case 5: return 'SRT码'
     case 6: return 'OTG-' + level + '升级码'
     default: return '激活码'
   }

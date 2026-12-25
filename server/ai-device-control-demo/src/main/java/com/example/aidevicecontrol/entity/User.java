@@ -367,6 +367,14 @@ public class User {
     @Column(name = "srt_gift_expire_at")
     private LocalDateTime srtGiftExpireAt;
 
+    // 会员叠加的日试用（12-25）：已开通会员的账号开日试用，只记在这里，原来的等级、开通时间、到期时间一律不动、照常走；
+    //   没到期 = 全部档位都能用，到期自动回到原等级。没开通的账号开日试用仍写上面的 activation_* 字段，不用这里。
+    @Column(name = "trial_card_level")
+    private Integer trialCardLevel;
+
+    @Column(name = "trial_card_expire_at")
+    private LocalDateTime trialCardExpireAt;
+
     // 总后台「SRT账户 → 停用」：只停 SRT码档（1920×1440 / 2K / 4K），账号照常登录、1920 及以下照常用。NULL/0=正常, 1=停用
     @Column(name = "srt_high_disabled")
     private Integer srtHighDisabled = 0;
@@ -455,6 +463,24 @@ public class User {
     public void setSrtGiftMb(Long srtGiftMb) { this.srtGiftMb = srtGiftMb; }
     public LocalDateTime getSrtGiftExpireAt() { return srtGiftExpireAt; }
     public void setSrtGiftExpireAt(LocalDateTime srtGiftExpireAt) { this.srtGiftExpireAt = srtGiftExpireAt; }
+
+    public Integer getTrialCardLevel() { return trialCardLevel; }
+    public LocalDateTime getTrialCardExpireAt() { return trialCardExpireAt; }
+    /** 会员叠加的日试用；expireAt = null 就是清掉 */
+    public void setTrialCard(Integer level, LocalDateTime expireAt) {
+        this.trialCardLevel = level;
+        this.trialCardExpireAt = expireAt;
+    }
+
+    /** 会员叠加的日试用还没到期（和原会员到没到期无关） */
+    public boolean isTrialCardActive() {
+        return trialCardExpireAt != null && LocalDateTime.now().isBefore(trialCardExpireAt);
+    }
+
+    /** 叠加的日试用没到期、但原会员先到期了：这段时间按普通日试用算，用到日试用到期 */
+    public boolean isTrialCardOnly() {
+        return isTrialCardActive() && !isActivationValid();
+    }
 
     /** 还能用的日卡赠送流量（MB）：没到期才算，到期 / 没记到期时间一律 0 */
     public long srtGiftValidMb() {

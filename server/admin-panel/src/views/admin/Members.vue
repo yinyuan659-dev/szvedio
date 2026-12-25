@@ -55,17 +55,13 @@
             <span>{{ +((row.points ?? 0) / 1024).toFixed(2) }}GB</span>
           </template>
         </el-table-column>
-        <el-table-column label="SRT全码" width="90">
-          <template #default="{ row }">
-            <el-tag v-if="row.srtFullActivated === 1" type="success" size="small">已开通</el-tag>
-            <el-tag v-else type="info" size="small">未开通</el-tag>
-          </template>
-        </el-table-column>
         <el-table-column prop="activationExpireAt" label="到期时间" width="170">
           <template #default="{ row }">
             <span :class="{ 'expired': isExpired(row.activationExpireAt) }">
               {{ row.activationExpireAt ? formatDate(row.activationExpireAt) : '-' }}
             </span>
+            <!-- 会员叠加的日试用：原等级和到期不变，到点自动没 -->
+            <div v-if="row.trialCardExpireAt" style="color: #E6A23C; font-size: 12px">日试用到 {{ formatDate(row.trialCardExpireAt) }}</div>
           </template>
         </el-table-column>
         <el-table-column prop="deviceId" label="设备ID" width="150">
@@ -148,6 +144,7 @@
         </el-descriptions-item>
         <el-descriptions-item label="激活时间">{{ formatDate(currentMember.activationTime) }}</el-descriptions-item>
         <el-descriptions-item label="到期时间">{{ formatDate(currentMember.activationExpireAt) }}</el-descriptions-item>
+        <el-descriptions-item v-if="currentMember.trialCardExpireAt" label="日试用到期">{{ formatDate(currentMember.trialCardExpireAt) }}（到期后回到原等级）</el-descriptions-item>
         <el-descriptions-item label="激活码">{{ currentMember.activationCode || '-' }}</el-descriptions-item>
         <el-descriptions-item label="激活方式">
           <el-tag :type="getActivationMethodType(currentMember.activatorType)" size="small">

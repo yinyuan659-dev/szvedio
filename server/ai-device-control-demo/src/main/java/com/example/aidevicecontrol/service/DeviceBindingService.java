@@ -692,6 +692,14 @@ public class DeviceBindingService {
                     remainingSeconds = Math.max(0, remainingSeconds);
                 }
                 bindingInfo.put("activationRemainingSeconds", remainingSeconds);
+                if (deviceUser.isTrialCardOnly()) {   // 原会员到期了、叠加的日试用还没到期 → 按日试用显示
+                    bindingInfo.put("activated", true);
+                    if (otgLevel == 0) bindingInfo.put("activationLevel", deviceUser.getTrialCardLevel());
+                    bindingInfo.put("activationLevelName", com.example.aidevicecontrol.util.LevelNames.name(deviceUser.getTrialCardLevel()));
+                    bindingInfo.put("isDailyTrial", true);
+                    bindingInfo.put("activationRemainingSeconds", Math.max(0, java.time.Duration.between(
+                            LocalDateTime.now(), deviceUser.getTrialCardExpireAt()).getSeconds()));
+                }
                 
                 result.add(bindingInfo);
             }
@@ -1064,6 +1072,10 @@ public class DeviceBindingService {
                 if (!activeAndValid || level == null) {
                     level = 0;
                 }
+                if (deviceUser.isTrialCardOnly()) {   // 原会员到期了、叠加的日试用还没到期
+                    level = deviceUser.getTrialCardLevel();
+                    activeAndValid = true;
+                }
                 if (OtgTrialService.isOtgDeviceId(deviceId)) level = Math.max(level, OtgTrialService.otgLevel(deviceUser));
                 statusInfo.put("activationLevel", level);
                 statusInfo.put("activated", activeAndValid);
@@ -1074,7 +1086,7 @@ public class DeviceBindingService {
                     ActivationCode code = activationCodeRepository.findById(deviceUser.getActivationCodeId()).orElse(null);
                     dailyTrial = code != null && code.getCodeType() != null && code.getCodeType() == 3;
                 }
-                statusInfo.put("isDailyTrial", dailyTrial);
+                statusInfo.put("isDailyTrial", dailyTrial || deviceUser.isTrialCardOnly());
                 putExpireFields(statusInfo, deviceUser);
 
                 result.add(statusInfo);
@@ -1088,6 +1100,11 @@ public class DeviceBindingService {
     private static void putExpireFields(Map<String, Object> m, User deviceUser) {
         if (deviceUser == null) {
             m.put("activationExpireAt", null);
+            m.put("activationExpired", false);
+            return;
+        }
+        if (deviceUser.isTrialCardOnly()) {
+            m.put("activationExpireAt", deviceUser.getTrialCardExpireAt());
             m.put("activationExpired", false);
             return;
         }

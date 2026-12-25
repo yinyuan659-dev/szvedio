@@ -1968,6 +1968,7 @@ public class AdminController {
         userMap.put("activationLevel", user.getActivationLevel());
         userMap.put("activationTime", user.getActivationTime());
         userMap.put("activationExpireAt", user.getActivationExpireAt());
+        userMap.put("trialCardExpireAt", user.isTrialCardActive() ? user.getTrialCardExpireAt() : null);   // 会员叠加的日试用
         userMap.put("membershipType", user.getMembershipType() != null ? user.getMembershipType().name() : null);
         userMap.put("status", user.getStatus() != null ? user.getStatus().name() : null);
         userMap.put("remark", user.getRemark());

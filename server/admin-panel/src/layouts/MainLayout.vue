@@ -172,7 +172,7 @@ const menuItems = computed(() => [
       { path: '/srt-nodes', title: '节点管理', icon: 'Connection' },
       { path: '/srt-traffic', title: '流量统计', icon: 'DataLine' },
       { path: '/srt-direct', title: '参数设置', icon: 'Setting' },
-      { path: '/srt-points', title: '流量/SRT全码', icon: 'Coin' },
+      { path: '/srt-points', title: '流量', icon: 'Coin' },
       { path: '/srt-logs', title: 'SRT日志', icon: 'Document' }
     ]
   },

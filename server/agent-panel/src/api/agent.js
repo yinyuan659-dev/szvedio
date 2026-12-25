@@ -227,16 +227,11 @@ export function changePcUserExpire(data) {
   return request.post('/agent/pc-codes/change-expire', data)
 }
 
-// ==================== SRT直推 流量（原积分）/ SRT全码 ====================
+// ==================== SRT直推 流量（原积分） ====================
 
 // 从自己余额发流量给名下用户（amount 单位 GB，可带小数）
 export function grantPointsToUser(data) {
   return request.post('/agent/srt-points/grant-to-user', data)
-}
-
-// 用自己的 SRT全码配额给名下用户开通
-export function openSrtFullForUser(data) {
-  return request.post('/agent/srt-points/open-srt-full', data)
 }
 
 // 我的流量流水（amount/balanceAfter 单位 MB）

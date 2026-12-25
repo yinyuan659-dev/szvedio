@@ -41,8 +41,7 @@ struct HomeView: View {
             QuotaGroup(id: "其他配额", items: [
                 Quota(id: "quotaTransfer", title: "移机"),
                 Quota(id: "quotaPcSupreme", title: "PC至尊版"),
-                Quota(id: "quotaPcOriginal", title: "PC原画质"),
-                Quota(id: "quotaSrtFull", title: "SRT全码")
+                Quota(id: "quotaPcOriginal", title: "PC原画质")
             ])
         ]
     }
@@ -101,7 +100,7 @@ struct HomeView: View {
                 NavigationLink(destination: PcView()) { Label("PC 端账号", systemImage: "desktopcomputer") }
             }
             if auth.can("canUseSrtPoints") {
-                NavigationLink(destination: TrafficView()) { Label("流量 / SRT全码", systemImage: "antenna.radiowaves.left.and.right") }
+                NavigationLink(destination: TrafficView()) { Label("流量", systemImage: "antenna.radiowaves.left.and.right") }
             }
             if auth.canDevicePage {
                 NavigationLink(destination: DeviceView()) { Label("用户节点 / 设备重置", systemImage: "iphone.gen1") }

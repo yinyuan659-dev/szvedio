@@ -24,7 +24,6 @@ struct TrafficView: View {
     @State private var user = ""
     @State private var amount = ""
     @State private var reason = ""
-    @State private var hours = ""
 
     private var gigabytes: Double? {
         guard let value = Double(amount.trimmed), value >= 0.01 else { return nil }
@@ -35,7 +34,6 @@ struct TrafficView: View {
         Form {
             Section {
                 InfoRow("流量余额", Format.gb(auth.quota("points")))
-                InfoRow("SRT全码配额", "\(auth.quota("quotaSrtFull"))")
                 NavigationLink("流量流水", destination: TrafficLogView())
             }
             Section {
@@ -48,16 +46,8 @@ struct TrafficView: View {
                 TextField("原因，可不填", text: $reason)
                 SubmitButton(title: "充值", disabled: user.trimmed.isEmpty || gigabytes == nil) { confirmGrant() }
             }
-            Section {
-                TextField("时长（小时），留空按后台默认", text: $hours).keyboardType(.numberPad)
-                SubmitButton(title: "开通 SRT全码", disabled: user.trimmed.isEmpty || auth.quota("quotaSrtFull") <= 0) { confirmOpen() }
-            } header: {
-                Text("SRT全码")
-            } footer: {
-                Text(auth.scope("permSrtFullScope") == 2 ? "全网账号都能开。" : "只能开名下的会员。")
-            }
         }
-        .navigationTitle("流量 / SRT全码")
+        .navigationTitle("流量")
         .navigationBarTitleDisplayMode(.inline)
         .feedback(runner)
     }
@@ -68,23 +58,6 @@ struct TrafficView: View {
         let body: [String: Any] = ["user": target, "amount": value, "reason": reason.trimmed]
         runner.ask("给 \(target) 充值 \(amount.trimmed)GB？", message: auth.isAgent ? "从你的流量余额里扣。" : "从所属二级代理的流量余额里扣。", button: "确认充值") {
             send("/agent/srt-points/grant-to-user", body, success: "充值成功")
-        }
-    }
-
-    private func confirmOpen() {
-        let target = user.trimmed
-        var body: [String: Any] = ["user": target]
-        let length = Int(hours.trimmed)
-        if !hours.trimmed.isEmpty {
-            guard let h = length, h >= 1, h <= 87600 else {
-                runner.warn("时长填 1-87600 的整数，或者留空")
-                return
-            }
-            body["hours"] = h
-        }
-        let request = body
-        runner.ask("给 \(target) 开通 SRT全码？", message: (length.map { "\($0) 小时" } ?? "时长按后台默认") + "，扣 1 个 SRT全码配额。", button: "确认开通") {
-            send("/agent/srt-points/open-srt-full", request, success: "SRT全码开通成功")
         }
     }
 
@@ -102,7 +75,6 @@ struct TrafficView: View {
         } after: {
             amount = ""
             reason = ""
-            hours = ""
         }
     }
 }

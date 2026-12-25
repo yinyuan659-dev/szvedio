@@ -59,6 +59,8 @@ struct ActivateView: View {
     /// 1 = 普通激活（1 年），3 = 日试用（1 天）
     @State private var codeType = 1
     @State private var level = 1
+    /// 会员开日试用：4 = 送流量照常扣，5 = 不扣流量（原画质测试）
+    @State private var trialLevel = 4
     @State private var remark = ""
     private let fixed: Bool
     private let onDone: () -> Void
@@ -77,9 +79,11 @@ struct ActivateView: View {
             }
             if let member = member {
                 MemberSummary(member: member)
-                if member.activated {
+                if member.activated && member.canDailyTrial {
+                    trialOptions(member)
+                } else if member.activated {
                     Section {
-                        Text("该会员已经开通，要改等级请用「升级」。").foregroundColor(.secondary)
+                        Text((member.dailyTrialBlock ?? "该会员已经开通") + "。要改等级请用「升级」。").foregroundColor(.secondary)
                     }
                 } else {
                     options(member)
@@ -133,17 +137,53 @@ struct ActivateView: View {
         }
     }
 
+    /// 已开通的会员：只能开日试用，叠加 1 天全部档位，原等级和到期不动
+    @ViewBuilder
+    private func trialOptions(_ member: Member) -> some View {
+        Section {
+            if !member.isOtg {
+                Picker("流量", selection: $trialLevel) {
+                    Text("送流量，照常扣").tag(4)
+                    Text("不扣流量").tag(5)
+                }
+                .pickerStyle(.segmented)
+            }
+            InfoRow("剩余配额", "\(auth.quota("quotaDailyTrial"))")
+            HStack {
+                Text("备注")
+                TextField("必填", text: $remark).multilineTextAlignment(.trailing)
+            }
+        } header: {
+            Text("日试用 1 天")
+        } footer: {
+            Text("1 天内全部档位都能用。原来的等级和到期时间不变、照常走，到点自动回到原等级。")
+        }
+        Section {
+            SubmitButton(title: "开日试用", disabled: auth.quota("quotaDailyTrial") <= 0 || remark.trimmed.isEmpty) { confirmTrial(member) }
+        } footer: {
+            if remark.trimmed.isEmpty { Text("请先填写备注。") }
+        }
+    }
+
+    private func confirmTrial(_ member: Member) {
+        runner.ask("给 \(member.nickname) 开日试用？",
+                   message: "全部档位可用 1 天，原来的\(Level.name(member.level))和到期时间不变。备注：\(remark.trimmed)。会扣 1 个日试用配额，不能撤销。",
+                   button: "确认开通") {
+            submit(member, level: member.isOtg ? 4 : trialLevel, codeType: 3)
+        }
+    }
+
     private func confirm(_ member: Member) {
         let period = codeType == 3 ? "日试用 1 天" : "正式 1 年"
         let quotaName = codeType == 3 ? "日试用" : (usesOtgQuota(member) ? "OTG-\(level)" : Level.name(level))
         runner.ask("给 \(member.nickname) 开通？",
                    message: "\(Level.name(level))，\(period)。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
                    button: "确认开通") {
-            submit(member)
+            submit(member, level: level, codeType: codeType)
         }
     }
 
-    private func submit(_ member: Member) {
+    private func submit(_ member: Member, level: Int, codeType: Int) {
         let request: [String: Any] = ["userId": member.id, "level": level, "codeType": codeType, "remark": remark.trimmed]
         runner.run {
             let json = try await APIClient.shared.post("/agent/members/activate", request)

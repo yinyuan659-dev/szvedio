@@ -4,9 +4,8 @@
       <template #header>
         <div class="bar">
           <el-radio-group v-model="filter" size="small" @change="load(1)">
-            <el-radio-button label="opened">已开通SRT全码 {{ counts.opened ?? '' }}</el-radio-button>
-            <el-radio-button label="full">有效 {{ counts.active ?? '' }}</el-radio-button>
-            <el-radio-button label="expired">已过期 {{ counts.expired ?? '' }}</el-radio-button>
+            <el-radio-button label="full">原画质会员 {{ counts.level5 ?? '' }}</el-radio-button>
+            <el-radio-button label="code">SRT码未到期 {{ counts.code ?? '' }}</el-radio-button>
             <el-radio-button label="paid">有充值流量 {{ counts.paid ?? '' }}</el-radio-button>
             <el-radio-button label="banned">SRT码档已停用 {{ counts.banned ?? '' }}</el-radio-button>
             <el-radio-button label="srt">用过SRT</el-radio-button>
@@ -57,26 +56,18 @@
         <el-table-column label="最后推流扣费" width="140">
           <template #default="{ row }">{{ row.lastUsedAt ? fmtTime(row.lastUsedAt) : '-' }}</template>
         </el-table-column>
-        <el-table-column label="SRT全码" width="90">
+        <el-table-column label="全部档位" width="150">
           <template #default="{ row }">
-            <el-tag v-if="row.srtFullActive" type="success" size="small">有效</el-tag>
-            <el-tag v-else-if="row.srtFullActivated" type="danger" size="small">已过期</el-tag>
-            <span v-else class="tip">未开通</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="开通 / 到期" width="150">
-          <template #default="{ row }">
-            <template v-if="row.srtFullActivated">
-              <div class="tip">{{ row.srtFullActivationTime ? fmtTime(row.srtFullActivationTime) : '-' }}</div>
-              <div>{{ row.srtFullExpireAt ? fmtTime(row.srtFullExpireAt) : '永久' }}</div>
+            <template v-if="row.srtFullSource">
+              <el-tag :type="row.srtFullSource === 'code' ? 'warning' : 'success'" size="small">{{ SOURCES[row.srtFullSource] }}</el-tag>
+              <div class="tip">{{ row.srtFullExpireAt ? '到 ' + fmtTime(row.srtFullExpireAt) : '永久' }}</div>
             </template>
-            <span v-else class="tip">-</span>
+            <span v-else class="tip">不能用</span>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="openPoints(row)">充值/扣减</el-button>
-            <el-button link type="primary" size="small" @click="openFull(row)">{{ row.srtFullActivated ? '续期' : '开通' }}</el-button>
             <el-button link type="primary" size="small" @click="openLogs(row)">流水</el-button>
             <el-dropdown trigger="click" @command="(c) => onMore(c, row)">
               <el-button link type="primary" size="small" style="margin-left: 8px">更多</el-button>
@@ -84,6 +75,7 @@
                 <el-dropdown-menu>
                   <el-dropdown-item command="remark">备注</el-dropdown-item>
                   <el-dropdown-item command="ban">{{ row.srtHighDisabled ? '启用 SRT码档' : '停用 SRT码档' }}</el-dropdown-item>
+                  <el-dropdown-item v-if="row.srtFullSource === 'code'" command="closeCode">关闭 SRT码</el-dropdown-item>
                   <el-dropdown-item command="delete" divided><span style="color: #dc2626">删除账号</span></el-dropdown-item>
                 </el-dropdown-menu>
               </template>
@@ -113,21 +105,6 @@
         <el-button @click="pointsVisible = false">取消</el-button>
         <el-button type="warning" :loading="busy" @click="doPoints(-1)">扣减</el-button>
         <el-button type="success" :loading="busy" @click="doPoints(1)">充值</el-button>
-      </template>
-    </el-dialog>
-
-    <!-- 开通 / 续期 SRT全码 -->
-    <el-dialog v-model="fullVisible" :title="`${cur?.srtFullActivated ? '续期' : '开通'} SRT全码：${cur?.username || ''}`" width="420px">
-      <el-form label-width="90px">
-        <el-form-item v-if="cur?.srtFullActivated" label="当前到期">{{ cur?.srtFullExpireAt ? fmtTime(cur.srtFullExpireAt) : '永久' }}</el-form-item>
-        <el-form-item label="时长（小时）">
-          <el-input-number v-model="hours" :min="1" :max="87600" placeholder="默认" />
-          <div class="tip">留空按「流量/SRT全码」页的默认时长（缺省 12 小时，不跟会员到期）；填了就按填的小时数。未过期的从到期日往后加。</div>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="fullVisible = false">取消</el-button>
-        <el-button type="primary" :loading="busy" @click="doFull">确定</el-button>
       </template>
     </el-dialog>
 
@@ -175,7 +152,7 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  getSrtAccounts, getPointsLogs, adjustUserPoints, adminOpenSrtFull,
+  getSrtAccounts, getPointsLogs, adjustUserPoints, closeSrtCode,
   setUserRemark, setSrtHighDisabled, deleteIosUser
 } from '@/api/admin'
 
@@ -183,17 +160,20 @@ import {
 const fmtGb = (mb) => +((Number(mb) || 0) / 1024).toFixed(2) + 'GB'
 const fmtTime = (t) => String(t).replace('T', ' ').slice(0, 16)
 
+// 1920×1440 / 2K / 4K 是靠什么能用的
+const SOURCES = { level5: '原画质会员', daily: '日试用', code: 'SRT码' }
+
 const list = ref([])
 const total = ref(0)
 const page = ref(1)
 const size = ref(20)
 const loading = ref(false)
-const filter = ref('opened')
+const filter = ref('full')
 const keyword = ref('')
 const counts = ref({})
 const dailyFreeGb = ref(10)
 
-// 有关键词时在「全部用户」里搜（停在「已开通」等页签上，没开全码的人搜不到）；搜到后可再点页签缩小范围
+// 有关键词时在「全部用户」里搜（停在「原画质会员」等页签上，别的人搜不到）；搜到后可再点页签缩小范围
 const search = () => {
   if (keyword.value.trim() && filter.value !== 'all') filter.value = 'all'
   load(1)
@@ -237,23 +217,6 @@ const doPoints = async (sign) => {
   } finally { busy.value = false }
 }
 
-const fullVisible = ref(false)
-const hours = ref(null)
-const openFull = (row) => { cur.value = row; hours.value = null; fullVisible.value = true }
-const doFull = async () => {
-  busy.value = true
-  try {
-    const body = { user: String(cur.value.userId) }
-    if (hours.value) body.hours = hours.value
-    await adminOpenSrtFull(body)
-    ElMessage.success(cur.value.srtFullActivated ? '续期成功' : 'SRT全码开通成功')
-    fullVisible.value = false
-    load(page.value)
-  } catch (e) {
-    ElMessage.error(e?.response?.data?.error || '操作失败')
-  } finally { busy.value = false }
-}
-
 const logsVisible = ref(false)
 const logKind = ref('daily')
 const logs = ref([])
@@ -281,6 +244,7 @@ const errMsg = (e, def) => e?.response?.data?.error || def
 const onMore = (cmd, row) => {
   if (cmd === 'remark') editRemark(row)
   else if (cmd === 'ban') doBan(row)
+  else if (cmd === 'closeCode') doCloseCode(row)
   else if (cmd === 'delete') doDelete(row)
 }
 
@@ -299,7 +263,7 @@ const editRemark = async (row) => {
   } catch (e) { ElMessage.error(errMsg(e, '保存失败')) }
 }
 
-// 只停 SRT码档（1920×1440 / 2K / 4K），不封账号：照常登录、1920 及以下照常用，SRT全码和流量都保留
+// 只停 SRT码档（1920×1440 / 2K / 4K），不封账号：照常登录、1920 及以下照常用，会员等级和流量都保留
 const doBan = async (row) => {
   const disabled = !row.srtHighDisabled
   let reason = ''
@@ -307,7 +271,7 @@ const doBan = async (row) => {
     if (disabled) {
       ({ value: reason } = await ElMessageBox.prompt(
         `停用后账号 ${row.username} 不能再用 1920×1440 / 2K / 4K（正在用的几秒内自动降到 1920×1080），` +
-        '账号照常登录，1920 及以下照常用，SRT全码和流量都保留。', '停用 SRT码档',
+        '账号照常登录，1920 及以下照常用，会员等级和流量都保留。', '停用 SRT码档',
         { inputPlaceholder: '停用原因（可选）', confirmButtonText: '停用', type: 'warning' }))
     } else {
       await ElMessageBox.confirm(`恢复账号 ${row.username} 的 SRT码档（1920×1440 及以上）？`, '启用 SRT码档', { type: 'info' })
@@ -320,10 +284,23 @@ const doBan = async (row) => {
   } catch (e) { ElMessage.error(errMsg(e, '操作失败')) }
 }
 
+// 以前单独开的 SRT码：不关也会到期自动失效。原画质、日试用自带的跟会员走，改等级 / 到期去用户管理
+const doCloseCode = async (row) => {
+  try {
+    await ElMessageBox.confirm(`关闭后账号 ${row.username} 只能用会员等级对应的档位，正在用 1920×1440 及以上的几秒内自动降档。会员等级、流量不变，不能恢复。`,
+      '关闭 SRT码', { type: 'warning', confirmButtonText: '关闭' })
+  } catch { return }
+  try {
+    const res = await closeSrtCode({ userId: row.userId })
+    ElMessage.success(res?.message || '已关闭')
+    load(page.value)
+  } catch (e) { ElMessage.error(errMsg(e, '操作失败')) }
+}
+
 const doDelete = async (row) => {
   try {
     await ElMessageBox.prompt(
-      `删除后账号、剩余流量和 SRT全码都没了，绑定它的 PC 会被解绑，不能恢复。确认请输入账号 ${row.username}`,
+      `删除后账号、剩余流量都没了，绑定它的 PC 会被解绑，不能恢复。确认请输入账号 ${row.username}`,
       '删除账号', {
         type: 'error', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger',
         inputPlaceholder: row.username,

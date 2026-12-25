@@ -38,7 +38,7 @@ struct TransferView: View {
                     TextField("备注，可不填", text: $remark)
                     InfoRow("剩余移机配额", "\(auth.quota("quotaTransfer"))")
                 } footer: {
-                    Text("不勾选时流量余额留在用户A；SRT全码始终跟会员一起转。")
+                    Text("不勾选时流量余额留在用户A；原画质始终跟会员一起转。")
                 }
                 Section {
                     SubmitButton(title: "执行移机", disabled: !canSubmit) { confirm() }
@@ -58,7 +58,7 @@ struct TransferView: View {
                 InfoRow("机型", [info["platform"].string, info["deviceModel"].string].compactMap { $0 }.joined(separator: " · "))
                 InfoRow("等级", info["member"].bool ? (info["activationLevelName"].string ?? "会员") : "普通用户")
                 if info["member"].bool { InfoRow("到期", Format.time(info["activationExpireAt"].string)) }
-                InfoRow("SRT全码", info["srtFull"].bool ? "有" : "无")
+                InfoRow("原画质", info["srtFull"].bool ? "有" : "无")
                 InfoRow("归属", info["ownerAgent"].string)
                 InfoRow("备注", info["remark"].string)
             } else {

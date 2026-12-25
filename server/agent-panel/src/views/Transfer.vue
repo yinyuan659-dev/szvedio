@@ -22,7 +22,7 @@
             </el-form-item>
             <el-form-item label="流量">
               <el-checkbox v-model="transferForm.carryTraffic">流量一起移走</el-checkbox>
-              <div class="tip">不勾：流量余额留在用户A。原画质（SRT全码）始终跟会员一起转到用户B。</div>
+              <div class="tip">不勾：流量余额留在用户A。原画质始终跟会员一起转到用户B。</div>
             </el-form-item>
             <el-form-item label="备注">
               <el-input v-model="transferForm.remark" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="可选，移机备注（会显示在移机记录、移机追踪、操作日志）" />

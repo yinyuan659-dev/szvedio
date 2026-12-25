@@ -92,12 +92,6 @@
           <span class="quota-otg">{{ row.quotaOtgUpgrade2 || 0 }}/{{ row.quotaOtgUpgrade3 || 0 }}/{{ row.quotaOtgUpgrade4 || 0 }}</span>
         </template>
       </el-table-column>
-      <!-- SRT全码配额（quotaType=12，后端返回实体自动带 quotaSrtFull） -->
-      <el-table-column label="SRT全码" width="80">
-        <template #default="{ row }">
-          <span class="quota-otg">{{ row.quotaSrtFull || 0 }}</span>
-        </template>
-      </el-table-column>
       <!-- PC原画质配额（quotaType=19，代理给 PC 账号开通 PC原画质扣 1 个） -->
       <el-table-column label="PC原画质" width="85">
         <template #default="{ row }">
@@ -223,7 +217,6 @@
             <el-option-group label="其他特殊码">
               <el-option :value="8" label="日试用码配额 (1天)" />
               <el-option :value="9" label="移机码配额" />
-              <el-option :value="12" label="SRT全码配额" />
             </el-option-group>
             <el-option-group label="PC端配额">
               <el-option :value="10" label="PC至尊版配额" />
@@ -336,13 +329,6 @@
           </el-radio-group>
           <div style="font-size: 12px; color: #909399; margin-top: 5px;">给账号指定 SRS / SRT 推流节点；名下 + 未激活 = 只能搜到并设置本代理开通的和未激活的账号</div>
         </el-form-item>
-        <el-form-item label="开通SRT全码">
-          <el-radio-group v-model="permissionForm.permSrtFullScope">
-            <el-radio-button :value="1">名下</el-radio-button>
-            <el-radio-button :value="2">全网</el-radio-button>
-          </el-radio-group>
-          <div style="font-size: 12px; color: #909399; margin-top: 5px;">子代理「流量 / SRT全码」页直接开通（扣 SRT全码配额）。名下 = 只能开自己名下的会员；全网 = 不限归属，别的代理名下的也能开（归属不变），不在任何代理名下的账号开了归该代理。用户自己在 App 输 SRT码不受影响</div>
-        </el-form-item>
         <el-form-item :label="'开通' + LEVEL_NAMES[5]">
           <el-radio-group v-model="permissionForm.permLv5Scope">
             <el-radio-button :value="1">名下</el-radio-button>
@@ -352,7 +338,7 @@
         </el-form-item>
         <el-form-item label="充值·全网">
           <el-switch v-model="permissionForm.canRechargeAllMembers" active-text="全网" inactive-text="仅名下" />
-          <div style="font-size: 12px; color: #909399; margin-top: 5px;">子代理「流量 / SRT全码」页的「充值流量」。默认仅名下：只能给自己名下的会员充；开启后可给任何会员充，流量仍从该代理自己的余额扣、不透支，充值不改变会员归属</div>
+          <div style="font-size: 12px; color: #909399; margin-top: 5px;">子代理「流量」页的「充值流量」。默认仅名下：只能给自己名下的会员充；开启后可给任何会员充，流量仍从该代理自己的余额扣、不透支，充值不改变会员归属</div>
         </el-form-item>
         <el-form-item label="留言管理">
           <el-switch v-model="permissionForm.permMessages" active-text="开启" inactive-text="关闭" />
@@ -700,8 +686,7 @@ const permissionForm = reactive({
   // 总后台功能下放（默认关）：两个范围型 0 无 / 1 名下 / 2 全网
   permResetOverride: 0,
   permStreamNode: 0,
-  // 开通 SRT全码 / 第 5 级的范围：1 名下（默认）/ 2 全网（SRT全码 = 不限归属；第 5 级 = 另可开不在任何代理名下的账号）
-  permSrtFullScope: 1,
+  // 开通第 5 级的范围：1 名下（默认）/ 2 全网（另可开不在任何代理名下的账号）
   permLv5Scope: 1,
   permMessages: false,
   permAppOps: false,
@@ -928,7 +913,7 @@ const showPermissionDialog = (agent) => {
   extraPermLoading = true
   for (const k of EXTRA_PERM_KEYS) {
     if (k === 'canManageSubAccounts') permissionForm[k] = agent[k] !== false   // 默认开启
-    else if (k === 'permSrtFullScope' || k === 'permLv5Scope') permissionForm[k] = Number(agent[k]) === 2 ? 2 : 1
+    else if (k === 'permLv5Scope') permissionForm[k] = Number(agent[k]) === 2 ? 2 : 1
     else permissionForm[k] = (k === 'permResetOverride' || k === 'permStreamNode') ? (Number(agent[k]) || 0) : agent[k] === true
   }
   nextTick(() => { extraPermLoading = false })
@@ -1033,7 +1018,7 @@ watch(() => permissionForm.canTransferCrossPlatform, async (newVal) => {
 })
 
 // 总后台功能下放：切换即自动保存（打开弹框回填时不保存）
-const EXTRA_PERM_KEYS = ['permResetOverride', 'permStreamNode', 'permSrtFullScope', 'permLv5Scope', 'permMessages', 'permAppOps', 'permSrtNodes', 'permSrtParams', 'permSrsNodes', 'permLoginMode', 'permPcRename', 'canManageSubAccounts',
+const EXTRA_PERM_KEYS = ['permResetOverride', 'permStreamNode', 'permLv5Scope', 'permMessages', 'permAppOps', 'permSrtNodes', 'permSrtParams', 'permSrsNodes', 'permLoginMode', 'permPcRename', 'canManageSubAccounts',
   'canResetAllMembers', 'canRemarkAllMembers', 'canBanAllMembers', 'canViewAllTransferLog', 'canUpgradeAllMembers', 'canRechargeAllMembers']
 let extraPermLoading = false
 for (const key of EXTRA_PERM_KEYS) {

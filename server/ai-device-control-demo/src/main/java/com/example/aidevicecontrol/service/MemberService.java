@@ -243,7 +243,7 @@ public class MemberService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("用户不存在"));
         memberOwnership.checkMemberOp(agentId, user, agent.getCanUpgradeAllMembers(), "改等级");
-        boolean wasLevel5 = SrtPointsService.wasLevel5(user);
+        boolean wasLevel5 = srtPointsService.isPaidLevel5(user);
         
         Integer oldLevel = user.getActivationLevel();
         
@@ -254,6 +254,7 @@ public class MemberService {
             user.setActivationTime(null);
             user.setActivationExpireAt(null);
             user.setMembershipType(MembershipType.TRIAL);  // 同步更新会员类型
+            user.setTrialCard(null, null);                 // 叠加的日试用一起取消
             // 保留 activationCodeId 以保持关联
             userRepository.save(user);
             
@@ -417,6 +418,7 @@ public class MemberService {
         detail.put("activationLevelName", user.getActivationLevelName());
         detail.put("activationTime", user.getActivationTime());
         detail.put("activationExpireAt", user.getActivationExpireAt());
+        detail.put("trialCardExpireAt", user.isTrialCardActive() ? user.getTrialCardExpireAt() : null);
         detail.put("isValid", user.isActivationValid());
         detail.put("createdAt", user.getCreatedAt());
         
@@ -488,7 +490,7 @@ public class MemberService {
                                                    String ipAddress, String remark) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("用户不存在"));
-        boolean wasLevel5 = SrtPointsService.wasLevel5(user);
+        boolean wasLevel5 = srtPointsService.isPaidLevel5(user);
         
         Integer oldLevel = user.getActivationLevel();
         
@@ -499,6 +501,7 @@ public class MemberService {
             user.setActivationTime(null);
             user.setActivationExpireAt(null);
             user.setMembershipType(MembershipType.TRIAL);  // 同步更新会员类型
+            user.setTrialCard(null, null);                 // 叠加的日试用一起取消
             userRepository.save(user);
             
             MemberChangeLog log = MemberChangeLog.levelChangeByAdmin(
@@ -710,6 +713,29 @@ public class MemberService {
     
     // ==================== 代理后台激活和封禁功能 ====================
     
+    @Autowired
+    @org.springframework.context.annotation.Lazy
+    private MembershipPushService membershipPushService;
+
+    /** 开通备注并到会员备注里：已经有的不重复加（记事本会先填好原备注），在原备注上改的直接用新的；超长不加（日志里都有） */
+    static String appendRemark(String existed, String add) {
+        String old = existed == null ? "" : existed.trim();
+        if (old.isEmpty() || add.contains(old)) return add;
+        if (old.contains(add) || old.length() + 3 + add.length() > 500) return old;
+        return old + " | " + add;
+    }
+
+    /**
+     * 这个代理能不能给该账号开日试用：能 = null，不能 = 原因（开通时校验、页面上按钮和提示都用这个）。
+     * 别的代理名下的会员不能动（和升级 / 改等级同口径，开了「升级」全网权限的可以）；没开通的、没归属的、自己名下的都可以。
+     */
+    public String dailyTrialBlockReason(Agent agent, User user) {
+        String block = srtPointsService.dailyTrialBlockReason(user);
+        if (block != null || !user.isActivationValid() || agent.getCanUpgradeAllMembers()) return block;
+        if (memberOwnership.isOwn(agent.getId(), user) || memberOwnership.isUnowned(user)) return null;
+        return "该会员在别的代理名下，不能开日试用（需要总后台给你开「升级」的全网权限）";
+    }
+
     /**
      * 代理后台激活用户
      * 使用激活码激活指定用户
@@ -726,7 +752,7 @@ public class MemberService {
         // 查找用户
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new RuntimeException("用户不存在: " + username));
-        boolean wasLevel5 = SrtPointsService.wasLevel5(user);
+        boolean wasLevel5 = srtPointsService.isPaidLevel5(user);
         
         // 检查用户是否已激活
         if (user.isActivationValid()) {
@@ -827,7 +853,7 @@ public class MemberService {
         // 查找用户
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("用户不存在"));
-        boolean wasLevel5 = SrtPointsService.wasLevel5(user);
+        boolean wasLevel5 = srtPointsService.isPaidLevel5(user);
         
         // 检查用户是否已激活
         if (user.isActivationValid()) {
@@ -949,7 +975,7 @@ public class MemberService {
         // 查找用户（先查用户再查配额：OTG 专版账号扣的是 OTG-N 配额，不是主版的等级配额）
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("用户不存在"));
-        boolean wasLevel5 = SrtPointsService.wasLevel5(user);
+        boolean wasLevel5 = srtPointsService.isPaidLevel5(user);
 
         // 11-11：OTG 专版账号正式开通 = 扣 OTG-N 配额、生成 OTG码（code_type=4），和 App 输 OTG码 同口径、单独统计。
         //   之前这里不分设备，OTG 账号后台激活扣的是主版 高清 / 超清 / 超高清 / 超高帧 配额、记成普通激活码。
@@ -1020,7 +1046,13 @@ public class MemberService {
         // 检查用户是否已激活
         // §60：邀请 24h 体验中的账号允许代理普通激活直接覆盖（以付费为准）；日试用不覆盖
         boolean referralTrialOverride = codeType == ActivationCode.CODE_TYPE_NORMAL && user.isReferralTrialActive();
-        if (user.isActivationValid() && !referralTrialOverride) {
+        // 12-25：日试用也能给已开通的会员开，叠加 1 天全部档位，原等级和到期不动；全部档位本来就能用的（原画质等）不让开，不扣配额
+        boolean trialCardOnMember = false;
+        if (codeType == ActivationCode.CODE_TYPE_DAILY_TRIAL) {
+            String block = dailyTrialBlockReason(agent, user);
+            if (block != null) throw new RuntimeException(block);
+            trialCardOnMember = user.isActivationValid();
+        } else if (user.isActivationValid() && !referralTrialOverride) {
             throw new RuntimeException("该用户已激活，如需修改等级请使用「改等级」功能");
         }
         checkLv5Scope(agent, user, level);
@@ -1052,22 +1084,26 @@ public class MemberService {
         activationCode.setUsedAt(now);
         activationCode.setExpireAt(codeExpireAt);
         activationCode.setSignature(signature);
+        if (trialCardOnMember) activationCode.setTrialCard(1);
         activationCodeRepository.save(activationCode);
         
         // 更新用户信息
-        user.setActivated(1);
-        user.setActivationLevel(level);
-        user.setActivationTime(now);
-        user.setActivationExpireAt(expireAt);
-        user.setActivationCodeId(activationCode.getId());  // 关联激活码
+        if (trialCardOnMember) {
+            srtPointsService.openTrialCard(user, level, "代理给会员开日试用 " + agentId);
+            membershipPushService.pushAfterCommit(user.getUsername(), null);
+        } else {
+            user.setActivated(1);
+            user.setActivationLevel(level);
+            user.setActivationTime(now);
+            user.setActivationExpireAt(expireAt);
+            user.setActivationCodeId(activationCode.getId());  // 关联激活码
+        }
         // §109 开通备注同步到用户资料备注字段（总后台用户管理可搜）：已有备注则追加，否则直接写
         if (remark != null && !remark.trim().isEmpty()) {
-            String existed = user.getRemark();
-            user.setRemark((existed != null && !existed.trim().isEmpty())
-                    ? existed.trim() + " | " + remark.trim() : remark.trim());
+            user.setRemark(appendRemark(user.getRemark(), remark.trim()));
         }
         if (codeType == ActivationCode.CODE_TYPE_NORMAL) srtPointsService.afterPaidLevelChange(user, wasLevel5, "代理直开 " + agentId);
-        if (codeType == ActivationCode.CODE_TYPE_DAILY_TRIAL) srtPointsService.onDailyTrialOpened(user, "代理直开日卡 " + agentId);
+        if (codeType == ActivationCode.CODE_TYPE_DAILY_TRIAL && !trialCardOnMember) srtPointsService.onDailyTrialOpened(user, "代理直开日卡 " + agentId);
         userRepository.save(user);
         
         // §60 邀请计成功：代理后台普通激活（1年期）算真实开通；日试用码、OTG码不算（和 App 输码同口径）
@@ -1134,10 +1170,11 @@ public class MemberService {
         log.setOperatorType("AGENT");
         log.setIpAddress(ipAddress);
         String remarkStr = codeType == ActivationCode.CODE_TYPE_DAILY_TRIAL ?
-                "代理后台日试用激活（消耗日试用配额，有效期1天）" :
+                (trialCardOnMember ? "会员叠加日试用（消耗日试用配额，原等级" + getLevelName(user.getActivationLevel()) + "、到期时间不变）"
+                        : "代理后台日试用激活（消耗日试用配额，有效期1天）") :
                 "代理后台直接激活（消耗" + quotaName + "配额，有效期1年）";
         if (remark != null && !remark.trim().isEmpty()) remarkStr = remarkStr + " | 备注: " + remark.trim();
-        log.setRemark(remarkStr);
+        log.setRemark(remarkStr.length() > 200 ? remarkStr.substring(0, 200) : remarkStr);   // 这一列最多 200 字，备注长了以前会整个开通失败
         memberChangeLogRepository.save(log);
         
         String validPeriod = codeType == ActivationCode.CODE_TYPE_DAILY_TRIAL ? "1天" : "1年";
@@ -1156,7 +1193,11 @@ public class MemberService {
         result.put("expireAt", expireAt.toString());
         result.put("validPeriod", validPeriod);
         result.put("remainingQuota", currentQuota - 1);
-        result.put("message", codeTypeName + "激活成功（" + getLevelName(level) + "），有效期" + validPeriod + "，已消耗1个" + quotaName + "配额");
+        if (trialCardOnMember) {
+            result.put("trialCard", true);
+            result.put("message", "日试用已开通，全部档位可用到 " + expireAt.format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+                    + "；原来的" + getLevelName(user.getActivationLevel()) + "会员和到期时间不变，已消耗1个日试用配额");
+        } else result.put("message", codeTypeName + "激活成功（" + getLevelName(level) + "），有效期" + validPeriod + "，已消耗1个" + quotaName + "配额");
         return result;
     }
     
@@ -1187,7 +1228,7 @@ public class MemberService {
                 .orElseThrow(() -> new RuntimeException("用户不存在"));
         // 12-02 起没开「升级」全网权限的只能升自己名下的会员
         memberOwnership.checkMemberOp(agentId, user, agent.getCanUpgradeAllMembers(), "升级");
-        boolean wasLevel5 = SrtPointsService.wasLevel5(user);
+        boolean wasLevel5 = srtPointsService.isPaidLevel5(user);
         
         // 检查用户类型
         if (user.getUserType() != com.example.aidevicecontrol.enums.UserType.VIP_VIEW) {
@@ -1327,7 +1368,7 @@ public class MemberService {
                 .orElseThrow(() -> new RuntimeException("用户不存在"));
         // 12-02 起没开「升级」全网权限的只能升自己名下的会员（顶部「后台升级」同样受限）
         memberOwnership.checkMemberOp(agentId, user, agent.getCanUpgradeAllMembers(), "升级");
-        boolean wasLevel5 = SrtPointsService.wasLevel5(user);
+        boolean wasLevel5 = srtPointsService.isPaidLevel5(user);
 
         // 11-11：OTG 专版账号升级 = 扣 OTG-N 升级码配额、用 OTG升级码（code_type=6），和主版升级码分开统计。
         //   之前不分设备，扣的是主版升级码配额。两边都可以越级（1 → 4 扣一张目标等级的升级码）。

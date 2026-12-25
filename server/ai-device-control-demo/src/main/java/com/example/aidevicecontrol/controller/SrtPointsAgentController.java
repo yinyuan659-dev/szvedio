@@ -51,26 +51,10 @@ public class SrtPointsAgentController {
         }
     }
 
-    /**
-     * 代理用自己的 SRT全码配额给用户开通。Body: {user(用户ID/账号/昵称) 或 userId, hours?}（省略=默认 12 小时；months 只认老页面）
-     * 范围按 permSrtFullScope：名下；全网 = 不限归属（12-03 起别的代理名下的也能开，归属不变；不在任何代理名下的开了归该代理）。
-     */
+    /** 12-25 起 SRT码停用；接口留着给旧版记事本 / 没刷新的页面一个明确的提示 */
     @PostMapping("/open-srt-full")
-    public ResponseEntity<?> openSrtFull(@RequestBody Map<String, Object> body,
-                                         @RequestHeader("Authorization") String authHeader) {
-        try {
-            Long agentId = agentId(authHeader);
-            int scope = agentRepository.findById(agentId).map(Agent::getPermSrtFullScope).orElse(1);
-            User user = srtPointsService.resolveUser(userKey(body), agentId, scope, "开通SRT全码");
-            Integer hours = body.get("hours") == null ? null : Integer.parseInt(String.valueOf(body.get("hours")));
-            Integer months = body.get("months") == null ? null : Integer.parseInt(String.valueOf(body.get("months")));
-            srtPointsService.agentOpenSrtFull(agentId, user.getId(), hours, months);
-            Map<String, Object> res = SrtPointsService.describeUser(user);
-            res.put("message", "SRT全码开通成功");
-            return ResponseEntity.ok(res);
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
-        }
+    public ResponseEntity<?> openSrtFull() {
+        return ResponseEntity.badRequest().body(Map.of("error", SrtPointsService.SRT_CODE_OFF));
     }
 
     /** 代理自己的流量流水（amount / balanceAfter 单位 MB）。 */

@@ -71,6 +71,8 @@
             <span :class="{ 'expired': isExpired(row.activationExpireAt) }">
               {{ row.activationExpireAt ? formatDate(row.activationExpireAt) : '-' }}
             </span>
+            <!-- 会员叠加的日试用：原等级和到期不变，到点自动没 -->
+            <div v-if="row.trialCardExpireAt" class="form-tip" style="margin: 0; color: #E6A23C">日试用到 {{ formatDate(row.trialCardExpireAt) }}</div>
           </template>
         </el-table-column>
         <el-table-column label="开通方式" width="120">
@@ -88,12 +90,6 @@
         <el-table-column prop="points" label="充值流量" width="90">
           <template #default="{ row }">
             <span>{{ +((row.points ?? 0) / 1024).toFixed(2) }}GB</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="SRT全码" width="85">
-          <template #default="{ row }">
-            <el-tag v-if="row.srtFullActivated === 1" type="success" size="small">已开通</el-tag>
-            <el-tag v-else type="info" size="small">未开通</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="日使用次数" width="90">
@@ -275,7 +271,7 @@
               <el-tag v-else type="info" size="small">未激活</el-tag>
             </el-descriptions-item>
             <el-descriptions-item label="等级" v-if="foundUser.activated === 1">
-              {{ getLevelName(foundUser.activationLevel) }}
+              {{ getLevelName(foundUser.activationLevel) }}{{ foundUser.activationExpireAt ? '，' + formatDate(foundUser.activationExpireAt) + ' 到期' : '' }}
             </el-descriptions-item>
             <el-descriptions-item label="日使用次数">
               <span :style="{ color: (foundUser.dailyTrialCount || 0) > 0 ? '#F56C6C' : '#909399' }">
@@ -285,14 +281,24 @@
           </el-descriptions>
         </el-form-item>
         
-        <el-form-item label="激活类型" v-if="foundUser && foundUser.activated !== 1">
+        <el-form-item label="激活类型" v-if="canActivateFound">
           <el-radio-group v-model="activateForm.codeType">
-            <el-radio :value="1">普通激活 <el-tag size="small" type="success">1年</el-tag></el-radio>
+            <el-radio :value="1" v-if="!foundIsMember">普通激活 <el-tag size="small" type="success">1年</el-tag></el-radio>
             <el-radio :value="3">日试用 <el-tag size="small" type="danger">1天</el-tag></el-radio>
           </el-radio-group>
         </el-form-item>
         
-        <el-form-item label="激活等级" v-if="foundUser && foundUser.activated !== 1">
+        <el-form-item label="流量" v-if="canActivateFound && foundIsMember">
+          <el-radio-group v-model="activateForm.level">
+            <el-radio :value="4">送流量，推流照常扣</el-radio>
+            <el-radio :value="5" v-if="!isOtgUser(foundUser)">不扣流量（原画质测试）</el-radio>
+          </el-radio-group>
+          <div class="form-tip">
+            会员开日试用：1 天内全部档位都能用，原来的等级和到期时间不变、照常走，到点自动回到原等级。当前日试用配额：{{ quota.dailyTrial }}。
+          </div>
+        </el-form-item>
+
+        <el-form-item label="激活等级" v-if="canActivateFound && !foundIsMember">
           <el-select v-model="activateForm.level" placeholder="请选择激活等级" style="width: 100%">
             <el-option :value="1" :label="(activateOtg ? 'OTG-1 ' : '') + '高清 (等级1)'" />
             <el-option :value="2" :label="(activateOtg ? 'OTG-2 ' : '') + '超清 (等级2)'" />
@@ -314,11 +320,11 @@
           </div>
         </el-form-item>
         
-        <el-alert v-if="foundUser && foundUser.activated === 1" type="warning" :closable="false">
-          该用户已激活，无需再次激活。如需修改等级请使用"改等级"功能
+        <el-alert v-if="foundUser && !canActivateFound" type="warning" :closable="false">
+          {{ foundUser.dailyTrialBlock || '该用户已激活' }}。如需修改等级请使用"改等级"功能
         </el-alert>
 
-        <el-form-item label="备注" v-if="foundUser && foundUser.activated !== 1">
+        <el-form-item label="备注" v-if="canActivateFound">
           <el-input v-model="activateForm.remark" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="可选，开通备注（会显示在操作日志）" />
         </el-form-item>
       </el-form>
@@ -328,7 +334,7 @@
           type="primary" 
           @click="handleActivateUser" 
           :loading="activating"
-          :disabled="!foundUser || foundUser.activated === 1 || !activateForm.level"
+          :disabled="!canActivateFound || !activateForm.level"
         >
           确认激活
         </el-button>
@@ -615,10 +621,12 @@ const showDetail = (row, column) => {
     ['开通方式', openTypeName(row) + (row.openLevel && row.activated && row.openLevel < row.activationLevel ? `（${getLevelName(row.openLevel)} 升级上来的）` : '')],
     ['开通时间', row.activationTime && formatDate(row.activationTime)],
     ['到期时间', row.activationExpireAt && formatDate(row.activationExpireAt)],
+    ...(row.trialCardExpireAt ? [['日试用', formatDate(row.trialCardExpireAt) + ' 到期（到期后回到原等级）']] : []),
     ['谁开通的', row.openedBy],
     ['备注', row.remark],
     ['设备号', row.deviceId],
-    ['SRT全码', row.srtFullActivated === 1 ? '已开通' : '未开通'],
+    // 以前单独开的 SRT码，到期自动没；没有就不显示
+    ...(row.srtFullActivated === 1 ? [['SRT码', row.srtFullExpireAt ? formatDate(row.srtFullExpireAt) + ' 到期' : '永久']] : []),
     ['注册时间', formatDate(row.createdAt)],
     ['最后登录', row.lastLoginAt && formatDate(row.lastLoginAt)],
     ['最后登录IP', row.lastLoginIp]
@@ -681,6 +689,9 @@ const isOtgUser = (u) => {
   const id = (u?.deviceId || '').toLowerCase()
   return id.startsWith('android') && id.endsWith('otg')
 }
+// 会员也能开日试用（叠加 1 天）；canDailyTrial / 不能开的原因 dailyTrialBlock 由后端算（老后端没有 = 会员照旧不能开）
+const foundIsMember = computed(() => foundUser.value?.activated === 1)
+const canActivateFound = computed(() => !!foundUser.value && (!foundIsMember.value || foundUser.value.canDailyTrial === true))
 const maxLevelOf = (u) => (isOtgUser(u) ? 4 : 5)
 // 后台激活：搜到的是 OTG 专版账号且选的是普通激活(1年) → 走 OTG 配额
 const activateOtg = computed(() => isOtgUser(foundUser.value) && activateForm.codeType === 1)
@@ -750,6 +761,9 @@ const handleSearchUser = async () => {
     const res = await searchUser(activateForm.searchKeyword.trim())
     if (res.found) {
       foundUser.value = res
+      // 会员只能开日试用；换了人要把上一个人选的还原
+      activateForm.codeType = res.activated === 1 ? 3 : 1
+      activateForm.level = res.activated === 1 ? 4 : null
     } else {
       foundUser.value = null
       ElMessage.warning(res.message || '未找到该用户')
@@ -807,7 +821,7 @@ const handleActivateUser = async () => {
   
   try {
     await ElMessageBox.confirm(
-      `确定使用【${codeTypeName}】激活该用户为【${levelName}】吗？\n` +
+      (foundIsMember.value ? `确定给该会员开 1 天日试用吗？原来的等级和到期时间不变。\n` : `确定使用【${codeTypeName}】激活该用户为【${levelName}】吗？\n`) +
       `将消耗1个${quotaName}配额（当前: ${currentQuota}）`,
       '确认激活',
       { type: 'warning' }

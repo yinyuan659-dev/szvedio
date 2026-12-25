@@ -48,8 +48,9 @@ public class AgentLogService {
         for (ActivationCode c : activationCodeRepository.findAllById(ids(logs.getContent().stream().map(ActivationLog::getActivationCodeId).toList()))) {
             codeTypes.put(c.getId(), c.getCodeType());
         }
+        Map<Long, String> openers = openers(agentId, users.values());
         return result(logs, log -> {
-            Map<String, Object> item = member(users.get(log.getUserId()), log.getUsername());
+            Map<String, Object> item = member(users.get(log.getUserId()), log.getUsername(), openers);
             item.put("id", log.getId());
             item.put("userId", log.getUserId());
             item.put("username", log.getUsername());
@@ -69,8 +70,9 @@ public class AgentLogService {
     public Map<String, Object> memberChangeLogs(Long agentId, AgentSearchQuery q, int page, int size) {
         Page<MemberChangeLog> logs = memberChangeLogRepository.findAll(AgentSearchSpecifications.memberChangeLogs(agentId, q), newest(page, size));
         Map<Long, User> users = users(logs.getContent().stream().map(MemberChangeLog::getUserId).toList());
+        Map<Long, String> openers = openers(agentId, users.values());
         return result(logs, log -> {
-            Map<String, Object> item = member(users.get(log.getUserId()), log.getUsername());
+            Map<String, Object> item = member(users.get(log.getUserId()), log.getUsername(), openers);
             item.put("id", log.getId());
             item.put("userId", log.getUserId());
             item.put("username", log.getUsername());
@@ -99,8 +101,9 @@ public class AgentLogService {
             ids.add(l.getUserBId());
         }
         Map<Long, User> users = users(ids);
+        Map<Long, String> openers = openers(agentId, users.values());
         return result(logs, log -> {
-            Map<String, Object> item = member(users.get(log.getUserBId()), log.getUserBUsername());
+            Map<String, Object> item = member(users.get(log.getUserBId()), log.getUserBUsername(), openers);
             User a = users.get(log.getUserAId());
             item.put("id", log.getId());
             item.put("userId", log.getUserBId());
@@ -161,7 +164,7 @@ public class AgentLogService {
     }
 
     /** 会员现在的资料；账号已删的只有昵称（用日志里的账号顶上） */
-    private static Map<String, Object> member(User u, String username) {
+    private static Map<String, Object> member(User u, String username, Map<Long, String> openers) {
         Map<String, Object> m = new HashMap<>();
         m.put("nickname", u != null && u.getNickname() != null ? u.getNickname() : username);
         if (u == null) {
@@ -176,8 +179,24 @@ public class AgentLogService {
         m.put("currentLevel", activated && u.getActivationLevel() != null ? u.getActivationLevel() : 0);
         m.put("openedAt", u.getActivationTime());
         m.put("expireAt", u.getActivationExpireAt());
+        m.put("trialCardExpireAt", u.isTrialCardActive() ? u.getTrialCardExpireAt() : null);
         m.put("registeredAt", u.getCreatedAt());
+        m.put("openedBy", openers.get(u.getActivationCodeId()));
         return m;
+    }
+
+    /** 会员现在用的码是谁开的：码 id → 子帐户(xx)-二级代理(yy) / 二级代理本人；不是本代理的码不给看 */
+    private Map<Long, String> openers(Long agentId, Collection<User> users) {
+        Map<Long, String> m = new HashMap<>();
+        Set<Long> codeIds = ids(users.stream().map(User::getActivationCodeId).toList());
+        if (!codeIds.isEmpty()) for (ActivationCode c : activationCodeRepository.findAllById(codeIds)) {
+            if (agentId.equals(c.getAgentId())) m.put(c.getId(), openerOf(c));
+        }
+        return m;
+    }
+
+    public static String openerOf(ActivationCode c) {
+        return c.getSubOperator() != null ? c.getSubOperator() : "二级代理本人";
     }
 
     private Map<Long, User> users(Collection<Long> raw) {

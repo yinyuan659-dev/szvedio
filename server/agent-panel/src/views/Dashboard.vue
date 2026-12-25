@@ -276,21 +276,6 @@
           </div>
         </el-card>
       </el-col>
-      <!-- SRT全码配额（生成 SRT码 / 开通 SRT全码 消耗） -->
-      <el-col :span="8">
-        <el-card class="quota-card otg">
-          <template #header>
-            <div class="card-header">
-              <span>SRT全码配额</span>
-              <el-tag size="small" type="success">SRT</el-tag>
-            </div>
-          </template>
-          <div class="quota-content">
-            <div class="quota-number">{{ quota.srtFull }}</div>
-            <div class="quota-label">剩余数量</div>
-          </div>
-        </el-card>
-      </el-col>
     </el-row>
     
     <el-card class="info-card" style="margin-top: 20px">
@@ -344,7 +329,6 @@ const quota = reactive({
   transfer: 0,
   totalTransfer: 0,
   otg: 0,          // §57.4 OTG码
-  srtFull: 0,      // SRT全码配额
   otg1: 0, otg2: 0, otg3: 0, otg4: 0,   // OTG-1~OTG-4
   otgUpgrade2: 0, otgUpgrade3: 0, otgUpgrade4: 0,   // OTG-2~OTG-4 升级码
   totalOtg: 0,
@@ -384,7 +368,6 @@ const refreshData = async () => {
     quota.totalTransfer = res.totalTransfer || 0
     // §57.4 OTG码
     quota.otg = res.quotaOtg || 0
-    quota.srtFull = res.quotaSrtFull || 0
     for (let lv = 1; lv <= 4; lv++) quota['otg' + lv] = res['quotaOtg' + lv] || 0
     for (let lv = 2; lv <= 4; lv++) quota['otgUpgrade' + lv] = res['quotaOtgUpgrade' + lv] || 0
     quota.totalOtg = res.totalOtg || 0

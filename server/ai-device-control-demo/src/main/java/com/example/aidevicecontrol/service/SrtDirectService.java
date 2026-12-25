@@ -221,7 +221,8 @@ public class SrtDirectService {
             if (!isSrtDirectDevice(user)) return;
             boolean srtFull = srtPointsService.isSrtFullUsable(user);
             response.put("srtFull", srtFull);
-            if (srtFull && user.getSrtFullExpireAt() != null) response.put("srtFullExpireAt", user.getSrtFullExpireAt().toString());
+            java.time.LocalDateTime fullExpire = srtPointsService.srtFullExpireAt(user);
+            if (fullExpire != null) response.put("srtFullExpireAt", fullExpire.toString());
             response.putAll(srtPointsService.trafficInfo(user));   // srtPoints = 剩余流量 MB（含每日赠送）
             // OTG 专版只推 SRS（节点按 otg_group 单独分组），不占 SRT 节点名额
             if (com.example.aidevicecontrol.util.DevicePlatform.isOtg(user.getDeviceId())) return;

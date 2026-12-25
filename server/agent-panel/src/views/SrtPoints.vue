@@ -1,17 +1,16 @@
 <template>
   <div class="srt-points">
     <el-card shadow="never" class="mb">
-      <template #header><span>我的流量 / SRT全码配额</span></template>
+      <template #header><span>我的流量</span></template>
       <el-descriptions :column="2" border>
         <el-descriptions-item label="流量余额">{{ fmtGb(myPoints) }}</el-descriptions-item>
-        <el-descriptions-item label="SRT全码配额">{{ mySrtQuota }}</el-descriptions-item>
       </el-descriptions>
-      <div class="tip">给用户充值流量从自己余额扣、不透支，{{ userStore.canRechargeAllMembers ? '全网会员都能充（充值不改变会员归属）' : '只能充自己名下会员' }}；开 SRT全码 消耗自己的配额，{{ userStore.permSrtFullScope === 2 ? '全网账号都能开（不在任何代理名下的账号开了归你名下，别的代理名下的开了归属不变）' : '只能开自己名下会员' }}。</div>
+      <div class="tip">给用户充值流量从自己余额扣、不透支，{{ userStore.canRechargeAllMembers ? '全网会员都能充（充值不改变会员归属）' : '只能充自己名下会员' }}。</div>
       <div class="tip">用户充值流量为 0 时每天有赠送流量可用（隔天恢复、不累计）；充值后只算充值的，不和赠送叠加。</div>
     </el-card>
 
     <el-card shadow="never" class="mb">
-      <template #header><span>给会员充值流量 / 开通 SRT全码</span></template>
+      <template #header><span>给会员充值流量</span></template>
       <el-form inline>
         <el-form-item label="用户">
           <el-input v-model="userKey" placeholder="用户ID / 账号 / 昵称" clearable style="width: 200px" />
@@ -24,15 +23,6 @@
         </el-form-item>
         <el-form-item>
           <el-button type="success" :loading="busy" @click="doGrant">充值流量</el-button>
-        </el-form-item>
-      </el-form>
-      <el-form inline>
-        <el-form-item label="开通时长（小时）">
-          <el-input-number v-model="hours" :min="1" :max="87600" placeholder="默认" />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" :loading="busy" @click="doOpen">给该用户开通 SRT全码</el-button>
-          <span class="tip">留空按后台默认时长（缺省 12 小时），不跟会员到期；填了就按填的小时数，没过期的从原到期往后加。开通后 SRT 所有档位可选，推流按档位消耗扣流量（PC 档位按钮下有显示）。</span>
         </el-form-item>
       </el-form>
     </el-card>
@@ -70,7 +60,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { getMyInfo, grantPointsToUser, openSrtFullForUser, getMyPointsLogs } from '@/api/agent'
+import { getMyInfo, grantPointsToUser, getMyPointsLogs } from '@/api/agent'
 import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
@@ -79,11 +69,9 @@ const userStore = useUserStore()
 const fmtGb = (mb) => +((mb || 0) / 1024).toFixed(2) + 'GB'
 
 const myPoints = ref(0)
-const mySrtQuota = ref(0)
 const userKey = ref('')
 const amount = ref(10)
 const reason = ref('')
-const hours = ref(null)
 const busy = ref(false)
 
 const logs = ref([])
@@ -97,7 +85,6 @@ const loadProfile = async () => {
     const info = await getMyInfo()
     const a = info?.agent || info?.data || info || {}
     myPoints.value = a.points ?? 0
-    mySrtQuota.value = a.quotaSrtFull ?? 0
   } catch (e) { /* ignore */ }
 }
 
@@ -112,21 +99,6 @@ const doGrant = async () => {
     const res = await grantPointsToUser({ user, amount: amount.value, reason: reason.value })
     ElMessage.success('充值成功' + who(res))
     loadProfile(); loadLogs(1)
-  } catch (e) {
-    ElMessage.error(e?.response?.data?.error || '操作失败')
-  } finally { busy.value = false }
-}
-
-const doOpen = async () => {
-  const user = userKey.value.trim()
-  if (!user) return ElMessage.warning('请输入用户ID / 账号 / 昵称')
-  busy.value = true
-  try {
-    const body = { user }
-    if (hours.value) body.hours = hours.value
-    const res = await openSrtFullForUser(body)
-    ElMessage.success('SRT全码开通成功' + who(res))
-    loadProfile()
   } catch (e) {
     ElMessage.error(e?.response?.data?.error || '操作失败')
   } finally { busy.value = false }

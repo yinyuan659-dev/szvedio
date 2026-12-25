@@ -307,13 +307,13 @@ public class OtgTrialService {
      * 激活有效（含日试用）即豁免；老的 OTG码 开通用户（otg 有效期内）也豁免。
      */
     public boolean isOtgExempt(User user) {
-        return user.isOtgValid() || user.isActivationValid();
+        return user.isOtgValid() || user.isActivationValid() || user.isTrialCardActive();
     }
 
     /** OTG 实际按哪个等级算：老 OTG码 开通有效 → 最高级 4；否则按会员等级；都没有 = 0（试用） */
     public static int otgLevel(User user) {
         if (user == null) return 0;
-        if (user.isOtgValid()) return 4;
+        if (user.isOtgValid() || user.isTrialCardActive()) return 4;   // 会员叠加日试用期间全部档位都能用
         if (user.isActivationValid() && user.getActivationLevel() != null) return user.getActivationLevel();
         return 0;
     }

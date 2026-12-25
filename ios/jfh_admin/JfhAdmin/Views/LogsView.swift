@@ -211,6 +211,9 @@ struct LogRowView: View {
             if row.hasMember {
                 Text("备注：" + (row.json["memberRemark"].string ?? "-")).font(.footnote).foregroundColor(.secondary).lineLimit(2)
                 PeriodText(openedAt: row.json["openedAt"].string, expireAt: row.json["expireAt"].string)
+                if let name = row.json["openedBy"].string {
+                    Text("谁开通的：" + name).font(.footnote).foregroundColor(.secondary).lineLimit(1)
+                }
             }
             if let text = row.operatorText {
                 Text(text).font(.footnote).foregroundColor(row.bySubAccount ? .accentColor : .secondary)
@@ -332,6 +335,8 @@ struct LogDetailView: View {
         }
         info.append(("开通时间", Format.time(j["openedAt"].string)))
         info.append(("到期时间", Format.time(j["expireAt"].string)))
+        if let trial = j["trialCardExpireAt"].string { info.append(("日试用", Format.time(trial) + " 到期，原等级不变")) }
+        if row.kind != .pc { info.append(("谁开通的", j["openedBy"].string)) }
         if row.kind != .pc { info.append(("注册时间", Format.time(j["registeredAt"].string))) }
         info.append(("状态", j["banned"].bool ? "已封禁" : "正常"))
         info.append(("备注", j["memberRemark"].string))

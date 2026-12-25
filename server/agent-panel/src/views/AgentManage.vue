@@ -155,7 +155,6 @@
                 <el-option-group label="其他">
                   <el-option :value="8" label="日试用码配额" />
                   <el-option :value="9" label="移机码配额" />
-                  <el-option :value="12" label="SRT全码配额" />
                 </el-option-group>
                 <el-option-group label="PC端">
                   <el-option :value="10" label="PC至尊版配额" />
@@ -223,7 +222,6 @@
             <el-option-group label="其他">
               <el-option :value="8" label="日试用码配额" />
               <el-option :value="9" label="移机码配额" />
-              <el-option :value="12" label="SRT全码配额" />
             </el-option-group>
             <el-option-group label="PC端">
               <el-option :value="10" label="PC至尊版配额" />
@@ -262,7 +260,7 @@ const myQuota = reactive({
   sd: 0, hd: 0, fhd: 0, k4: 0,
   upgradeHd: 0, upgradeFhd: 0, upgrade4k: 0,
   dailyTrial: 0, transfer: 0, pcSupreme: 0,
-  srtFull: 0, pcOriginal: 0
+  pcOriginal: 0
 })
 
 // 转移表单
@@ -304,7 +302,6 @@ const getQuotaByType = (quotaType) => {
     case 20: case 21: case 22: return myQuota['otgUpgrade' + (quotaType - 18)] || 0
     case 17: return myQuota.lv5 || 0
     case 18: return myQuota.upgradeLv5 || 0
-    case 12: return myQuota.srtFull || 0
     case 19: return myQuota.pcOriginal || 0
     default: return 0
   }
@@ -330,7 +327,6 @@ const loadMyQuota = async () => {
     for (let lv = 2; lv <= 4; lv++) myQuota['otgUpgrade' + lv] = res['quotaOtgUpgrade' + lv] || 0
     myQuota.lv5 = res.quotaLv5 || 0
     myQuota.upgradeLv5 = res.quotaUpgradeLv5 || 0
-    myQuota.srtFull = res.quotaSrtFull || 0
     myQuota.pcOriginal = res.quotaPcOriginal || 0
   } catch (e) {
     console.error(e)

@@ -10,6 +10,8 @@ export const memberItems = (row) => row.memberDeleted
       ['现在的等级', row.currentLevel ? levelName(row.currentLevel) : '未开通'],
       ['开通时间', formatTime(row.openedAt)],
       ['到期时间', formatTime(row.expireAt)],
+      ...(row.trialCardExpireAt ? [['日试用', formatTime(row.trialCardExpireAt) + ' 到期（原等级不变）']] : []),
+      ['谁开通的', row.openedBy],
       ['注册时间', formatTime(row.registeredAt)],
       ['状态', row.banned ? '已封禁' : '正常'],
       ['会员备注', row.memberRemark]

@@ -137,6 +137,9 @@ public class TrialTimeService {
                 return result;
             }
             
+            // 会员叠加的日试用没到期、原会员先到期了 → 照样不走试用计时
+            if (user.isTrialCardOnly()) return trialCardInfo(user);
+
             // 缓存激活状态（60秒）
             if (user.isActivationValid()) {
                 redisTemplate.opsForValue().set(activatedKey, "1", Duration.ofSeconds(60));
@@ -249,6 +252,28 @@ public class TrialTimeService {
         return result;
     }
     
+    /** 原会员已到期、叠加的日试用还没到期：和没开通的人开日试用同样下发 */
+    private Map<String, Object> trialCardInfo(User user) {
+        int level = user.getTrialCardLevel() == null ? 1 : user.getTrialCardLevel();
+        Map<String, Object> info = new HashMap<>();
+        info.put("trialRequired", false);
+        info.put("activated", true);
+        info.put("activationLevel", level);
+        info.put("activationLevelName", getLevelName(level));
+        info.put("activationExpireAt", user.getTrialCardExpireAt().toString());
+        info.put("qualityAccess", getQualityAccess(level));
+        info.put("isDailyTrial", true);
+        info.put("activationRemainingSeconds", Math.max(1, Duration.between(java.time.LocalDateTime.now(), user.getTrialCardExpireAt()).getSeconds()));
+        info.put("trialEnded", false);
+        info.put("currentStage", 0);
+        info.put("totalStages", 0);
+        info.put("stageSeconds", 0);
+        info.put("remainingSeconds", 0);
+        info.put("usedSeconds", 0);
+        info.put("shouldDisconnect", false);
+        return info;
+    }
+
     /**
      * 获取试用信息（用于登录返回、API查询）
      * 优先从 Redis 获取，Redis 没有则从 MySQL 获取
@@ -270,7 +295,11 @@ public class TrialTimeService {
             return info;
         }
         
-        // 已激活用户不需要试用（等级 > 日试用 > 试用）
+        if (user.isTrialCardOnly()) return trialCardInfo(user);
+
+        // 已激活用户不需要试用（等级 > 日试用 > 试用）。
+        // 会员叠加了日试用的：等级、到期照原样下发，不带 isDailyTrial（PC 会按试用压帧率，手机到点会强制断流），
+        //   全部档位由 srtFull 放开（SrtPointsService.isSrtFullActive）
         if (user.isActivationValid()) {
             info.put("trialRequired", false);
             info.put("activated", true);

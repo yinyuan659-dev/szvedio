@@ -74,11 +74,11 @@ const routes = [
         meta: { title: '子帐户', icon: 'Avatar', perm: ['canManageSubAccounts'] }
       },
       {
-        // 流量 / SRT全码：给名下会员充值流量、开 SRT全码、我的流水（受会员管理权限控制）
+        // 流量：给名下会员充值流量、我的流水（受会员管理权限控制）
         path: 'srt-points',
         name: 'SrtPoints',
         component: () => import('@/views/SrtPoints.vue'),
-        meta: { title: '流量/SRT全码', icon: 'Coin', requiresMembersPermission: true }
+        meta: { title: '流量', icon: 'Coin', requiresMembersPermission: true }
       },
       {
         path: 'logs',

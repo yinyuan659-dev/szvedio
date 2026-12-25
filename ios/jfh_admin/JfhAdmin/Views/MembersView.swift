@@ -96,6 +96,12 @@ struct MemberRow: View {
             .font(.footnote)
             .foregroundColor(.secondary)
             if member.activated { PeriodText(openedAt: member.openedAt, expireAt: member.expireAt) }
+            if let trial = member.trialCardExpireAt {
+                Text("日试用到 " + Format.time(trial)).font(.footnote).foregroundColor(.orange)
+            }
+            if let name = member.openedBy {
+                Text("谁开通的：" + name).font(.footnote).foregroundColor(.secondary).lineLimit(1)
+            }
             Text("备注：" + (member.remark ?? "-")).font(.footnote).foregroundColor(.secondary).lineLimit(2)
         }
         .padding(.vertical, 3)
@@ -124,9 +130,10 @@ struct MemberDetailView: View {
                 InfoRow("等级", member.levelText)
                 InfoRow("开通时间", member.activated ? Format.time(member.openedAt) : "-")
                 InfoRow("到期时间", member.activated ? Format.time(member.expireAt) : "-")
+                if let trial = member.trialCardExpireAt { InfoRow("日试用", Format.time(trial) + " 到期，之后回到原等级") }
                 InfoRow("开通方式", member.openText)
                 InfoRow("谁开通的", member.openedBy)
-                InfoRow("SRT全码", member.srtFull ? "已开通" : "未开通")
+                if member.srtCode { InfoRow("SRT码", member.srtCodeExpireAt.map { Format.time($0) + " 到期" } ?? "永久") }
                 InfoRow("流量", Format.gb(member.points))
                 InfoRow("日试用次数", "\(member.dailyTrialCount)")
                 InfoRow("状态", member.banned ? "已封禁" : "正常")
@@ -164,11 +171,15 @@ struct MemberDetailView: View {
     @ViewBuilder
     private var levelSection: some View {
         let canOpen = auth.can("canActivateMembers") && !member.activated
+        let canTrial = auth.can("canActivateMembers") && member.activated && member.canDailyTrial
         let canUp = member.canUpgrade && member.activated && member.level < member.maxLevel
-        if canOpen || canUp || member.canChangeLevel {
+        if canOpen || canTrial || canUp || member.canChangeLevel {
             Section("会员等级") {
                 if canOpen {
                     NavigationLink("开通", destination: ActivateView(member: member, onDone: changed))
+                }
+                if canTrial {
+                    NavigationLink("开日试用", destination: ActivateView(member: member, onDone: changed))
                 }
                 if canUp {
                     NavigationLink("升级", destination: UpgradeView(member: member, onDone: changed))

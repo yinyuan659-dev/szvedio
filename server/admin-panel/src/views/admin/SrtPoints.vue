@@ -50,37 +50,21 @@
         </el-form-item>
       </el-form>
       <div class="tip" style="line-height: 1.8">
-        · 只有这 3 个 SRT码档收费，都要先开通 SRT全码（原画质）；其余档位不收费。SRS 推流没有 1920×1440。<br>
+        · 只有这 3 个 SRT码档收费，只有原画质会员和日试用能用；其余档位不收费。SRS 推流没有 1920×1440。<br>
         · 这里填的是清晰度（码流）<b>100%</b> 时 1 小时最多消耗多少 GB。实际按 PC 清晰度等比扣（10% 一档向上取整），最低按「最低收费比例」：
           例如 1920×1440 填 40GB、最低 30%：清晰度 50% → 20GB/小时，清晰度 10% → 12GB/小时。<br>
         · 1 积分 = 1GB，充值 / 扣减都按 GB。推流时服务器按分钟扣，不满 1 分钟按 1 分钟；PC「SRT设置」档位按钮下和清晰度旁边显示实时消耗。<br>
         · 每日赠送：账号充值流量为 0 时，每天有这么多可用（用不用隔天都恢复成这个数，不累计）；充值后只算充值的，不和赠送叠加，充值用完再回到每日赠送。<br>
-        · 开通原画质赠送：开通或升级到原画质（第 5 级，激活码 / 升级码 / 代理开通 / 总后台改等级）时，同时开通 SRT全码（3 个 SRT码档，到期跟会员），并一次性送这么多充值流量；移机不送。<br>
+        · 开通原画质赠送：开通或升级到原画质（第 5 级，激活码 / 升级码 / 代理开通 / 总后台改等级）时，就能用这 3 个 SRT码档（到期跟会员），并一次性送这么多充值流量；移机不送。<br>
         · 普通日卡赠送：第 1~4 级日试用码激活时也解锁 3 个 SRT码档（到期跟日卡），并送这么多充值流量，推流照常扣。<br>
-        · 原画质测试（第 5 级日试用码）：同 SRT码，解锁 3 个 SRT码档（到期跟日卡），SRT码档不扣流量，也不送。<br>
+        · 原画质测试（第 5 级日试用码）：解锁 3 个 SRT码档（到期跟日卡），SRT码档不扣流量，也不送。<br>
         · 保存后 10 秒内对推流中的设备生效。
       </div>
     </el-card>
 
-    <!-- SRT全码默认时长配置 -->
+    <!-- 代理：流量 -->
     <el-card shadow="never" class="mb">
-      <template #header><span>SRT全码 默认时长</span></template>
-      <el-form inline>
-        <el-form-item label="开通时长（小时）">
-          <el-input-number v-model="durationHours" :min="1" :max="87600" />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" :loading="savingDuration" @click="saveDuration">保存</el-button>
-        </el-form-item>
-        <el-form-item>
-          <span class="tip">开通 SRT全码（总后台 / 代理 / App 输 SRT码）时若未单独指定时长，按此默认值（缺省 12 小时，客户测试用），不跟会员到期。原画质（第 5 级）顺带开的不受影响。</span>
-        </el-form-item>
-      </el-form>
-    </el-card>
-
-    <!-- 代理：流量 + SRT全码配额 -->
-    <el-card shadow="never" class="mb">
-      <template #header><span>代理：流量 / SRT全码配额</span></template>
+      <template #header><span>代理：流量</span></template>
       <el-form inline>
         <el-form-item label="代理">
           <el-select v-model="agentId" filterable placeholder="选择代理" style="width: 220px">
@@ -98,19 +82,11 @@
           <el-button type="warning" :loading="busy" @click="doAgentPoints(-1)">扣减流量</el-button>
         </el-form-item>
       </el-form>
-      <el-form inline>
-        <el-form-item label="SRT全码配额（个）">
-          <el-input-number v-model="agentQuota" :min="1" :max="100000" />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" :loading="busy" @click="doAgentSrtQuota">加 SRT全码配额</el-button>
-        </el-form-item>
-      </el-form>
     </el-card>
 
-    <!-- 用户：流量 + 开通 SRT全码 -->
+    <!-- 用户：流量 -->
     <el-card shadow="never" class="mb">
-      <template #header><span>用户：充值流量 / 开通 SRT全码</span></template>
+      <template #header><span>用户：充值流量</span></template>
       <el-form inline>
         <el-form-item label="用户">
           <el-input v-model="userKey" placeholder="用户ID / 账号 / 昵称" clearable style="width: 200px" />
@@ -124,15 +100,6 @@
         <el-form-item>
           <el-button type="success" :loading="busy" @click="doUserPoints(1)">充值流量</el-button>
           <el-button type="warning" :loading="busy" @click="doUserPoints(-1)">扣减流量</el-button>
-        </el-form-item>
-      </el-form>
-      <el-form inline>
-        <el-form-item label="开通时长（小时）">
-          <el-input-number v-model="openHours" :min="1" :max="87600" placeholder="默认" />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" :loading="busy" @click="doOpenSrtFull">给该用户开通 SRT全码</el-button>
-          <span class="tip">留空按上方默认时长（不跟会员到期）；填了就按填的小时数。没过期的从原到期往后加。开通后 SRT 所有档位可选；推流按上面各档位消耗扣流量。</span>
         </el-form-item>
       </el-form>
     </el-card>
@@ -206,12 +173,9 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { LEVEL_NAMES } from '@/utils/levels'
 import {
-  getAgentSimpleList, adjustAgentPoints, adjustUserPoints, adminOpenSrtFull,
-  getPointsLogs, allocateQuota, getSystemConfigs, setSystemConfig,
+  getAgentSimpleList, adjustAgentPoints, adjustUserPoints, getPointsLogs,
   getSrtTrafficConfig, setSrtTrafficConfig, getSrtDirectConfig
 } from '@/api/admin'
-
-const DURATION_KEY = 'srt.full.default.hours'
 
 // 只有 SRT码档收费（与后端 SrtTrafficConfig.FULL_CODE_PROFILES 一致）
 const PROFILES = [
@@ -239,16 +203,12 @@ const fmtGb = (mb) => +((mb || 0) / 1024).toFixed(2) + 'GB'
 const agents = ref([])
 const agentId = ref(null)
 const agentAmount = ref(100)
-const agentQuota = ref(1)
 const agentReason = ref('')
 
 const userKey = ref('')
 const userAmount = ref(10)
 const userReason = ref('')
-const openHours = ref(null)
 
-const durationHours = ref(12)
-const savingDuration = ref(false)
 const busy = ref(false)
 
 const logs = ref([])
@@ -311,25 +271,6 @@ const loadAgents = async () => {
   try { agents.value = (await getAgentSimpleList()) || [] } catch (e) { /* ignore */ }
 }
 
-const loadDuration = async () => {
-  try {
-    const list = (await getSystemConfigs()) || []
-    const item = list.find(c => (c.configKey || c.key) === DURATION_KEY)
-    const v = item ? (item.configValue || item.value) : null
-    if (v) durationHours.value = parseInt(v) || 12
-  } catch (e) { /* ignore */ }
-}
-
-const saveDuration = async () => {
-  savingDuration.value = true
-  try {
-    await setSystemConfig({ key: DURATION_KEY, value: String(durationHours.value), description: 'SRT全码默认开通时长（小时），开通时未指定则用此值，不跟会员到期' })
-    ElMessage.success('已保存')
-  } catch (e) {
-    ElMessage.error(e?.response?.data?.error || '保存失败')
-  } finally { savingDuration.value = false }
-}
-
 const doAgentPoints = async (sign) => {
   if (!agentId.value) return ElMessage.warning('请选择代理')
   busy.value = true
@@ -337,17 +278,6 @@ const doAgentPoints = async (sign) => {
     const res = await adjustAgentPoints({ agentId: agentId.value, amount: sign * agentAmount.value, reason: agentReason.value })
     ElMessage.success('操作成功' + (res?.balanceText ? '，代理余额 ' + res.balanceText : ''))
     loadLogs(1)
-  } catch (e) {
-    ElMessage.error(e?.response?.data?.error || '操作失败')
-  } finally { busy.value = false }
-}
-
-const doAgentSrtQuota = async () => {
-  if (!agentId.value) return ElMessage.warning('请选择代理')
-  busy.value = true
-  try {
-    await allocateQuota(agentId.value, { quotaType: 12, amount: agentQuota.value, reason: agentReason.value || 'SRT全码配额' })
-    ElMessage.success('已加 SRT全码配额')
   } catch (e) {
     ElMessage.error(e?.response?.data?.error || '操作失败')
   } finally { busy.value = false }
@@ -364,20 +294,6 @@ const doUserPoints = async (sign) => {
     const res = await adjustUserPoints({ user, amount: sign * userAmount.value, reason: userReason.value })
     ElMessage.success('操作成功' + who(res) + (res?.balanceText ? '，充值流量余额 ' + res.balanceText : ''))
     loadLogs(1)
-  } catch (e) {
-    ElMessage.error(e?.response?.data?.error || '操作失败')
-  } finally { busy.value = false }
-}
-
-const doOpenSrtFull = async () => {
-  const user = userKey.value.trim()
-  if (!user) return ElMessage.warning('请输入用户ID / 账号 / 昵称')
-  busy.value = true
-  try {
-    const body = { user }
-    if (openHours.value) body.hours = openHours.value
-    const res = await adminOpenSrtFull(body)
-    ElMessage.success('SRT全码开通成功' + who(res))
   } catch (e) {
     ElMessage.error(e?.response?.data?.error || '操作失败')
   } finally { busy.value = false }
@@ -402,7 +318,6 @@ const loadLogs = async (page) => {
 onMounted(() => {
   loadTraffic()
   loadAgents()
-  loadDuration()
   loadLogs(1)
 })
 </script>

@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
  * 要碰会员节点得真开通）：</p>
  * <ul>
  *   <li>会员 · 级别 1（位 1）：只能用 1920 以下的档位（超低网 / 高清 / 超清 / 超高帧，等级 1、2）。</li>
- *   <li>会员 · 级别 2（位 2）：能用 1920 及以上的档位（含超高清 1920×1080）—— 等级 ≥ 3，或 SRT全码有效、App 支持
+ *   <li>会员 · 级别 2（位 2）：能用 1920 及以上的档位（含超高清 1920×1080）—— 等级 ≥ 3，或以前的 SRT码没到期、App 支持
  *       （2026-11-05 用户「1920 以上包含 1920 是会员级别 2」）。总后台「停用 SRT码档」只停 1920×1440 及以上，照样按这条判。</li>
  *   <li>非会员（位 4）：试用、日试用、邀请日卡、会员已到期；只开 SRT全码没开会员的也算非会员。</li>
  * </ul>
@@ -81,9 +81,9 @@ public final class NodeLevel {
         if (u == null) return L1;
         String dev = u.getDeviceId();
         if (u.getActivationLevel() != null && u.getActivationLevel() >= P4K_MIN_LEVEL) return L2;
+        // 会员叠加日试用期间能推 1920×1440 以上，和 SRT码 一样分到高级会员节点
         boolean srtFull = DevicePlatform.supportsSrtFull(dev)
-                && u.getSrtFullActivated() != null && u.getSrtFullActivated() == 1
-                && (u.getSrtFullExpireAt() == null || u.getSrtFullExpireAt().isAfter(LocalDateTime.now()));
+                && (u.isTrialCardActive() || com.example.aidevicecontrol.service.SrtPointsService.isSrtCodeActive(u));
         return srtFull ? L2 : L1;
     }
 }

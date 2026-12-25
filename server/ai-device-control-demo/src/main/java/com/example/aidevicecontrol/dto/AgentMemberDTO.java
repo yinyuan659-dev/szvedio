@@ -36,7 +36,10 @@ public class AgentMemberDTO {
     private Boolean canUpgrade = false;       // 本行能不能「升级」（升级码升级）：基础开关 +（升级全网开关 或 名下）
     private Boolean canChangeLevel = false;   // 本行能不能「改等级」：同上
     private Long points = 0L;          // 流量余额（MB）= 充值 + 没到期的日卡赠送，不含每日赠送
-    private Integer srtFullActivated = 0; // srtapp SRT全码是否已开通（1=是）
+    private Integer srtFullActivated = 0; // 以前单独开的 SRT码还没到期（1=是）；原画质 / 日试用自带的不算
+    private LocalDateTime srtFullExpireAt;   // 上面那个的到期时间，空 = 永久
+    private LocalDateTime trialCardExpireAt; // 会员叠加的日试用到什么时候；没有 / 已到期 = 空（到期自动回到原等级）
+    private boolean canDailyTrial;           // 还能不能开日试用（正在日试用、已是原画质的不能）；控制器回填
     // 用本代理的码开通的才有（控制器回填）
     private Integer openCodeType;      // 开通用的码类型：1 正式 / 3 日试用 / 4 OTG码
     private Integer openLevel;         // 开通时的等级；和现在的等级不一样 = 之后升级 / 改过等级
@@ -66,9 +69,16 @@ public class AgentMemberDTO {
         dto.setSecondaryPasswordPlain(user.getSecondaryPasswordPlain());
         dto.setRemark(user.getRemark());
         dto.setPoints(user.getPoints() + user.srtGiftValidMb());
-        dto.setSrtFullActivated(user.getSrtFullActivated());
+        boolean srtCode = com.example.aidevicecontrol.service.SrtPointsService.isSrtCodeActive(user);
+        dto.setSrtFullActivated(srtCode ? 1 : 0);
+        dto.setSrtFullExpireAt(srtCode ? user.getSrtFullExpireAt() : null);
+        dto.trialCardExpireAt = user.isTrialCardActive() ? user.getTrialCardExpireAt() : null;
         return dto;
     }
+
+    public LocalDateTime getTrialCardExpireAt() { return trialCardExpireAt; }
+    public boolean isCanDailyTrial() { return canDailyTrial; }
+    public void setCanDailyTrial(boolean canDailyTrial) { this.canDailyTrial = canDailyTrial; }
     
     // Getters and Setters
     public Long getId() { return id; }
@@ -158,6 +168,8 @@ public class AgentMemberDTO {
     public String getOpenedBy() { return openedBy; }
     public void setOpenedBy(String v) { this.openedBy = v; }
 
+    public LocalDateTime getSrtFullExpireAt() { return srtFullExpireAt; }
+    public void setSrtFullExpireAt(LocalDateTime v) { this.srtFullExpireAt = v; }
     public Integer getSrtFullActivated() { return srtFullActivated; }
     public void setSrtFullActivated(Integer srtFullActivated) { this.srtFullActivated = srtFullActivated; }
 }

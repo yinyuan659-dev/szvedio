@@ -697,11 +697,13 @@ public class AgentController {
                 dto.setDailyTrialCount(trialCounts.getOrDefault(dto.getId(), 0L));
                 // 怎么开通的 / 谁开通的：只有用本代理的码开通的才给看
                 User u = usersById.get(dto.getId());
+                // 日试用：没开通的、会员都能开；正在日试用 / 已是原画质 / 别的代理名下的会员不能（MemberService 里还会再校验）
+                dto.setCanDailyTrial(memberService.dailyTrialBlockReason(agent, u) == null);
                 ActivationCode c = u.getActivationCodeId() == null ? null : codesById.get(u.getActivationCodeId());
                 if (c != null && agentId.equals(c.getAgentId())) {
                     dto.setOpenCodeType(c.getCodeType());
                     dto.setOpenLevel(c.getLevel());
-                    dto.setOpenedBy(c.getSubOperator() != null ? c.getSubOperator() : "二级代理本人");
+                    dto.setOpenedBy(AgentLogService.openerOf(c));
                 }
             }
             
@@ -784,6 +786,12 @@ public class AgentController {
             result.put("activationLevel", user.getActivationLevel());
             result.put("activationLevelName", user.getActivationLevelName());
             result.put("activationExpireAt", user.getActivationExpireAt());
+            result.put("trialCardExpireAt", user.isTrialCardActive() ? user.getTrialCardExpireAt() : null);
+            // 能不能开日试用：空 = 能，否则是原因（正在日试用、已是原画质、在别的代理名下）
+            String trialBlock = memberService.dailyTrialBlockReason(
+                    agentRepository.findById(agentId).orElseThrow(() -> new RuntimeException("代理不存在")), user);
+            result.put("dailyTrialBlock", trialBlock);
+            result.put("canDailyTrial", trialBlock == null);
             result.put("banned", user.isBanned());
             result.put("createdAt", user.getCreatedAt());
             

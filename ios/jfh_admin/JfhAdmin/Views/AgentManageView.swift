@@ -47,7 +47,6 @@ struct QuotaKind: Identifiable, Equatable {
         QuotaKind(type: 22, key: "quotaOtgUpgrade4"),
         QuotaKind(type: 8, key: "quotaDailyTrial"),
         QuotaKind(type: 9, key: "quotaTransfer"),
-        QuotaKind(type: 12, key: "quotaSrtFull"),
         QuotaKind(type: 10, key: "quotaPcSupreme"),
         QuotaKind(type: 19, key: "quotaPcOriginal")
     ]

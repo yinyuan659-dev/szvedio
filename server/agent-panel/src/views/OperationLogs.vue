@@ -47,6 +47,9 @@
             <el-table-column label="到期时间" width="150">
               <template #default="{ row }">{{ formatTime(row.expireAt) }}</template>
             </el-table-column>
+            <el-table-column label="谁开通的" width="190" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.openedBy || '-' }}</template>
+            </el-table-column>
             <el-table-column label="子帐户操作" width="210" show-overflow-tooltip>
               <template #default="{ row }">{{ row.subOperator || '-' }}</template>
             </el-table-column>
@@ -141,6 +144,9 @@
             <el-table-column label="到期时间" width="150">
               <template #default="{ row }">{{ formatTime(row.expireAt) }}</template>
             </el-table-column>
+            <el-table-column label="谁开通的" width="190" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.openedBy || '-' }}</template>
+            </el-table-column>
             <el-table-column prop="createdAt" label="时间" width="165">
               <template #default="{ row }">
                 {{ formatDate(row.createdAt) }}
@@ -166,6 +172,9 @@
             </el-table-column>
             <el-table-column label="到期时间" width="150">
               <template #default="{ row }">{{ formatTime(row.expireAt) }}</template>
+            </el-table-column>
+            <el-table-column label="谁开通的" width="190" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.openedBy || '-' }}</template>
             </el-table-column>
             <!-- §58 移机追踪：账号A 移机时的归属代理（老记录显示 -） -->
             <el-table-column prop="fromAgentName" label="原归属代理" width="110">

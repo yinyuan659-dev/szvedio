@@ -16,6 +16,7 @@ import java.util.Map;
 
 /**
  * 会员 / 全码状态变了以后，立刻推给手机和正在看这台手机的 PC。
+ * 会员叠加的日试用开通 / 到期也走这里。
  * 移机以前只改库，PC 一直拿着移机前的 srtFull / 等级，所以还能切原画质。
  */
 @Service
@@ -44,6 +45,21 @@ public class MembershipPushService {
             });
         } else {
             task.run();
+        }
+    }
+
+    /** 会员叠加的日试用到期：清掉记录，推给手机和 PC 恢复原等级（还停在高档位的降到原等级能用的档） */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 30 * 1000L, initialDelay = 60 * 1000L)
+    public void sweepExpiredTrialCards() {
+        try {
+            LocalDateTime now = LocalDateTime.now();
+            for (User u : userRepository.findExpiredTrialCards(now)) {
+                if (userRepository.clearExpiredTrialCard(u.getId(), now) == 0) continue;
+                logger.info("[日卡] {} 叠加的日试用到期，恢复原等级 {}（到期 {}）", u.getUsername(), u.getActivationLevel(), u.getActivationExpireAt());
+                pushNow(u.getUsername());
+            }
+        } catch (Exception e) {
+            logger.warn("[日卡] 叠加的日试用到期处理失败: {}", e.getMessage());
         }
     }
 
@@ -87,7 +103,7 @@ public class MembershipPushService {
             notification.put("srtPoints", srtPointsService.remainingMb(user));
 
             messagingTemplate.convertAndSend("/topic/device/" + deviceId + "/config", notification);
-            thinConfigService.downgradeIfNeeded(deviceId, "移机后会员/原画质已变更");
+            thinConfigService.downgradeIfNeeded(deviceId, "会员/原画质已变更");
             logger.info("[会员推送] {} deviceId={} activated={} srtFull={}",
                     username, deviceId, notification.get("activated"), srtFull);
         } catch (Exception e) {

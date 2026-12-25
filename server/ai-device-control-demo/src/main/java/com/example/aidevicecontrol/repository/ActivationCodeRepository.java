@@ -80,8 +80,8 @@ public interface ActivationCodeRepository extends JpaRepository<ActivationCode, 
            "AND c.usedByUserId IS NOT NULL AND c.usedAt IS NOT NULL")
     List<Object[]> findUsedUpgrades();
 
-    /** 用过升级码的人，用掉的开通码（普通 / 日试用 / OTG）：[码 id, 使用者 id, 等级, 使用时间, 代理 id] */
-    @Query("SELECT c.id, c.usedByUserId, c.level, c.usedAt, c.agentId FROM ActivationCode c WHERE c.codeType IN (1, 3, 4) AND c.status = 1 " +
+    /** 用过升级码的人，用掉的开通码（普通 / 日试用 / OTG，不含叠加在会员上的日试用）：[码 id, 使用者 id, 等级, 使用时间, 代理 id] */
+    @Query("SELECT c.id, c.usedByUserId, c.level, c.usedAt, c.agentId FROM ActivationCode c WHERE c.codeType IN (1, 3, 4) AND c.status = 1 AND c.trialCard IS NULL " +
            "AND c.usedAt IS NOT NULL AND c.usedByUserId IN (SELECT up.usedByUserId FROM ActivationCode up " +
            "WHERE up.codeType IN (2, 6) AND up.status = 1 AND up.usedByUserId IS NOT NULL AND up.usedAt IS NOT NULL)")
     List<Object[]> findOpenCodesOfUpgradedUsers();

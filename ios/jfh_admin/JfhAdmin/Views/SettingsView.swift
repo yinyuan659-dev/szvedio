@@ -166,10 +166,9 @@ enum SubPermSpec {
             SubPerm(key: "canChangePcExpire", label: "延长 PC 时间", kind: .toggle),
             SubPerm(key: "permPcRename", label: "PC 账号改名", kind: .toggle)
         ]),
-        SubPermGroup(title: "流量 / SRT", items: [
-            SubPerm(key: "canUseSrtPoints", label: "流量 / SRT 全码", kind: .toggle),
-            SubPerm(key: "canRechargeAllMembers", label: "充值·全网", kind: .toggle),
-            SubPerm(key: "permSrtFullScope", label: "开通 SRT 全码", kind: .scope(min: 1, labels: 名下全网))
+        SubPermGroup(title: "流量", items: [
+            SubPerm(key: "canUseSrtPoints", label: "充值流量", kind: .toggle),
+            SubPerm(key: "canRechargeAllMembers", label: "充值·全网", kind: .toggle)
         ]),
         SubPermGroup(title: "其它", items: [
             SubPerm(key: "permResetOverride", label: "设备重置", kind: .scope(min: 0, labels: 无名下全网)),

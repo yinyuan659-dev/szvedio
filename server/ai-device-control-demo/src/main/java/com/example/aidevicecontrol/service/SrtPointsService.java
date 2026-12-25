@@ -34,7 +34,7 @@ import java.util.Set;
  *   - 只有 SRT码档（1920×1440 / 2K / 4K）收费，清晰度 100% 时每小时最大消耗在总后台配（{@link SrtTrafficConfig}，默认 40 / 60 / 80 GB），
  *     实际按 PC 清晰度（码流 %，10% 一档向上取整）等比扣，最低按 30%（可调）：1920×1440 清晰度 50% → 20GB/小时、10% → 12GB/小时；
  *     1 积分 = 1 GB。服务器按分钟扣：首个推流 tick 预扣 1 分钟（不满 1 分钟按 1 分钟），以 CONFIG_STATE 心跳的 publishStatus=1 + profile 为准；
- *   - SRT码档要先开通 SRT全码；
+ *   - SRT码档只给原画质（第 5 级）会员和日试用，按会员状态现算（12-25 起 SRT码停用，见 {@link #isSrtFullActive}）；
  *   - 余额 = 充值流量（users.points，MB，不过期）+ 日卡赠送（users.srt_gift_mb，到期 = 那张日卡到期，不累计，先扣这份）；
  *     两样都是 0 时用每日赠送（默认 10GB，隔天恢复、不累计），有余额时不和每日赠送叠加；
  *   - 流量用完 → 收费档位强制断流（shouldDisconnect）。
@@ -64,6 +64,8 @@ public class SrtPointsService {
     // 单独开 SRT全码（总后台 / 代理 / App 输 SRT码）的默认时长（小时），总后台「流量/SRT全码」可改；缺省 12 小时（客户测试用）。
     private static final String CFG_SRT_FULL_HOURS = "srt.full.default.hours";
     private static final int DEFAULT_SRT_FULL_HOURS = 12;
+    // 开通到到期超过这么多天就不是日试用了（日试用时长总后台可配，默认 24 小时）
+    private static final int DAILY_TRIAL_MAX_DAYS = 7;
 
     @Autowired private UserRepository userRepository;
     @Autowired private AgentRepository agentRepository;
@@ -88,10 +90,22 @@ public class SrtPointsService {
 
     /** 账号正在用日卡：会员没到期，且当前激活码是日试用码（1~5 级都算；邀请领的体验日卡没有激活码，不算） */
     public boolean isOnDailyCard(User user) {
+        if (user != null && user.isTrialCardActive()) return true;   // 会员叠加的日试用
+        return isDailyCardAccount(user);
+    }
+
+    /** 账号本身就是用日试用码开通的（没开通会员的人开的日试用，不含会员叠加的） */
+    private boolean isDailyCardAccount(User user) {
         if (user == null || !user.isActivationValid() || user.getActivationCodeId() == null) return false;
         Integer type = codeTypes.computeIfAbsent(user.getActivationCodeId(), id -> activationCodeRepository.findById(id)
                 .map(c -> c.getCodeType() == null ? 0 : c.getCodeType()).orElse(0));
         return type == ActivationCode.CODE_TYPE_DAILY_TRIAL;
+    }
+
+    /** 真的还在日试用期：总后台把日试用账号的到期改长、当正式会员用的不算（激活码还是那张日试用码） */
+    private boolean isDailyTrial(User user) {
+        return isDailyCardAccount(user) && (user.getActivationTime() == null
+                || !user.getActivationExpireAt().isAfter(user.getActivationTime().plusDays(DAILY_TRIAL_MAX_DAYS)));
     }
 
     /**
@@ -104,13 +118,68 @@ public class SrtPointsService {
         return !trafficConfig.dailyCardNeedPcOriginal() && isOnDailyCard(user);
     }
 
-    /** SRT全码是否当前有效：已开通且未过期（expireAt=NULL 表示永久）。 */
+    /**
+     * 能不能用全部档位（含 1920×1440 / 2K / 4K）。12-25 用户定：SRT码不要了，按会员状态现算 ——
+     *   原画质（第 5 级）会员有效 → 能；日试用没到期 → 能（没开通的、会员叠加的都算）；以前单独开的 SRT码 → 用到它自己到期为止。
+     * 原来只看 srt_full_* 那个标记，和会员不同步：原画质续期 / 改到期后标记先过期 → 开了原画质用不了；
+     * 原画质降级 / 改试用后标记还在 → 高清会员还能用全部档位，也没有地方关。
+     */
     public boolean isSrtFullActive(User user) {
-        if (user == null || user.getSrtFullActivated() == null || user.getSrtFullActivated() != 1) {
-            return false;
+        return wasLevel5(user) || isDailyTrial(user) || (user != null && user.isTrialCardActive()) || isSrtCodeActive(user);
+    }
+
+    /**
+     * 能不能给这个账号开日试用（12-25：会员也能开，叠加在原会员上）。能 = null，不能 = 原因。
+     * 全部档位本来就能用的不让开，免得白扣一次配额 / 浪费一张码。
+     */
+    public String dailyTrialBlockReason(User user) {
+        if (user == null) return null;
+        if (user.isTrialCardActive()) return "该账号正在日试用，" + user.getTrialCardExpireAt().format(GIFT_TIME) + " 到期，到期后才能再开";
+        if (!user.isActivationValid()) return null;
+        if (isDailyTrial(user)) return "该账号正在日试用，" + user.getActivationExpireAt().format(GIFT_TIME) + " 到期，到期后才能再开";
+        if (wasLevel5(user)) return "该账号已经是" + user.getActivationLevelName() + "会员，全部功能都能用，不需要日试用";
+        if (DevicePlatform.isOtg(user.getDeviceId()) && OtgTrialService.otgLevel(user) >= 4) {
+            return "该账号已经是 OTG 专版最高等级，全部功能都能用，不需要日试用";
         }
+        if (isSrtCodeActive(user) && (user.getSrtFullExpireAt() == null
+                || user.getSrtFullExpireAt().isAfter(LocalDateTime.now().plusHours(dailyTrialHours())))) {
+            return "该账号以前开的 SRT码还没到期，全部档位都能用，不需要日试用";
+        }
+        return null;
+    }
+
+    private int dailyTrialHours() {
+        return systemConfigService.getInt(SystemConfigService.DAILY_TRIAL_HOURS, 24);
+    }
+
+    /**
+     * 会员叠加日试用：只记日试用的等级和到期，原来的等级、开通时间、到期时间、激活码都不动（归属、谁开通的也就不变）。
+     * 第 5 级 = 不扣流量；1~4 级 = 送流量、照常扣，和没开通的人开日试用一样。调用方先过 {@link #dailyTrialBlockReason}，负责保存 user。
+     * @return 送了多少 MB
+     */
+    public long openTrialCard(User user, int level, String via) {
+        LocalDateTime expire = LocalDateTime.now().plusHours(dailyTrialHours());
+        user.setTrialCard(level, expire);
+        long giftMb = giftDailyCard(user, level >= 5, expire, via);
+        logger.info("[日卡] 会员叠加日试用：{} 原等级 {} 到期 {} 不变，日试用等级 {} 到 {}（{}），赠送 {}", user.getUsername(),
+                user.getActivationLevel(), user.getActivationExpireAt(), level, expire, via, gbText(giftMb));
+        return giftMb;
+    }
+
+    /** 以前单独开的 SRT码（App 输码 / 后台手动开）还没到期。跟着原画质 / 日卡开的（srtFullFree=0）不算，那些看会员状态 */
+    public static boolean isSrtCodeActive(User user) {
+        if (user == null || user.getSrtFullActivated() != 1 || Integer.valueOf(0).equals(user.getSrtFullFree())) return false;
         LocalDateTime expire = user.getSrtFullExpireAt();
         return expire == null || expire.isAfter(LocalDateTime.now());
+    }
+
+    /** 全部档位能用到什么时候；不能用或永久 = null */
+    public LocalDateTime srtFullExpireAt(User user) {
+        if (wasLevel5(user) || isDailyTrial(user)) return user.getActivationExpireAt();
+        if (user != null && user.isTrialCardActive()) {
+            return isSrtCodeActive(user) ? laterExpire(user.getTrialCardExpireAt(), user.getSrtFullExpireAt()) : user.getTrialCardExpireAt();
+        }
+        return isSrtCodeActive(user) ? user.getSrtFullExpireAt() : null;
     }
 
     /**
@@ -122,14 +191,14 @@ public class SrtPointsService {
     }
 
     /**
-     * SRT码档（1920×1440 及以上）推流扣不扣流量：按开通时记的 srtFullFree ——
-     * SRT码 / 后台手动开 / 原画质测试日卡 = 测试，不扣；原画质 / 普通日卡 = 扣。
-     * 老数据（srtFullFree 为空）按 10-31 的口径：开了 SRT全码但不是有效第 5 级就不扣。
+     * SRT码档（1920×1440 及以上）推流扣不扣流量：原画质测试日卡（第 5 级日试用）、以前的 SRT码 = 测试，不扣；
+     * 原画质会员、普通日卡（第 1~4 级日试用）= 扣。
      */
     public boolean isTrafficFree(User user) {
         if (!isSrtFullUsable(user)) return false;
-        Integer free = user.getSrtFullFree();
-        if (free != null) return free == 1;
+        if (user.isTrialCardActive() && user.getTrialCardLevel() != null && user.getTrialCardLevel() >= 5) return true;
+        if (isDailyTrial(user)) return user.getActivationLevel() != null && user.getActivationLevel() >= 5;
+        if (user.isTrialCardActive() && !isSrtCodeActive(user)) return false;
         return !wasLevel5(user);
     }
 
@@ -374,54 +443,32 @@ public class SrtPointsService {
         return free - take;
     }
 
-    // ==================== SRT全码 开通 ====================
+    // ==================== SRT全码 ====================
+
+    /** 12-25 起 SRT码停用：不能再生成、开通、分配配额 */
+    public static final String SRT_CODE_OFF = "SRT码已停用：开通原画质或日试用就能用全部档位";
 
     /**
-     * 总后台直接给用户开通 SRT全码：hours 省略 = 默认时长（12 小时），不跟会员到期；未过期的在原到期上顺延。
-     * months 只给没刷新的老页面用（新页面传 hours）。
+     * 总后台关闭某账号以前单独开的 SRT码（12-25 起不再新开，没关的到期自动失效）。只动 SRT码，会员等级和流量不变。
      */
     @Transactional
-    public void adminOpenSrtFull(Long userId, Integer hours, Integer months, Long adminId, String adminUsername) {
+    public User closeSrtCode(Long userId, String adminUsername) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new RuntimeException("用户不存在"));
-        applySrtFullTimed(user, hours, months);
+        if (!isSrtCodeActive(user)) throw new RuntimeException("该账号没有生效中的 SRT码");
+        LocalDateTime old = user.getSrtFullExpireAt();
+        user.setSrtFullActivated(0);
+        user.setSrtFullExpireAt(null);
+        user.setSrtFullActivationTime(null);
+        user.setSrtFullFree(null);
         userRepository.save(user);
-        logger.info("总后台 {} 给用户 {} 开通SRT全码 hours={} months={} → 到期 {}", adminUsername, user.getUsername(),
-                hours, months, user.getSrtFullExpireAt());
-    }
-
-    /**
-     * 代理用自己的 SRT全码配额给用户开通（消耗 1 个配额）；时长同 {@link #adminOpenSrtFull}。
-     * 范围按 permSrtFullScope：名下 / 全网（12-03 起真全网：别的代理名下的也能开，归属不变；不在任何名下的开了归该代理）。
-     */
-    @Transactional
-    public void agentOpenSrtFull(Long agentId, Long userId, Integer hours, Integer months) {
-        Agent agent = agentRepository.findByIdForUpdate(agentId)
-                .orElseThrow(() -> new RuntimeException("代理不存在"));
-        User user = userRepository.findByIdForUpdate(userId)
-                .orElseThrow(() -> new RuntimeException("用户不存在"));
-        boolean claim = memberOwnership.checkAnyone(agentId, user, agent.getPermSrtFullScope(), "开通SRT全码");
-        if (agent.getQuotaSrtFull() < 1) {
-            throw new RuntimeException("你的SRT全码配额不足");
-        }
-
-        agent.setQuotaSrtFull(agent.getQuotaSrtFull() - 1);
-        applySrtFullTimed(user, hours, months);
-        agentRepository.save(agent);
-        userRepository.save(user);
-        if (claim) saveUsedSrtCode(agent, user);
-
-        // 配额消耗落 quota_logs（level=12 对应 SRT全码，与 allocateQuota 口径一致）
-        QuotaLog log = new QuotaLog(agentId, agent.getUsername(), agent.getPhone(),
-                12, -1, "开通SRT全码 用户" + user.getUsername(), null, "代理" + agent.getUsername() + "自助");
-        quotaLogRepository.save(log);
-        logger.info("代理 {} 给用户 {} 开通SRT全码 hours={} months={} → 到期 {}", agent.getUsername(), user.getUsername(),
-                hours, months, user.getSrtFullExpireAt());
+        logger.info("总后台 {} 关闭用户 {} 的 SRT码（原到期 {}）", adminUsername, user.getUsername(), old);
+        return user;
     }
 
     /** 用户在 App 输 SRT码 开通：默认时长（12 小时），不跟会员到期（ActivationService.activate 调用，调用方负责保存 user）。 */
     public void applySrtFullByCode(User user) {
-        applySrtFullTimed(user, null, null);
+        applySrtFullTimed(user);
     }
 
     /**
@@ -458,13 +505,21 @@ public class SrtPointsService {
         boolean test = user.getActivationLevel() != null && user.getActivationLevel() >= 5;
         LocalDateTime dayExpire = user.getActivationExpireAt();
         LocalDateTime cur = user.getSrtFullExpireAt();
-        boolean keepLonger = isSrtFullActive(user) && (cur == null || (dayExpire != null && cur.isAfter(dayExpire)));
+        boolean keepLonger = isSrtCodeActive(user) && (cur == null || (dayExpire != null && cur.isAfter(dayExpire)));
         if (!keepLonger) {
             user.setSrtFullActivated(1);
             if (user.getSrtFullActivationTime() == null) user.setSrtFullActivationTime(LocalDateTime.now());
             user.setSrtFullExpireAt(dayExpire);
             user.setSrtFullFree(test ? 1 : 0);
         }
+        long giftMb = giftDailyCard(user, test, dayExpire, via);
+        logger.info("[日卡] {} {}（{}）→ SRT全码到期 {}{}，赠送 {}", user.getUsername(), test ? "原画质测试" : "普通日卡", via,
+                user.getSrtFullExpireAt(), keepLonger ? "（原来更晚，未改）" : "", gbText(giftMb));
+        return giftMb;
+    }
+
+    /** 日卡送流量：原画质测试（第 5 级）不送；上一张日卡剩的作废，这张重新给一份，到期跟这张日卡 */
+    private long giftDailyCard(User user, boolean test, LocalDateTime dayExpire, String via) {
         // 上一张日卡送的：到期的作废；万一还没到期（正常开不了第二张）也作废，这张重新算
         revokeGift(user, false);
         long giftMb = test ? 0 : SrtTrafficConfig.gbToMb(trafficConfig.dailyCardGiftGb());
@@ -476,8 +531,6 @@ public class SrtPointsService {
                     PointsLog.BIZ_GRANT, "普通日卡赠送（" + via + "，" + giftExpire.format(GIFT_TIME) + " 到期作废）",
                     null, PointsLog.OP_SYSTEM, null, "system");
         }
-        logger.info("[日卡] {} {}（{}）→ SRT全码到期 {}{}，赠送 {}", user.getUsername(), test ? "原画质测试" : "普通日卡", via,
-                user.getSrtFullExpireAt(), keepLonger ? "（原来更晚，未改）" : "", gbText(giftMb));
         return giftMb;
     }
 
@@ -535,7 +588,7 @@ public class SrtPointsService {
 
     /** 统一入口：操作前不是有效第 5 级、操作后是 → 开通 SRT全码 + 送流量。日试用码不算（走 onDailyTrialOpened） */
     public long afterLevelChange(User user, boolean wasLevel5Before, String via) {
-        if (wasLevel5Before || !wasLevel5(user)) return 0;
+        if (wasLevel5Before || !isPaidLevel5(user)) return 0;
         return onLevel5Opened(user, via);
     }
 
@@ -569,20 +622,28 @@ public class SrtPointsService {
     public long transferOnDeviceMove(User from, User to, boolean carryTraffic) {
         if (from == null || to == null) return 0;
 
+        // 叠加的日试用跟着会员走（B 自己也有就留晚到期的那张）；A 清掉
+        if (from.isTrialCardActive() && (!to.isTrialCardActive() || from.getTrialCardExpireAt().isAfter(to.getTrialCardExpireAt()))) {
+            to.setTrialCard(from.getTrialCardLevel(), from.getTrialCardExpireAt());
+        }
+        from.setTrialCard(null, null);
+
         boolean hadFull = from.getSrtFullActivated() != null && from.getSrtFullActivated() == 1;
         if (hadFull) {
             LocalDateTime fromExpire = from.getSrtFullExpireAt();          // null = 永久
             LocalDateTime fromOpened = from.getSrtFullActivationTime();
             Integer fromFree = from.getSrtFullFree();
+            // 真有东西可搬：以前单独开的 SRT码没到期，或 B 拿到的是原画质。降级后留下的旧标记只清不搬
+            boolean carry = isSrtCodeActive(from) || wasLevel5(to);
             // A 一律清掉：会员都移走了，不能再留着全码白用 SRT码档
             from.setSrtFullActivated(0);
             from.setSrtFullExpireAt(null);
             from.setSrtFullActivationTime(null);
             from.setSrtFullFree(null);
             // B 的 App 不支持全码：A 清掉，B 不开
-            if (DevicePlatform.supportsSrtFull(to.getDeviceId())) {
+            if (carry && DevicePlatform.supportsSrtFull(to.getDeviceId())) {
                 // B 原来就有没过期的全码 → 取更晚的，不缩短
-                boolean toHadFull = isSrtFullActive(to);
+                boolean toHadFull = isSrtCodeActive(to);
                 LocalDateTime expire = toHadFull ? laterExpire(to.getSrtFullExpireAt(), fromExpire) : fromExpire;
                 // B 拿到的是原画质（第 5 级）→ 全码到期跟 B 的会员走；单独开的 SRT全码按 A 剩下的时长走（测试码不因移机变长）
                 LocalDateTime levelExpire = wasLevel5(to) ? leveledExpireAt(to) : null;
@@ -595,7 +656,7 @@ public class SrtPointsService {
                 // 扣费口径跟着 A 走；B 拿到的是原画质（第 5 级）就按原画质扣
                 to.setSrtFullFree(levelExpire != null ? Integer.valueOf(0) : fromFree);
                 logger.info("[移机] 全码 {} → {}，到期 {}", from.getUsername(), to.getUsername(), expire);
-            } else {
+            } else if (carry) {
                 logger.info("[移机] 接收方 {} 的 App 不支持全码：{} 的全码只清不转", to.getUsername(), from.getUsername());
             }
         }
@@ -624,35 +685,26 @@ public class SrtPointsService {
         return a.isAfter(b) ? a : b;
     }
 
-    /** 调 onLevel5Opened 前判断：操作前不是有效的第 5 级 */
+    /** 正式开通的原画质（不算第 5 级日试用）：判断要不要送流量用，日试用转正式也要送 */
+    public boolean isPaidLevel5(User user) {
+        return wasLevel5(user) && !isDailyTrial(user);
+    }
+
+    /** 当前是有效的第 5 级（含第 5 级日试用，不含邀请体验） */
     public static boolean wasLevel5(User user) {
         return user != null && user.getActivationLevel() != null && user.getActivationLevel() >= 5
                 && user.isActivationValid() && !user.isReferralTrialActive();
     }
 
-    /**
-     * 单独开 SRT全码：hours（省略 = 默认 12 小时）或老页面的 months，不跟会员到期；
-     * 永久的不动，未过期的在原到期上顺延，否则从现在起算。
-     */
-    private void applySrtFullTimed(User user, Integer hours, Integer months) {
-        boolean wasOpen = user.getSrtFullActivated() != null && user.getSrtFullActivated() == 1;
+    /** 停用前已经发出去的 SRT码：默认时长（12 小时），不跟会员到期；永久的不动，未过期的在原到期上顺延，否则从现在起算 */
+    private void applySrtFullTimed(User user) {
+        boolean codeActive = isSrtCodeActive(user);
+        LocalDateTime base = codeActive ? user.getSrtFullExpireAt() : LocalDateTime.now();
         user.setSrtFullActivated(1);
-        // 测试用：不是第 5 级的账号 SRT码档不扣流量；第 5 级（原画质 / 原画质测试）保持原来的扣费口径
-        if (!wasLevel5(user)) user.setSrtFullFree(1);
-        if (user.getSrtFullActivationTime() == null) {
-            user.setSrtFullActivationTime(LocalDateTime.now());
-        }
-        LocalDateTime base = user.getSrtFullExpireAt();
-        if (wasOpen && base == null) return;
-        if (base == null || base.isBefore(LocalDateTime.now())) {
-            base = LocalDateTime.now();
-        }
-        if (hours == null && months != null) {
-            user.setSrtFullExpireAt(base.plusMonths(months));
-            return;
-        }
-        int effHours = hours != null ? hours : systemConfigService.getInt(CFG_SRT_FULL_HOURS, DEFAULT_SRT_FULL_HOURS);
-        user.setSrtFullExpireAt(base.plusHours(effHours));
+        user.setSrtFullFree(1);
+        if (user.getSrtFullActivationTime() == null) user.setSrtFullActivationTime(LocalDateTime.now());
+        if (codeActive && base == null) return;
+        user.setSrtFullExpireAt(base.plusHours(systemConfigService.getInt(CFG_SRT_FULL_HOURS, DEFAULT_SRT_FULL_HOURS)));
     }
 
     /**
@@ -713,8 +765,8 @@ public class SrtPointsService {
         int clarity = fullGbh > 0 ? SrtTrafficConfig.clarityStep(clarityPct(deviceId)) : 100;
         int billing = fullGbh > 0 ? trafficConfig.billingPct(clarity) : 100;
         long perMinuteMb = free ? 0 : trafficConfig.perMinuteMb(profile, clarity);
-        // SRT码档没开全码本来不让选（下发会降档），万一推上来也不收费；总后台停用了 SRT码档 → 降档、不收费
-        boolean blocked = highRes && srtFull && user.srtHighBlocked();
+        // 不能用 SRT码档还在推（推到一半原画质 / 日试用 / SRT码到期、降级、被总后台关掉）→ 降档、不收费；总后台停用了 SRT码档同样
+        boolean blocked = highRes && (!srtFull || user.srtHighBlocked());
         boolean charged = perMinuteMb > 0 && (!highRes || srtFull) && !blocked;
         long remaining = remainingMb(user);
         result.put("srtFull", srtFull);
@@ -727,7 +779,7 @@ public class SrtPointsService {
         result.put("srtCurrentGbh", SrtTrafficConfig.round2(fullGbh * billing / 100.0));
 
         if (isPublishing && blocked) {
-            forceDowngrade(deviceId, profile, "SRT码档已停用", thinConfigService.freeFallbackType(user, srtFull), result);
+            forceDowngrade(deviceId, profile, srtFull ? "SRT码档已停用" : "原画质已到期或没有开通", thinConfigService.freeFallbackType(user, srtFull), result);
         } else if (isPublishing && charged) {
             String minKey = BILL_MIN_PREFIX + deviceId;
             // 原子认领"新的一分钟"：窗口内(60s)只有首个 tick 成功，避免 STOMP/native 两通道重复扣。
@@ -824,7 +876,7 @@ public class SrtPointsService {
 
     /**
      * keyword 模糊匹配账号 / 昵称 / 备注（空格分多个词，纯数字也精确匹配用户ID）；
-     * filter：opened=开通过全码（含已过期）、full=全码有效、expired=全码已过期、paid=有充值流量、
+     * filter：full=原画质会员（含第 5 级日试用）、code=以前单独开的 SRT码没到期、paid=有充值流量、
      *         srt=开通过全码或有充值流量或用过赠送（默认）、all=全部。
      */
     public org.springframework.data.domain.Page<Map<String, Object>> searchSrtAccounts(
@@ -849,15 +901,16 @@ public class SrtPointsService {
             }
             LocalDateTime now = LocalDateTime.now();
             switch (f) {
-                case "opened" -> ps.add(cb.equal(root.get("srtFullActivated"), 1));
-                case "full" -> {
-                    ps.add(cb.equal(root.get("srtFullActivated"), 1));
-                    ps.add(cb.or(cb.isNull(root.get("srtFullExpireAt")),
-                            cb.greaterThan(root.get("srtFullExpireAt"), now)));
+                case "full" -> {   // 同 wasLevel5
+                    ps.add(cb.equal(root.get("activated"), 1));
+                    ps.add(cb.greaterThanOrEqualTo(root.get("activationLevel"), 5));
+                    ps.add(cb.greaterThan(root.get("activationExpireAt"), now));
+                    ps.add(cb.or(cb.isNull(root.get("referralTrialExpireAt")), cb.lessThanOrEqualTo(root.get("referralTrialExpireAt"), now)));
                 }
-                case "expired" -> {
+                case "code" -> {   // 同 isSrtCodeActive
                     ps.add(cb.equal(root.get("srtFullActivated"), 1));
-                    ps.add(cb.lessThanOrEqualTo(root.get("srtFullExpireAt"), now));
+                    ps.add(cb.or(cb.isNull(root.get("srtFullFree")), cb.notEqual(root.get("srtFullFree"), 0)));
+                    ps.add(cb.or(cb.isNull(root.get("srtFullExpireAt")), cb.greaterThan(root.get("srtFullExpireAt"), now)));
                 }
                 case "paid" -> ps.add(cb.greaterThan(root.get("points"), 0L));
                 case "banned" -> {
@@ -892,9 +945,10 @@ public class SrtPointsService {
     /** 各筛选的人数（SRT账户页顶部标签用） */
     public Map<String, Object> srtAccountCounts() {
         return jdbcTemplate.queryForMap(
-                "SELECT COALESCE(SUM(srt_full_activated = 1), 0) AS opened," +
-                " COALESCE(SUM(srt_full_activated = 1 AND (srt_full_expire_at IS NULL OR srt_full_expire_at > NOW())), 0) AS active," +
-                " COALESCE(SUM(srt_full_activated = 1 AND srt_full_expire_at <= NOW()), 0) AS expired," +
+                "SELECT COALESCE(SUM(activated = 1 AND activation_level >= 5 AND activation_expire_at > NOW()" +
+                "   AND (referral_trial_expire_at IS NULL OR referral_trial_expire_at <= NOW())), 0) AS level5," +
+                " COALESCE(SUM(srt_full_activated = 1 AND (srt_full_free IS NULL OR srt_full_free <> 0)" +
+                "   AND (srt_full_expire_at IS NULL OR srt_full_expire_at > NOW())), 0) AS code," +
                 " COALESCE(SUM(points > 0), 0) AS paid," +
                 " COALESCE(SUM(srt_high_disabled = 1), 0) AS banned" +
                 " FROM users");
@@ -982,7 +1036,9 @@ public class SrtPointsService {
         m.put("usingFree", paid + gift <= 0);
         m.put("srtFullActivated", u.getSrtFullActivated() == 1);
         m.put("srtFullActive", isSrtFullActive(u));
-        m.put("srtFullExpireAt", u.getSrtFullExpireAt());
+        m.put("srtFullExpireAt", isSrtFullActive(u) ? srtFullExpireAt(u) : u.getSrtFullExpireAt());
+        // 全部档位是怎么来的：level5 原画质 / daily 日试用 / code 以前的 SRT码（这种才能在后台关）
+        m.put("srtFullSource", isPaidLevel5(u) ? "level5" : isDailyTrial(u) || u.isTrialCardActive() ? "daily" : isSrtCodeActive(u) ? "code" : null);
         m.put("srtFreeDate", u.getSrtFreeDate());
         return m;
     }
@@ -993,24 +1049,6 @@ public class SrtPointsService {
      *  或会员用过该代理生成的 SRT码（srtapp 账号可能只有 SRT码、没有普通激活码）。 */
     private boolean canAgentManageMember(Long agentId, Long userId) {
         return memberOwnership.isOwn(agentId, userRepository.findById(userId).orElse(null));
-    }
-
-    /** 不在任何名下的账号由代理直接开通 SRT全码：记一张该代理已用掉的 SRT码，归属同「用户自己输了该代理的 SRT码」 */
-    private void saveUsedSrtCode(Agent agent, User user) {
-        int type = ActivationCode.CODE_TYPE_SRT_FULL;
-        String code = activationCodeUtil.generateCode(agent.getId(), 1, type);
-        while (activationCodeRepository.existsByCode(code)) code = activationCodeUtil.generateCode(agent.getId(), 1, type);
-        LocalDateTime now = LocalDateTime.now();
-        ActivationCode c = new ActivationCode(code, 1, type, agent.getId(), now,
-                activationCodeUtil.generateSignature(code, agent.getId(), 1, type));
-        c.setAgentUsername(agent.getUsername());
-        c.setStatus(1);
-        c.setUsedByUserId(user.getId());
-        c.setUsedByUsername(user.getUsername());
-        c.setUsedAt(now);
-        activationCodeRepository.save(c);
-        logger.info("代理 {} 直接开通 SRT全码，账号 {} 原来不在任何名下 → 归该代理（记已用 SRT码 {}）",
-                agent.getUsername(), user.getUsername(), code);
     }
 
     private void writeLog(String ownerType, Long ownerId, String ownerUsername, long amount, long balanceAfter,

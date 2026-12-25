@@ -32,7 +32,7 @@ struct FilterItem: Identifiable {
     static let banned = FilterItem("banned", "封禁", [FilterOption("0", "正常"), FilterOption("1", "已封禁")])
     static let openType = FilterItem("openType", "开通方式",
                                      [FilterOption("normal", "正式"), FilterOption("trial", "日试用"), FilterOption("otg", "OTG码"),
-                                      FilterOption("srt", "SRT全码"), FilterOption("upgraded", "升级过的")])
+                                      FilterOption("upgraded", "升级过的")])
     static let codeType = FilterItem("type", "码类型",
                                      [FilterOption("1", "普通激活码"), FilterOption("2,6", "升级码"), FilterOption("3", "日试用码"),
                                       FilterOption("4", "OTG码"), FilterOption("5", "SRT全码")])

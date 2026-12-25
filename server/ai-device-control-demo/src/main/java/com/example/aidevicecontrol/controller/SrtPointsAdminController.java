@@ -68,17 +68,20 @@ public class SrtPointsAdminController {
         }
     }
 
-    /** 直接给用户开通 SRT全码。Body: {user(用户ID/账号/昵称) 或 userId, hours?}（hours 省略=默认时长 12 小时；months 只认老页面） */
+    /** 12-25 起 SRT码停用；接口留着给没刷新的页面一个明确的提示 */
     @PostMapping("/open-srt-full")
-    public ResponseEntity<?> openSrtFull(@RequestBody Map<String, Object> body,
-                                         @RequestHeader("Authorization") String authHeader) {
+    public ResponseEntity<?> openSrtFull() {
+        return ResponseEntity.badRequest().body(Map.of("error", SrtPointsService.SRT_CODE_OFF));
+    }
+
+    /** 关闭某账号以前单独开的 SRT码（不影响会员等级和流量）。Body: {userId} */
+    @PostMapping("/close-srt-code")
+    public ResponseEntity<?> closeSrtCode(@RequestBody Map<String, Object> body,
+                                          @RequestHeader("Authorization") String authHeader) {
         try {
-            User user = srtPointsService.resolveUser(userKey(body), null);
-            Integer hours = body.get("hours") == null ? null : Integer.parseInt(String.valueOf(body.get("hours")));
-            Integer months = body.get("months") == null ? null : Integer.parseInt(String.valueOf(body.get("months")));
-            srtPointsService.adminOpenSrtFull(user.getId(), hours, months, adminId(authHeader), adminUsername(authHeader));
+            User user = srtPointsService.closeSrtCode(Long.valueOf(String.valueOf(body.get("userId"))), adminUsername(authHeader));
             Map<String, Object> res = SrtPointsService.describeUser(user);
-            res.put("message", "SRT全码开通成功");
+            res.put("message", "已关闭 SRT码");
             return ResponseEntity.ok(res);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

@@ -201,7 +201,6 @@ public class TransferService {
             }
         }
         boolean member = u.getActivated() != null && u.getActivated() == 1;
-        LocalDateTime fullExp = u.getSrtFullExpireAt();
         m.put("found", true);
         m.put("id", u.getId());
         m.put("username", u.getUsername());
@@ -211,8 +210,7 @@ public class TransferService {
         m.put("member", member);
         m.put("activationLevelName", member ? u.getActivationLevelName() : null);
         m.put("activationExpireAt", member ? u.getActivationExpireAt() : null);
-        m.put("srtFull", u.getSrtFullActivated() != null && u.getSrtFullActivated() == 1
-                && (fullExp == null || fullExp.isAfter(LocalDateTime.now())));
+        m.put("srtFull", srtPointsService.isSrtFullActive(u));
         m.put("remark", u.getRemark());
         m.put("ownerAgent", ownerAgentText(getUserAgentId(u)));
         return m;
@@ -702,9 +700,9 @@ public class TransferService {
         // 原画质 / SRT全码 和普通码一个口径：跟着会员一起搬到 B（到期跟 B 的会员），A 清掉；
         // 流量余额按调用方选项跟随。必须放在 B 的会员字段写好之后。
         // 「已转移」只算 A 原来有全码、B 确实拿到的情况（B 自己本来就有全码不算）
-        boolean aHadSrtFull = userA.getSrtFullActivated() != null && userA.getSrtFullActivated() == 1;
+        boolean aHadSrtFull = srtPointsService.isSrtFullActive(userA);
         long movedTrafficMb = srtPointsService.transferOnDeviceMove(userA, userB, carryTraffic);
-        boolean srtFullMoved = aHadSrtFull && userB.getSrtFullActivated() != null && userB.getSrtFullActivated() == 1;
+        boolean srtFullMoved = aHadSrtFull && srtPointsService.isSrtFullActive(userB);
         userRepository.save(userB);
         
         // 2. 将账号A重置为普通未激活状态。§99：变成试用的一律归总代理 → activationCodeId 清空。

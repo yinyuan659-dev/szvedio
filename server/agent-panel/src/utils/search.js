@@ -22,7 +22,6 @@ export const OPEN_TYPES = [
   { value: 'normal', label: '正式' },
   { value: 'trial', label: '日试用' },
   { value: 'otg', label: 'OTG码' },
-  { value: 'srt', label: 'SRT全码' },
   { value: 'upgraded', label: '升级过的' }
 ]
 

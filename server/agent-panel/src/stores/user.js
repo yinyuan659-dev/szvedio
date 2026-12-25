@@ -5,8 +5,8 @@ import { ref, computed } from 'vue'
 const EXTRA_LEVEL_KEYS = ['permResetOverride', 'permStreamNode']
 // canRechargeAllMembers = 总后台「充值·全网」（12-07）：充值流量能不能充不在自己名下的会员，只用于页面提示，接口里另有校验
 const EXTRA_BOOL_KEYS = ['permMessages', 'permAppOps', 'permSrtNodes', 'permSrtParams', 'permSrsNodes', 'permLoginMode', 'permPcRename', 'canRechargeAllMembers', 'canManageSubAccounts']
-// 开通 SRT全码 / 第 5 级的范围：1 名下（默认）/ 2 全网（SRT全码 = 不限归属；第 5 级 = 另可开不在任何代理名下的账号）
-const SCOPE_KEYS = ['permSrtFullScope', 'permLv5Scope']
+// 开通第 5 级的范围：1 名下（默认）/ 2 全网（另可开不在任何代理名下的账号）
+const SCOPE_KEYS = ['permLv5Scope']
 
 export function pickExtraPerms(src = {}) {
   const out = {}
@@ -47,7 +47,6 @@ export const useUserStore = defineStore('user', () => {
   const canChangePcExpire = computed(() => userInfo.value.canChangePcExpire === true)
   const permResetOverride = computed(() => Number(userInfo.value.permResetOverride) || 0)
   const permStreamNode = computed(() => Number(userInfo.value.permStreamNode) || 0)
-  const permSrtFullScope = computed(() => Number(userInfo.value.permSrtFullScope) === 2 ? 2 : 1)
   const permLv5Scope = computed(() => Number(userInfo.value.permLv5Scope) === 2 ? 2 : 1)
   const canRechargeAllMembers = computed(() => userInfo.value.canRechargeAllMembers === true)
   /** 路由 meta.perm 用：数值型 >0 或布尔 true 即有权限 */
@@ -102,7 +101,6 @@ export const useUserStore = defineStore('user', () => {
     canChangePcExpire,
     permResetOverride,
     permStreamNode,
-    permSrtFullScope,
     permLv5Scope,
     canRechargeAllMembers,
     hasPerm,

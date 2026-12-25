@@ -118,7 +118,14 @@ struct Member: Identifiable {
     let remark: String?
     let dailyTrialCount: Int
     let points: Int
-    let srtFull: Bool
+    /// 以前单独开的 SRT码还没到期（原画质 / 日试用自带的不算）；到期自动没
+    let srtCode: Bool
+    let srtCodeExpireAt: String?
+    /// 会员叠加的日试用到什么时候（原等级和到期不变，到点自动没）；没有 = nil
+    let trialCardExpireAt: String?
+    /// 不能开日试用的原因（正在日试用、已是原画质、在别的代理名下）；只有按昵称查找时后端才给
+    let dailyTrialBlock: String?
+    let canDailyTrial: Bool
     // 自己名下的才有：开通用的码类型、开通时的等级、谁开通的
     let openCodeType: Int
     let openLevel: Int
@@ -150,7 +157,11 @@ struct Member: Identifiable {
         remark = j["remark"].string
         dailyTrialCount = j["dailyTrialCount"].int
         points = j["points"].int
-        srtFull = j["srtFullActivated"].int == 1
+        srtCode = j["srtFullActivated"].int == 1
+        srtCodeExpireAt = j["srtFullExpireAt"].string
+        trialCardExpireAt = j["trialCardExpireAt"].string
+        dailyTrialBlock = j["dailyTrialBlock"].string
+        canDailyTrial = j["canDailyTrial"].bool
         openCodeType = j["openCodeType"].int
         openLevel = j["openLevel"].int
         openedBy = j["openedBy"].string

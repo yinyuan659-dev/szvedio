@@ -490,13 +490,13 @@ export const getSrsConfig = () => request.get('/admin/srs/config')
 // 设置SRS配置
 export const setSrsConfig = (data) => request.post('/admin/srs/config', data)
 
-// ==================== SRT直推 流量（原积分）/ SRT全码 ====================
+// ==================== SRT直推 流量（原积分） ====================
 // 调整代理流量（amount 单位 GB 可带小数, 正=加, 负=减；不透支）
 export const adjustAgentPoints = (data) => request.post('/admin/srt-points/adjust-agent', data)
 // 调整用户充值流量（amount 单位 GB）
 export const adjustUserPoints = (data) => request.post('/admin/srt-points/adjust-user', data)
-// 给用户直接开通 SRT全码（hours 省略=用配置默认时长，缺省 12 小时）
-export const adminOpenSrtFull = (data) => request.post('/admin/srt-points/open-srt-full', data)
+// 关闭某账号以前单独开的 SRT码（12-25 起不再新开）。data: { userId }
+export const closeSrtCode = (data) => request.post('/admin/srt-points/close-srt-code', data)
 // 流量流水（amount/balanceAfter 单位 MB；ownerType=AGENT/USER 可空, ownerId 可空, page, size）
 export const getPointsLogs = (params) => request.get('/admin/srt-points/logs', { params })
 // SRT账户列表：{keyword, filter(srt/full/paid/all), page, size}，流量单位 MB

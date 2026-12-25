@@ -85,9 +85,7 @@ public class ActivationService {
         boolean srtCode = codeType != null && codeType == ActivationCode.CODE_TYPE_SRT_FULL;
         boolean otgCode = codeType != null && codeType == ActivationCode.CODE_TYPE_OTG;
         boolean otgUpgradeCode = codeType != null && codeType == ActivationCode.CODE_TYPE_OTG_UPGRADE;
-        if (srtCode) {
-            level = 1;
-        }
+        if (srtCode) throw new RuntimeException(SrtPointsService.SRT_CODE_OFF);
         if (otgCode && (level == null || level < 1 || level > 4)) {
             throw new RuntimeException("OTG码等级无效，有效值: 1~4");
         }
@@ -108,7 +106,7 @@ public class ActivationService {
         String levelName = ActivationCodeUtil.getLevelName(level);
         
         if (quota < count) {
-            String quotaDesc = srtCode ? typeName : (otgCode ? "OTG-" + level
+            String quotaDesc = (otgCode ? "OTG-" + level
                     : otgUpgradeCode ? Agent.getOtgUpgradeName(level) : typeName + "(" + levelName + ")");
             throw new RuntimeException(quotaDesc + "配额不足，当前余额: " + quota + "，需要: " + count);
         }
@@ -156,8 +154,7 @@ public class ActivationService {
         //   升级码 5/6/7（第 5 级 18），日试用码 8，普通激活码 1~4（第 5 级 17）。
         //   11-11 以前升级码 / 日试用码这里记的是等级号（2~4 / 1~5），流水里会显示成「超清」之类，靠原因「生成升级码」区分。
         int logType;
-        if (srtCode) logType = 12;
-        else if (otgCode) logType = Agent.quotaTypeOfOtg(level);
+        if (otgCode) logType = Agent.quotaTypeOfOtg(level);
         else if (otgUpgradeCode) logType = Agent.quotaTypeOfOtgUpgrade(level);
         else if (codeType != null && codeType == ActivationCode.CODE_TYPE_UPGRADE) logType = Agent.quotaTypeOfUpgrade(level);
         else if (codeType != null && codeType == ActivationCode.CODE_TYPE_DAILY_TRIAL) logType = Agent.QUOTA_TYPE_DAILY_TRIAL;
@@ -223,6 +220,12 @@ public class ActivationService {
         }
     }
     
+    private static final java.time.format.DateTimeFormatter TRIAL_CARD_TIME = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm");
+
+    @Autowired
+    @org.springframework.context.annotation.Lazy
+    private MembershipPushService membershipPushService;
+
     /**
      * 用户使用激活码激活
      * 
@@ -311,7 +314,8 @@ public class ActivationService {
         
         LocalDateTime expireAt;
         String message;
-        boolean wasLevel5 = SrtPointsService.wasLevel5(user);
+        boolean wasLevel5 = srtPointsService.isPaidLevel5(user);
+        boolean trialCardOnMember = false;   // 日试用叠加在会员上
         Integer upgradedFrom = null;   // 升级码：升级前的等级（写会员变更日志用）
 
         // OTG 的码与主版码分开统计：OTG码 / OTG升级码只能在 OTG 专版用，普通码 / 升级码不能在 OTG 专版用（日试用两边都行）
@@ -349,12 +353,21 @@ public class ActivationService {
                           "，有效期至: " + expireAt.toLocalDate();
                 break;
                 
-            case 3:  // 日试用码 - 只能用于未激活的账号，体验1天
+            case 3:  // 日试用码 - 没开通的体验 1 天；已开通会员的叠加 1 天全部档位，原等级和到期不动（12-25）
+                String trialBlock = srtPointsService.dailyTrialBlockReason(user);
+                if (trialBlock != null) {
+                    activationLogRepository.save(ActivationLog.fail(user.getId(), username, code, trialBlock, ipAddress, deviceInfo));
+                    throw new RuntimeException(trialBlock);
+                }
                 if (user.isActivationValid()) {
-                    ActivationLog log = ActivationLog.fail(user.getId(), username, code, 
-                            "日试用码只能用于未激活的账号", ipAddress, deviceInfo);
-                    activationLogRepository.save(log);
-                    throw new RuntimeException("您的账号已激活，无需使用日试用码，有效期至: " + user.getActivationExpireAt().toLocalDate());
+                    long cardGiftMb = srtPointsService.openTrialCard(user, activationCode.getLevel(), "日卡 " + code);
+                    activationCode.setTrialCard(1);
+                    trialCardOnMember = true;
+                    expireAt = user.getTrialCardExpireAt();
+                    message = "日试用开通成功！全部档位可用到 " + expireAt.format(TRIAL_CARD_TIME) + "，原来的" + user.getActivationLevelName()
+                            + "会员不变，有效期至: " + user.getActivationExpireAt().toLocalDate();
+                    if (cardGiftMb > 0) message += "，赠送 " + SrtPointsService.gbText(cardGiftMb) + " 流量";
+                    break;
                 }
                 user.setActivated(1);
                 user.setActivationLevel(activationCode.getLevel());
@@ -454,14 +467,24 @@ public class ActivationService {
         result.put("codeTypeName", activationCode.getCodeTypeName());
         result.put("expireAt", expireAt.toString());
         result.put("message", message);
+        if (trialCardOnMember) {
+            // App 会把 level / expireAt 存成会员等级和到期显示 → 给原来的，日试用到期另外带
+            result.put("level", user.getActivationLevel());
+            result.put("levelName", user.getActivationLevelName());
+            result.put("expireAt", user.getActivationExpireAt().toString());
+            result.put("trialCardExpireAt", expireAt.toString());
+            membershipPushService.pushAfterCommit(username, null);
+        }
         // OTG 码 / OTG 升级码：带 isOtg，端上按它决定怎么显示（level / levelName 是开通 / 升到的 OTG 等级 1~4）
         if (ActivationCode.isOtgType(codeType)) {
             result.put("isOtg", true);
             result.put("otgExpireAt", expireAt.toString());
         }
-        if (codeType == ActivationCode.CODE_TYPE_SRT_FULL) {
+        // 健康养生 App 的「原画码」弹框只认 srtFull=true 才放行：原画质码 / 日试用码 / 以前的 SRT码 都行
+        if (srtPointsService.isSrtFullUsable(user)) {
             result.put("srtFull", true);
-            result.put("srtFullExpireAt", expireAt.toString());
+            LocalDateTime fullExpire = srtPointsService.srtFullExpireAt(user);
+            if (fullExpire != null) result.put("srtFullExpireAt", fullExpire.toString());
         }
         
         return result;

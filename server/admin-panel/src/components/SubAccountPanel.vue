@@ -118,10 +118,9 @@ const GROUPS = [
     { key: 'canViewTransferLog', label: '移机记录' },
     { key: 'canViewAllTransferLog', label: '移机记录·全网' }
   ] },
-  { title: '流量 / SRT全码', items: [
-    { key: 'canUseSrtPoints', label: '充值 / 开通', hint: '扣二级代理的流量余额 / SRT全码配额' },
-    { key: 'canRechargeAllMembers', label: '充值·全网' },
-    { key: 'permSrtFullScope', label: '开通SRT全码', options: SCOPE_01 }
+  { title: '流量', items: [
+    { key: 'canUseSrtPoints', label: '充值流量', hint: '扣二级代理的流量余额' },
+    { key: 'canRechargeAllMembers', label: '充值·全网' }
   ] },
   { title: 'PC 端', items: [
     { key: 'canUsePc', label: 'PC 升级', hint: '升至尊版、开 PC原画质，扣二级代理的配额' },

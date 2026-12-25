@@ -77,6 +77,7 @@ class AgentMemberScopeTest {
         ReflectionTestUtils.setField(ownership, "activationCodeRepository", codes);
 
         service = new MemberService();
+        ReflectionTestUtils.setField(service, "srtPointsService", mock(SrtPointsService.class));
         ReflectionTestUtils.setField(service, "agentRepository", agents);
         ReflectionTestUtils.setField(service, "userRepository", users);
         ReflectionTestUtils.setField(service, "activationCodeRepository", codes);

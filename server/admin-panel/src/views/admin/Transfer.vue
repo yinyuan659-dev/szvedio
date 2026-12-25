@@ -23,7 +23,7 @@
             </el-form-item>
             <el-form-item label="流量">
               <el-checkbox v-model="transferForm.carryTraffic">流量一起移走</el-checkbox>
-              <div class="tip">不勾：流量余额留在账号A。原画质（SRT全码）始终跟会员一起转到账号B。</div>
+              <div class="tip">不勾：流量余额留在账号A。原画质始终跟会员一起转到账号B。</div>
             </el-form-item>
             <el-form-item>
               <el-button type="primary" @click="handleTransfer" :loading="loading" :disabled="!!preview.blockReason">

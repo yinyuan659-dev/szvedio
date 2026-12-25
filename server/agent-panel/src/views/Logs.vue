@@ -49,6 +49,9 @@
         <el-table-column label="到期时间" width="150">
           <template #default="{ row }">{{ formatTime(row.expireAt) }}</template>
         </el-table-column>
+        <el-table-column label="谁开通的" width="190" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.openedBy || '-' }}</template>
+        </el-table-column>
         <el-table-column label="子帐户操作" width="210" show-overflow-tooltip>
           <template #default="{ row }">{{ row.subOperator || '-' }}</template>
         </el-table-column>

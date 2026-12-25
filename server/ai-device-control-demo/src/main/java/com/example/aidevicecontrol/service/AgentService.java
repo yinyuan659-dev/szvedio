@@ -243,12 +243,12 @@ public class AgentService {
                 if (amount > 0) agent.setTotalOtg(agent.getTotalOtg() + amount);
                 typeName = "OTG码";
                 break;
-            case 12:  // ⭐ SRT全码（srtapp 功能）
+            case 12:  // SRT全码：12-25 起停用，只能扣减（把剩的配额清掉）
+                if (amount > 0) throw new RuntimeException(SrtPointsService.SRT_CODE_OFF);
                 if (amount < 0 && agent.getQuotaSrtFull() + amount < 0) {
                     throw new RuntimeException("SRT全码配额不足，当前余额: " + agent.getQuotaSrtFull() + "，扣减: " + Math.abs(amount));
                 }
                 agent.setQuotaSrtFull(agent.getQuotaSrtFull() + amount);
-                if (amount > 0) agent.setTotalSrtFull(agent.getTotalSrtFull() + amount);
                 typeName = "SRT全码";
                 break;
             case 13: case 14: case 15: case 16: {  // OTG 等级码 OTG-1~OTG-4
@@ -626,13 +626,8 @@ public class AgentService {
                 toAgent.setTotalUpgradeLv5(toAgent.getTotalUpgradeLv5() + amount);
                 typeName = Agent.getUpgradeLevelName(5);
                 break;
-            case 12:  // SRT全码
-                if (fromAgent.getQuotaSrtFull() < amount) throw new RuntimeException("SRT全码配额不足，当前余额: " + fromAgent.getQuotaSrtFull());
-                fromAgent.setQuotaSrtFull(fromAgent.getQuotaSrtFull() - amount);
-                toAgent.setQuotaSrtFull(toAgent.getQuotaSrtFull() + amount);
-                toAgent.setTotalSrtFull(toAgent.getTotalSrtFull() + amount);
-                typeName = "SRT全码";
-                break;
+            case 12:  // SRT全码：12-25 起停用
+                throw new RuntimeException(SrtPointsService.SRT_CODE_OFF);
             case 19:  // PC原画质
                 if (fromAgent.getQuotaPcOriginal() < amount) throw new RuntimeException("PC原画质配额不足，当前余额: " + fromAgent.getQuotaPcOriginal());
                 fromAgent.setQuotaPcOriginal(fromAgent.getQuotaPcOriginal() - amount);

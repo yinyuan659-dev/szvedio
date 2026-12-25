@@ -33,6 +33,16 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
            "WHERE u.activated = 1 AND c.codeType IN (1, 3, 4) AND (:agentId IS NULL OR c.agentId = :agentId)")
     List<Object[]> findCurrentCodeLevels(@Param("agentId") Long agentId);
 
+    /** 会员叠加的日试用已到期、还没清掉的（MembershipPushService 定时清） */
+    @Query("SELECT u FROM User u WHERE u.trialCardExpireAt <= :now")
+    List<User> findExpiredTrialCards(@Param("now") java.time.LocalDateTime now);
+
+    /** 只清日试用这两列，不整行回写；到期后又新开了一张的不会被清 */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE User u SET u.trialCardLevel = NULL, u.trialCardExpireAt = NULL WHERE u.id = :id AND u.trialCardExpireAt <= :now")
+    int clearExpiredTrialCard(@Param("id") Long id, @Param("now") java.time.LocalDateTime now);
+
     /** 积分扣费/发放用：行级写锁，防并发超扣。必须在 @Transactional 内调用。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id")
