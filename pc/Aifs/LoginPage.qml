@@ -2629,12 +2629,12 @@ Rectangle {
             Rectangle {
                 width: 7; height: 7; radius: 3.5
                 anchors.verticalCenter: parent.verticalCenter
-                color: RcHost.allowIncoming && RcHost.online ? "#4CAF50" : "#757575"
+                color: RcHost.online ? "#4CAF50" : "#757575"
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: I18n.t("rc.host_entry")
-                      + (RcHost.allowIncoming && RcHost.localId !== ""
+                      + (RcHost.localId !== ""
                          ? "  " + RcHost.localId.replace(/(\d{3})(?=\d)/g, "$1 ") : "")
                 font.family: "PingFang HK"
                 font.pixelSize: 12

@@ -277,7 +277,8 @@ void Pacer::waitNext(int fps)
 bool Frame::create()
 {
     if (m_border) return true;
-    m_hidden = canHideFromCapture();
+    m_canHide = canHideFromCapture();
+    m_hidden = m_canHide && !m_capturable;
     HDC screen = GetDC(nullptr);
     m_scale = screen ? GetDeviceCaps(screen, LOGPIXELSY) * 100 / 96 : 100;
     if (screen) ReleaseDC(nullptr, screen);
@@ -292,6 +293,17 @@ bool Frame::create()
         return false;
     }
     return true;
+}
+
+void Frame::setCapturable(bool on)
+{
+    if (m_capturable == on) return;
+    m_capturable = on;
+    m_hidden = m_canHide && !on;
+    if (!m_border || !m_canHide) return;
+    const DWORD affinity = on ? WDA_NONE : WDA_EXCLUDEFROMCAPTURE;
+    SetWindowDisplayAffinity(static_cast<HWND>(m_border), affinity);
+    SetWindowDisplayAffinity(static_cast<HWND>(m_label), affinity);
 }
 
 void Frame::destroy()
@@ -384,6 +396,7 @@ Pacer::Pacer() {}
 Pacer::~Pacer() {}
 void Pacer::waitNext(int) {}
 bool Frame::create() { return false; }
+void Frame::setCapturable(bool) {}
 void Frame::destroy() {}
 void Frame::update(const Rect &, const Rect &, unsigned, const std::wstring &) {}
 } // namespace ScreenGrabNative

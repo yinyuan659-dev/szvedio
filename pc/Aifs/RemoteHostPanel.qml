@@ -2,7 +2,7 @@ import QtQuick
 import Aifs.Components 1.0
 
 // Remote control: "this PC can be controlled" settings.
-//   ID, temporary password (6 digits, replaced after every use), the allow switch.
+//   ID, temporary password (6 digits, replaced after every use). Always on, there is no switch (12-27).
 //   The protection password (what a controller enters to bind this PC, and what changing the temporary password here
 //   needs) belongs to this computer, not to the account logged in; no default, set and changed here.
 //   Who has bound this PC is deliberately not shown (decided 2026-12-24).
@@ -14,9 +14,8 @@ Item {
     implicitHeight: col.implicitHeight
 
     readonly property string uiFont: "PingFang HK"
-    readonly property bool allowed: RcHost.allowIncoming
-    // Switch off / not connected yet: the ID is greyed out (only bound PCs can connect right now)
-    readonly property color codeColor: allowed && RcHost.online ? "#1F2D3D" : "#B0BEC5"
+    // Not connected yet: the ID is greyed out
+    readonly property color codeColor: RcHost.online ? "#1F2D3D" : "#B0BEC5"
 
     onVisibleChanged: if (visible) RcHost.refresh()
 
@@ -94,7 +93,7 @@ Item {
                 spacing: 8
                 Rectangle {
                     width: 8; height: 8; radius: 4
-                    color: panel.allowed && RcHost.online ? "#4CAF50" : "#90A4AE"
+                    color: RcHost.online ? "#4CAF50" : "#90A4AE"
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Text {
@@ -109,10 +108,10 @@ Item {
             Text {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: !panel.allowed ? I18n.t("rc.host_st_off") : (RcHost.online ? I18n.t("rc.host_st_on") : I18n.t("rc.host_st_wait"))
+                text: RcHost.online ? I18n.t("rc.host_st_on") : I18n.t("rc.host_st_wait")
                 font.family: panel.uiFont
                 font.pixelSize: 12
-                color: panel.allowed && RcHost.online ? "#2E7D32" : "#90A4AE"
+                color: RcHost.online ? "#2E7D32" : "#90A4AE"
             }
         }
         Item { width: 1; height: 14 }
@@ -154,7 +153,7 @@ Item {
             Text {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: panel.allowed && RcHost.tempPassword !== "" ? panel.grouped(RcHost.tempPassword) : "--- ---"
+                text: RcHost.tempPassword !== "" ? panel.grouped(RcHost.tempPassword) : "--- ---"
                 font.family: "Consolas"
                 font.pixelSize: 22
                 font.bold: true
@@ -166,12 +165,12 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
                 MiniButton {
-                    enabled: panel.allowed && !RcHost.busy && RcHost.protect !== ""
+                    enabled: !RcHost.busy && RcHost.protect !== ""
                     label: I18n.t("rc.temp_new")
                     onClicked: panel.newTempPassword()
                 }
                 MiniButton {
-                    enabled: panel.allowed && RcHost.tempPassword !== ""
+                    enabled: RcHost.tempPassword !== ""
                     label: I18n.t("btn.copy")
                     doneLabel: I18n.t("rc.copied")
                     onClicked: panel.copyText(RcHost.tempPassword)
@@ -237,54 +236,15 @@ Item {
             }
         }
 
-        // ---------- the switch ----------
-        Rectangle {
-            width: parent.width
-            height: 42
-            radius: 8
-            color: panel.allowed ? "#EEF6EE" : "#F1F3F5"
-            Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                text: I18n.t("rc.allow")
-                font.family: panel.uiFont
-                font.pixelSize: 13
-                color: "#37474F"
-            }
-            Rectangle {
-                anchors.right: parent.right
-                anchors.rightMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                width: 40; height: 22; radius: 11
-                color: panel.allowed ? "#4CAF50" : "#90A4AE"
-                Rectangle {
-                    width: 18; height: 18; radius: 9
-                    color: "#FFFFFF"
-                    x: panel.allowed ? parent.width - width - 2 : 2
-                    anchors.verticalCenter: parent.verticalCenter
-                    Behavior on x { NumberAnimation { duration: 150 } }
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -6
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: RcHost.setAllowIncoming(!panel.allowed)
-                }
-            }
-        }
-        Item { width: 1; height: 8 }
-
         // ---------- what this means ----------
         Text {
             width: parent.width
             wrapMode: Text.Wrap
             lineHeight: 1.4
-            text: (panel.allowed ? I18n.t("rc.host_tip") : I18n.t("rc.host_off_tip"))
-                  + I18n.t("rc.host_bind_tip")
+            text: I18n.t("rc.host_tip") + I18n.t("rc.host_bind_tip")
             font.family: panel.uiFont
             font.pixelSize: 12
-            color: panel.allowed ? "#90A4AE" : "#E65100"
+            color: "#90A4AE"
         }
     }
 }

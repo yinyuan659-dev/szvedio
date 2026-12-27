@@ -129,7 +129,7 @@ RcHostService::RcHostService(QObject *parent)
     });
     m_retryTimer.setSingleShot(true);
     m_retryTimer.setInterval(15000);
-    connect(&m_retryTimer, &QTimer::timeout, this, [this]() { registerSelf(true); });
+    connect(&m_retryTimer, &QTimer::timeout, this, [this]() { registerSelf(); });
     m_noticeTimer.setSingleShot(true);
     m_noticeTimer.setInterval(6000);
     connect(&m_noticeTimer, &QTimer::timeout, this, &RcHostService::clearNotice);
@@ -155,19 +155,17 @@ void RcHostService::start()
     m_started = true;
     m_pc = HttpClient::instance()->pcDeviceId();
     m_key = loadOrCreateKey(m_pc);
-    // On unless the user turned it off here
-    m_allow = QSettings(QStringLiteral("Phoenix"), QStringLiteral("Phoenix")).value(QStringLiteral("rcHostAllow"), true).toBool();
-    RCLOG << "被控服务启动（不依赖登录）：允许被控=" << m_allow << "，本机设备号尾号 " << m_pc.right(6);
+    RCLOG << "被控服务启动（不依赖登录），本机设备号尾号 " << m_pc.right(6);
     emit localChanged();
-    registerSelf(true);
+    registerSelf();
 }
 
-void RcHostService::registerSelf(bool sendAllow)
+void RcHostService::registerSelf()
 {
     if (m_pc.isEmpty()) return;
     QJsonObject body;
     body["name"] = QSysInfo::machineHostName();
-    if (sendAllow) body["allow"] = m_allow;
+    body["allow"] = true;   // always (12-27); also turns it back on for a PC where the old switch was off
     post(QStringLiteral("/api/binding/rc/host/register"), body, [this](int status, const QJsonObject &obj) {
         if (status != 200 || !obj.contains("code")) {
             const QString code = obj.value("code").toString();
@@ -181,7 +179,7 @@ void RcHostService::registerSelf(bool sendAllow)
         }
         m_retryCount = 0;
         applyLocal(obj);
-        if (!m_registered) RCLOG << "被控端登记成功：识别码 " << m_localId << "，允许被控=" << m_allow;
+        if (!m_registered) RCLOG << "被控端登记成功：识别码 " << m_localId;
         setRegistered(true);
         connectSignalling();
         // The backend still remembers a session this process knows nothing about (e.g. the program was restarted): end it.
@@ -210,7 +208,6 @@ void RcHostService::setRegistered(bool registered)
     emit onlineChanged();
 }
 
-// Kept up whatever "allow" says: controllers that bound this PC can connect even while it is off.
 void RcHostService::connectSignalling()
 {
     if (!m_ws) {
@@ -228,7 +225,7 @@ void RcHostService::connectSignalling()
             RCLOG << "被控端：信令连接已连上";
             emit onlineChanged();
             m_checkStale = true;
-            registerSelf(false);   // catch up on what happened while the connection was down (e.g. a session the backend still remembers)
+            registerSelf();   // catch up on what happened while the connection was down (e.g. a session the backend still remembers)
         });
         connect(m_ws, &WebSocketClient::stompDisconnected, this, [this]() {
             m_subscribed.clear();
@@ -257,20 +254,6 @@ void RcHostService::clearNotice()
 }
 
 // ==================== Settings ====================
-
-void RcHostService::setAllowIncoming(bool allow)
-{
-    if (m_allow == allow) return;
-    m_allow = allow;
-    QSettings(QStringLiteral("Phoenix"), QStringLiteral("Phoenix")).setValue(QStringLiteral("rcHostAllow"), allow);
-    emit localChanged();
-    RCLOG << "「允许别人远程控制本机」改为 " << allow;
-    if (!allow) {
-        rejectPending();
-        if (!m_incomingBound) stopHost(true);
-    }
-    registerSelf(true);   // turning it off also makes the backend end such a session
-}
 
 // The reply of these calls is the same as that of register
 void RcHostService::changeSetting(const QString &path, const QJsonObject &body, std::function<void()> saved)
@@ -303,7 +286,7 @@ void RcHostService::setProtectPassword(const QString &current, const QString &ne
 
 void RcHostService::refresh()
 {
-    if (m_registered) registerSelf(false);   // not registered yet: the retry timer is already on it
+    if (m_registered) registerSelf();   // not registered yet: the retry timer is already on it
 }
 
 // ==================== Signalling ====================
@@ -322,7 +305,7 @@ void RcHostService::onMessage(const QString &destination, const QJsonObject &msg
     if (type == QLatin1String("request")) {
         onRequest(msg);
     } else if (type == QLatin1String("password_changed")) {   // used, or guessed at too often: fetch the new one
-        registerSelf(false);
+        registerSelf();
     } else if (type == QLatin1String("answer") || type == QLatin1String("ice")) {
         routeToPeer(msg);
     } else if (type == QLatin1String("bye")) {
@@ -345,10 +328,6 @@ void RcHostService::onRequest(const QJsonObject &msg)
 {
     const QString sid = msg.value("sessionId").toString();
     if (sid.isEmpty()) return;
-    if (!m_allow && !msg.value("bound").toBool()) {
-        sendSignal(sid, QStringLiteral("bye"));
-        return;
-    }
     // 正常不会有（后端保证同时只被一个人控制）
     stopHost(false);
     clearPending();
@@ -407,7 +386,6 @@ void RcHostService::endIncoming()
 void RcHostService::beginSession(const QJsonObject &request)
 {
     m_hostSession = request.value("sessionId").toString();
-    m_incomingBound = request.value("bound").toBool();
     m_incomingPeerId = request.value("peerCode").toString();
     m_incomingPeerName = request.value("peerName").toString();
     m_incomingSeconds = 0;
@@ -416,7 +394,7 @@ void RcHostService::beginSession(const QJsonObject &request)
     emit incomingChanged();
     emit incomingSecondsChanged();
     RCLOG << "被控开始 session=" << m_hostSession.left(8) << " 对方 " << m_incomingPeerId << " " << m_incomingPeerName
-          << (m_incomingBound ? "（对方已绑定本机）" : request.value("consent").toBool() ? "（本机已同意）" : "（临时密码）");
+          << (request.value("bound").toBool() ? "（对方已绑定本机）" : request.value("consent").toBool() ? "（本机已同意）" : "（临时密码）");
     startHost(request.value("iceServers").toArray());
 }
 
@@ -560,10 +538,10 @@ void RcHostService::buildHostPeer(const QString &why)
                     });
                 }
                 connect(m_host, &RcPeer::fileText, this, [this](const QString &json) {
-                    if ((m_allow || m_incomingBound) && m_fileReceiver && !m_hostSession.isEmpty()) m_fileReceiver->handleText(json);
+                    if (m_fileReceiver && !m_hostSession.isEmpty()) m_fileReceiver->handleText(json);
                 });
                 connect(m_host, &RcPeer::fileData, this, [this](const QByteArray &chunk) {
-                    if ((m_allow || m_incomingBound) && m_fileReceiver && !m_hostSession.isEmpty()) m_fileReceiver->handleData(chunk);
+                    if (m_fileReceiver && !m_hostSession.isEmpty()) m_fileReceiver->handleData(chunk);
                 });
                 connect(m_host, &RcPeer::fileChannelOpenChanged, this, [this](bool open) {
                     if (!open && m_fileReceiver) m_fileReceiver->abort();
@@ -625,10 +603,10 @@ void RcHostService::stopHost(bool notifyPeer)
 
 // 被控端：键鼠通道上来的消息。键鼠事件注入本机；q / screen 是换画质 / 换屏幕；
 // ping 是控制端在量网络来回时间，原样回一个 pong（带同一个编号）。
-// 只在这次被控还在进行、而且「允许」开着（绑定过的不受开关限制）时才理。
+// 只在这次被控还在进行时才理。
 void RcHostService::onHostControl(const QString &message)
 {
-    if ((!m_allow && !m_incomingBound) || m_hostSession.isEmpty() || message.size() > 256) return;
+    if (m_hostSession.isEmpty() || message.size() > 256) return;
     const QJsonObject o = QJsonDocument::fromJson(message.toUtf8()).object();
     const QString t = o.value("t").toString();
     if (t == QLatin1String("ping")) {

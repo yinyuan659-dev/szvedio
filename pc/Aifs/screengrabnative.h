@@ -65,6 +65,8 @@ public:
     Frame &operator=(const Frame &) = delete;
     bool create();
     void destroy();
+    /** 框和说明让不让截屏截到。平时截不到；别人在远程控制本机时要开，不然对方看不见框在哪 */
+    void setCapturable(bool on);
     /** rgb = 0xRRGGBB；screen = 选区所在的屏幕（说明文字不出这块屏幕） */
     void update(const Rect &region, const Rect &screen, unsigned rgb, const std::wstring &label);
 private:
@@ -76,7 +78,9 @@ private:
     std::wstring m_text;
     Size m_labelSize;
     bool m_labelShown = false;
-    bool m_hidden = false;      // 系统支持「不被截屏截到」
+    bool m_canHide = false;     // 系统支持「不被截屏截到」
+    bool m_hidden = false;      // 现在截不到
+    bool m_capturable = false;
     int m_scale = 100;          // 系统缩放百分比
 };
 

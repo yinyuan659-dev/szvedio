@@ -48,6 +48,7 @@ Item {
     signal clearCapturesRequested()         // 画面来源换了（手机 ↔ 远程）：清空截图和慢放
     signal captureSourceRequested(bool remote)              // 截图 / 慢放改从哪边取帧（一定在清空之后发）
     signal slowmoToggleRequested()                          // 慢放：开始录 / 停止录
+    signal screenGrabRequested()                            // 进鼠标抓拍模式
     signal wheelZoomRequested(bool zoomIn, real rx, real ry)   // 滚轮放大：rx / ry = 鼠标在画面区里的位置（0–1）
     signal zoomResetRequested()
     signal mirrorRequested(string mode)
@@ -515,6 +516,7 @@ Item {
                 if (!view.slowmoRecording && !RemoteControlStore.captureReady) view.showHint(I18n.t("rc.snap_wait"))
                 else view.slowmoToggleRequested()
             }
+            onScreenGrabRequested: view.screenGrabRequested()
             onZoomResetRequested: view.zoomResetRequested()
             onMirrorRequested: function(mode) { view.mirrorRequested(mode) }
             onRotateRequested: view.rotateRequested()

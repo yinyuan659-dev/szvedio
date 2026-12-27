@@ -7,14 +7,13 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QKeyEvent>
-#include <QMetaObject>
 #include <QMouseEvent>
+#include <QMutex>
 #include <QSettings>
 #include <QThread>
-#include <QVideoFrameFormat>
 #include <QWindow>
 
-#include <cstring>
+#include <atomic>
 
 #include <gst/gst.h>
 
@@ -89,8 +88,6 @@ private:
 class ScreenGrabWorker : public QThread
 {
 public:
-    explicit ScreenGrabWorker(ScreenGrab *owner) : m_owner(owner) {}
-
     /** 选区多大；空 = 先别抠（正在拉选区） */
     void setRegion(Geo::Size size)
     {
@@ -120,13 +117,9 @@ protected:
             const Geo::Rect rect = Geo::follow(x, y, region, Native::screenAt(x, y));
             const Geo::Size out = Geo::outputSize(region);
             if (!grabber.grab(rect, out)) continue;
-            {
-                // 抠的这一会儿选区换了 / 开始拉新的了：这帧不要，免得混进新选区里
-                QMutexLocker lock(&m_mutex);
-                if (m_region.w != region.w || m_region.h != region.h) continue;
-                store(grabber.bits(), out);
-            }
-            if (m_owner->m_previewOn) preview(grabber.bits(), out);
+            // 抠的这一会儿选区换了 / 开始拉新的了：这帧不要，免得混进新选区里
+            QMutexLocker lock(&m_mutex);
+            if (m_region.w == region.w && m_region.h == region.h) store(grabber.bits(), out);
         }
     }
 
@@ -147,25 +140,12 @@ private:
         gst_sample_unref(sample);
     }
 
-    void preview(const unsigned char *bits, Geo::Size size)
-    {
-        QVideoFrame frame(QVideoFrameFormat(QSize(size.w, size.h), QVideoFrameFormat::Format_BGRX8888));
-        if (!frame.map(QVideoFrame::WriteOnly)) return;
-        uchar *dst = frame.bits(0);
-        const int stride = frame.bytesPerLine(0);
-        const int line = size.w * 4;
-        for (int y = 0; y < size.h; ++y) memcpy(dst + qsizetype(y) * stride, bits + qsizetype(y) * line, size_t(line));
-        frame.unmap();
-        m_owner->deliver(frame);
-    }
-
-    ScreenGrab *m_owner;
     std::atomic<bool> m_stop{false};
     QMutex m_mutex;
     Geo::Size m_region;
 };
 
-// ==================== 主控（都在主线程，除了 deliver）====================
+// ==================== 主控（都在主线程）====================
 
 ScreenGrab *ScreenGrab::instance()
 {
@@ -185,6 +165,7 @@ bool ScreenGrab::start()
     if (m_active) return true;
     const Geo::Rect desktop = Native::virtualScreen();
     int x = 0, y = 0;
+    m_frame.setCapturable(m_frameShared);
     if (desktop.w <= 0 || !Native::cursorPos(&x, &y) || !m_frame.create()) {
         RCLOG << "鼠标抓拍：进不去（拿不到桌面）";
         return false;
@@ -192,18 +173,12 @@ bool ScreenGrab::start()
 
     m_window = new ScreenGrabWindow(this);
     m_window->setGeometry(0, 0, 200, 200);      // 真正的位置和大小下面按物理像素摆
-    // 先弄成透明、摆好位置再显示
-    void *const handle = reinterpret_cast<void *>(m_window->winId());
-    Native::coverWith(handle, desktop);
-    m_window->show();
-    if (!Native::coverWith(handle, desktop)) {
-        RCLOG << "鼠标抓拍：透明窗口没能铺满所有屏幕";     // 还能用，只是没盖到的地方鼠标会点到下面的程序
-    }
+    if (!m_mouseFree) showWindow();
 
     QSettings settings(QStringLiteral("Acard"), QStringLiteral("Aifs"));
     const QSize saved = settings.value(QStringLiteral("screengrab/size"), QSize(640, 360)).toSize();
     m_pressed = false;
-    m_worker = new ScreenGrabWorker(this);
+    m_worker = new ScreenGrabWorker;
     applyRegion(Geo::Size{ saved.width(), saved.height() }, false);
     m_worker->start(QThread::HighPriority);
     m_ticker.start();
@@ -229,19 +204,55 @@ void ScreenGrab::stop()
     m_window->hide();
     m_window->deleteLater();                    // 可能正在它自己的按键事件里
     m_window = nullptr;
-    {
-        QMutexLocker lock(&m_frameMutex);
-        m_latest = QVideoFrame();
-    }
-    if (m_sink) m_sink->setVideoFrame(QVideoFrame());
     setSelecting(false);
     RCLOG << "鼠标抓拍：退出";
     emit activeChanged();
 }
 
+void ScreenGrab::showWindow()
+{
+    // 先弄成透明、摆好位置再显示
+    const Geo::Rect desktop = Native::virtualScreen();
+    void *const handle = reinterpret_cast<void *>(m_window->winId());
+    Native::coverWith(handle, desktop);
+    m_window->show();
+    if (!Native::coverWith(handle, desktop)) {
+        RCLOG << "鼠标抓拍：透明窗口没能铺满所有屏幕";     // 还能用，只是没盖到的地方鼠标会点到下面的程序
+    }
+}
+
+// 只收起接鼠标的那层，抠屏幕的线程照跑，所以录制、慢放都不断
+void ScreenGrab::setMouseFree(bool on)
+{
+    if (m_mouseFree == on) return;
+    m_mouseFree = on;
+    emit mouseFreeChanged();
+    if (!m_active) return;
+    if (on) {
+        m_pressed = false;
+        if (m_selecting) {                      // 正拉到一半：不要了，还用原来的选区
+            applyRegion(m_region, false);
+            setSelecting(false);
+        }
+        m_window->hide();
+    } else {
+        showWindow();
+        takeFocus();
+    }
+    RCLOG << "鼠标抓拍：" << (on ? "鼠标先让出来（有人请求控制本机），录制继续" : "鼠标收回来");
+}
+
+void ScreenGrab::setFrameShared(bool on)
+{
+    if (m_frameShared == on) return;
+    m_frameShared = on;
+    m_frame.setCapturable(on);
+    emit frameSharedChanged();
+}
+
 void ScreenGrab::takeFocus()
 {
-    if (m_window) m_window->requestActivate();
+    if (m_window && !m_mouseFree) m_window->requestActivate();
 }
 
 void ScreenGrab::flash()
@@ -254,18 +265,6 @@ void ScreenGrab::setLabel(const QString &label)
     if (m_label == label) return;
     m_label = label;
     emit labelChanged();
-}
-
-void ScreenGrab::setPreviewOn(bool on)
-{
-    if (m_previewOn == on) return;
-    m_previewOn = on;
-    emit previewOnChanged();
-}
-
-void ScreenGrab::setVideoSink(QObject *sink)
-{
-    m_sink = qobject_cast<QVideoSink *>(sink);
 }
 
 void ScreenGrab::setShown(Geo::Size size)
@@ -364,29 +363,4 @@ void ScreenGrab::tick()
     else if (m_flash.isValid() && m_flash.elapsed() < kFlashMs) color = kGreen;
     else if (RcFrameSource::screenInstance()->newestH264Frame() < 0) color = kAmber;
     m_frame.update(rect, screen, color, m_label.toStdWString());
-}
-
-// ----- 显示：只留最新一帧，主线程来不及取就直接换掉 -----
-
-void ScreenGrab::deliver(const QVideoFrame &frame)
-{
-    {
-        QMutexLocker lock(&m_frameMutex);
-        m_latest = frame;
-    }
-    if (!m_flushPosted.exchange(true)) {
-        QMetaObject::invokeMethod(this, [this]() { flushFrame(); }, Qt::QueuedConnection);
-    }
-}
-
-void ScreenGrab::flushFrame()
-{
-    m_flushPosted = false;
-    QVideoFrame frame;
-    {
-        QMutexLocker lock(&m_frameMutex);
-        frame = m_latest;
-        m_latest = QVideoFrame();
-    }
-    if (m_active && m_sink && frame.isValid()) m_sink->setVideoFrame(frame);
 }

@@ -940,6 +940,8 @@ Rectangle {
     Connections {
         target: EventBus
         function onCaptureTriggered() {
+            // 套索（Q）开着：左键 / 空格截的一定是框里现在的画面，不是慢放停着的那帧
+            if (ScreenGrab.active) captureManager.slowMotionActive = false
             // ⭐ 抓拍时保存当前缩放状态，新 item 将继承这个缩放
             // ⭐ PC等级1(豪华版)：不保存缩放，截图item始终1倍
             var nextIndex = captureManager.count  // 下一个 item 的索引
@@ -3962,17 +3964,16 @@ Rectangle {
                 onZoomResetRequested: mainPage.videoZoom = 1.0      // 平移会跟着被夹回 0
                 onMirrorRequested: function(mode) { mainPage.videoMirrorMode = mode }
                 onRotateRequested: mainPage.videoRotation = (mainPage.videoRotation + 90) % 360
+                onScreenGrabRequested: screenGrabView.toggle()
                 onHoldPhoneRequested: mainPage.holdPhoneLive()
                 onReleasePhoneRequested: mainPage.releasePhoneLive()
                 onClearCapturesRequested: mainPage.clearCapturesForSourceSwitch()
             }
 
             // ============ 鼠标抓拍模式（独立文件 ScreenGrabView.qml，Q 键进出）============
-            //   第三种实时流画面：本机屏幕上跟着鼠标走的选区。没进模式时不显示、不拦事件。
+            //   录本机屏幕上跟着鼠标走的选区，和手机画面、远程画面同时存在；不显示在实时流窗口里，这里只是挂载逻辑。
             ScreenGrabView {
                 id: screenGrabView
-                anchors.fill: parent
-                z: 1050
                 captureCount: captureManager.count
                 slowmoRecording: slowMotionPlayer.isRecording
                 onSourceRequested: function(screen) { mainPage.bindScreenGrab(screen) }
@@ -5959,6 +5960,7 @@ Rectangle {
     }
 
     function bindCaptureSource(remote) {
+        if (ScreenGrab.active) return                   // 鼠标抓拍占着，退出时 bindScreenGrab 会换回来
         if (remote) {
             captureManager.setFrameSourceObject(RcFrames)
             slowMotionPlayer.setFrameSourceObject(RcFrames)
@@ -5970,7 +5972,7 @@ Rectangle {
         }
     }
 
-    // 鼠标抓拍模式进 / 出：截图、慢放换成从本机屏幕选区取帧 / 换回手机。已有的截图不清（每张记着自己的来源）；
+    // 鼠标抓拍模式进 / 出：截图、慢放换成从本机屏幕选区取帧 / 换回手机（远程连着就换回对方画面）。已有的截图不清（每张记着自己的来源）；
     // 慢放里有内容的话也留着，等清空或重新开录才真正换来源（SlowMotionPlayer::setFrameSource）
     function bindScreenGrab(screen) {
         if (slowMotionPlayer.isRecording) slowMotionPlayer.stopRecording()
@@ -5981,8 +5983,8 @@ Rectangle {
             slowmoOffsetY = 0
             captureManager.setFrameSourceObject(ScreenFrames)
             slowMotionPlayer.setFrameSourceObject(ScreenFrames)
-        } else if (!phoneLiveHeld) {                    // 远程连上了就归远程，由它自己换
-            bindCaptureSource(false)
+        } else {
+            bindCaptureSource(RemoteControlStore.liveActive)            // 远程连着就换回对方的画面，否则换回手机
         }
     }
     // 截图格子按哪种镜像显示：屏幕选区的截图不跟手机画面的镜像走。带上张数，删掉一张、后面的往前挪时会重算

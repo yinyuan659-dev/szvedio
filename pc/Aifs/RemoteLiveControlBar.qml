@@ -10,9 +10,9 @@ import QtQuick.Layouts
 // 会话的事只读写 RemoteControlStore；截图、慢放、镜像这些和手机共用的，只发信号，由 RemoteLiveView 往外转。
 // 不碰 MainPage，也不碰手机那两排。
 //
-// 从左到右（12-24 用户定的）：正在控制 → 画质 → 键鼠控制 →（屏幕）→ 截图 → 慢放 → 镜像 → 旋转 →（倍数）→
+// 从左到右（12-24 用户定的）：正在控制 → 画质 → 键鼠控制 →（屏幕）→ 截图 → 慢放 → 鼠标抓拍 → 镜像 → 旋转 →（倍数）→
 // 全屏 → 传文件 → Ctrl+Alt+Del → 断开。半透明，没有底条。
-// 放不下时先藏「正在控制」，再把 镜像 / 旋转 / 恢复大小 / 传文件 / Ctrl+Alt+Del 收进「更多」，再窄连「全屏」也收进去。
+// 放不下时先藏「正在控制」，再把 鼠标抓拍 / 镜像 / 旋转 / 恢复大小 / 传文件 / Ctrl+Alt+Del 收进「更多」，再窄连「全屏」也收进去。
 // 帧率、分辨率、线路、网络、对方识别码不在这一排：点画面右上角的 ⓘ 看（RemoteLiveView）。
 RowLayout {
     id: bar
@@ -30,6 +30,7 @@ RowLayout {
     signal disconnectRequested()        // 点了「断开」（要不要先问一句由 RemoteLiveView 定）
     signal captureRequested()
     signal slowmoRequested()            // 开始录 / 停止录
+    signal screenGrabRequested()        // 进鼠标抓拍模式（键鼠控制开着时 Q 是发给对方的，所以要有按钮）
     signal zoomResetRequested()
     signal mirrorRequested(string mode)
     signal rotateRequested()
@@ -37,7 +38,7 @@ RowLayout {
     readonly property bool menuOpen: qualityMenu.visible || mirrorMenu.visible || moreMenu.visible
     // 全部按钮排开要多宽（按钮藏着时 implicitWidth 也有值）
     readonly property real fullWidth: {
-        var list = [qualityBtn, inputBtn, snapBtn, slowmoBtn, mirrorBtn, rotateBtn, fullscreenBtn, fileBtn, cadBtn, leaveBtn]
+        var list = [qualityBtn, inputBtn, snapBtn, slowmoBtn, grabBtn, mirrorBtn, rotateBtn, fullscreenBtn, fileBtn, cadBtn, leaveBtn]
         if (RemoteControlStore.screenCount > 1) list.push(screenBtn)
         if (viewZoom > 1.0) list.push(zoomBtn)
         var w = spacing * (list.length - 1)
@@ -65,7 +66,7 @@ RowLayout {
 
     // 「更多」里的项：宽的时候都有自己的按钮，这个菜单不出现
     function moreOptions() {
-        var out = mirrorOptions()
+        var out = [{ label: I18n.t("sg.title"), value: "grab" }].concat(mirrorOptions())
         out.push({ label: I18n.t("rc.rotate"), value: "rotate" })
         if (viewZoom > 1.0) out.push({ label: I18n.t("rc.zoom_reset"), value: "zoom" })
         if (tiny) out.push({ label: RemoteControlStore.fullscreen ? I18n.t("rc.exit_fullscreen") : I18n.t("rc.fullscreen"), value: "fullscreen" })
@@ -75,7 +76,8 @@ RowLayout {
     }
 
     function runMore(v) {
-        if (v === "rotate") rotateRequested()
+        if (v === "grab") screenGrabRequested()
+        else if (v === "rotate") rotateRequested()
         else if (v === "zoom") zoomResetRequested()
         else if (v === "fullscreen") RemoteControlStore.fullscreen = !RemoteControlStore.fullscreen
         else if (v === "file") RemoteControlStore.pickFiles()
@@ -167,6 +169,14 @@ RowLayout {
             bar.slowmoRequested()
             bar.acted()
         }
+    }
+
+    // 点完不调 acted()：键盘焦点要留给抓拍模式
+    LiveBarButton {
+        id: grabBtn
+        visible: bar.roomy
+        label: I18n.t("sg.title")
+        onClicked: bar.screenGrabRequested()
     }
 
     LiveBarButton {
@@ -267,7 +277,7 @@ RowLayout {
             currentValue: bar.viewMirror
             onPicked: function(v) {
                 bar.runMore(v)
-                bar.acted()
+                if (v !== "grab") bar.acted()
             }
         }
     }

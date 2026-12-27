@@ -26,14 +26,13 @@ class WebSocketClient;
  * Signalling: its own WebSocket connection (clientType=rchost) on /topic/pc/{pcDeviceId}/rc.
  *
  * Who may connect (the backend decides, see RemoteControlService; rules of 2026-12-24):
- *   - a controller that bound this PC with its ID + protection password: connects directly, nobody is asked, and
- *     the "allow" switch does not apply. The protection password belongs to this computer (not to the PC account
+ *   - a controller that bound this PC with its ID + protection password: connects directly, nobody is asked,. The protection password belongs to this computer (not to the PC account
  *     logged in on it), has no default and is set here; changing it cuts off everyone who bound this PC;
  *   - ID + this PC's temporary password (6 random digits, shown here, replaced after every use; replacing it by hand
  *     needs the protection password): connects directly;
  *   - ID only: the request arrives with consent=true and the person at this PC has to accept (pending* below)
  *     before anything is captured or sent.
- *   The last two only while "allow" is on (it is on by default).
+ * There is no switch to turn this off any more (12-27): being reachable is always on.
  *
  * The media connection itself is RcPeer(Host); RcBackend is the controlling side and no longer hosts.
  */
@@ -42,7 +41,6 @@ class RcHostService : public QObject
     Q_OBJECT
     Q_PROPERTY(bool online READ online NOTIFY onlineChanged)                      // registered and the signalling connection is up
     Q_PROPERTY(QString localId READ localId NOTIFY localChanged)
-    Q_PROPERTY(bool allowIncoming READ allowIncoming NOTIFY localChanged)
     Q_PROPERTY(QString tempPassword READ tempPassword NOTIFY localChanged)
     // This PC's protection password: "set" / "unset"; empty = not known yet, or the server is too old to have it
     Q_PROPERTY(QString protect READ protect NOTIFY localChanged)
@@ -64,7 +62,6 @@ public:
 
     bool online() const { return m_registered && m_wsUp; }
     QString localId() const { return m_localId; }
-    bool allowIncoming() const { return m_allow; }
     QString tempPassword() const { return m_tempPassword; }
     QString protect() const { return m_protect; }
     QString errorKey() const { return m_errorKey; }
@@ -80,7 +77,6 @@ public:
 
     /** Call once when the program starts (no login needed). */
     Q_INVOKABLE void start();
-    Q_INVOKABLE void setAllowIncoming(bool allow);
     /** A new temporary password; needs this PC's protection password. */
     Q_INVOKABLE void refreshPassword(const QString &protectPassword);
     /** Set this PC's protection password, or change it (then current is needed). protectSaved() when done, else errorKey. */
@@ -110,7 +106,7 @@ private:
     void changeSetting(const QString &path, const QJsonObject &body, std::function<void()> saved = nullptr);
     void sendSignal(const QString &sessionId, const QString &type, QJsonObject extra = QJsonObject());
 
-    void registerSelf(bool sendAllow);
+    void registerSelf();
     void applyLocal(const QJsonObject &body);
     void setRegistered(bool registered);
     void connectSignalling();
@@ -140,7 +136,6 @@ private:
     QString m_key;           // device key; never logged
     QString m_subscribed;
     QString m_localId;
-    bool m_allow = true;
     QString m_tempPassword;  // never logged
     QString m_protect;
     QString m_errorKey;
@@ -162,7 +157,6 @@ private:
     // Current session
     RcPeer *m_host = nullptr;
     QString m_hostSession;
-    bool m_incomingBound = false;    // the controller is a bound one: turning "allow" off does not end it
     QString m_incomingPeerId;
     QString m_incomingPeerName;
     int m_incomingSeconds = 0;
