@@ -339,6 +339,10 @@ public class Agent {
     @Column(name = "perm_pc_rename")
     private Boolean permPcRename = false;
 
+    /** 查看 PC 账号密码：0=无（默认，NULL 同）1=名下（自己开通 / 操作过的 PC 账号）2=全网 */
+    @Column(name = "perm_pc_password")
+    private Integer permPcPassword = 0;
+
     // ========== 子帐户管理（iOS 管理端的登录账号） ==========
     // 二级代理能不能自己开 / 改子帐户。NULL 兜底 true = 默认能开，总后台「客户管理→权限」可单独关掉某个代理。
     @Column(name = "can_manage_sub_accounts")
@@ -751,6 +755,9 @@ public class Agent {
     public boolean getPermPcRename() { return SubAccountContext.limit(id, "permPcRename", Boolean.TRUE.equals(permPcRename)); }
     public void setPermPcRename(Boolean v) { this.permPcRename = v; }
 
+    public int getPermPcPassword() { return SubAccountContext.limitScope(id, "permPcPassword", permPcPassword == null ? 0 : permPcPassword, 0); }
+    public void setPermPcPassword(Integer v) { this.permPcPassword = v; }
+
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
 
@@ -769,6 +776,7 @@ public class Agent {
         m.put("permSrsNodes", getPermSrsNodes());
         m.put("permLoginMode", getPermLoginMode());
         m.put("permPcRename", getPermPcRename());
+        m.put("permPcPassword", getPermPcPassword());
         m.put("canResetAllMembers", getCanResetAllMembers());
         m.put("canRemarkAllMembers", getCanRemarkAllMembers());
         m.put("canBanAllMembers", getCanBanAllMembers());

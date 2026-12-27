@@ -1259,7 +1259,7 @@ public class AdminController {
     /**
      * 总后台功能下放给子代理：只改 body 里带的键。
      * POST /api/admin/agents/{id}/extra-permissions
-     * Body: { permResetOverride: 0|1|2, permStreamNode: 0|1|2, permSrtFullScope: 1|2, permLv5Scope: 1|2,
+     * Body: { permResetOverride: 0|1|2, permStreamNode: 0|1|2, permPcPassword: 0|1|2, permSrtFullScope: 1|2, permLv5Scope: 1|2,
      *         permMessages, permAppOps, permSrtNodes, permSrtParams, permSrsNodes }
      */
     @PostMapping("/agents/{id}/extra-permissions")
@@ -1267,11 +1267,15 @@ public class AdminController {
         try {
             Agent agent = agentRepository.findById(id)
                     .orElseThrow(() -> new RuntimeException("客户不存在"));
-            for (String k : new String[]{"permResetOverride", "permStreamNode"}) {
+            for (String k : new String[]{"permResetOverride", "permStreamNode", "permPcPassword"}) {
                 if (!request.containsKey(k)) continue;
                 int v = request.get(k) instanceof Number n ? n.intValue() : Integer.parseInt(String.valueOf(request.get(k)));
                 if (v < 0 || v > 2) return ResponseEntity.badRequest().body(Map.of("error", k + " 只能是 0/1/2"));
-                if ("permResetOverride".equals(k)) agent.setPermResetOverride(v); else agent.setPermStreamNode(v);
+                switch (k) {
+                    case "permResetOverride" -> agent.setPermResetOverride(v);
+                    case "permStreamNode" -> agent.setPermStreamNode(v);
+                    default -> agent.setPermPcPassword(v);
+                }
             }
             for (String k : new String[]{"permSrtFullScope", "permLv5Scope"}) {
                 if (!request.containsKey(k)) continue;

@@ -256,7 +256,7 @@ public class TransferService {
      */
     @Transactional
     public Map<String, Object> transferDirectByAgent(Long agentId, String usernameA, String usernameB, String remark, String ipAddress,
-                                                     boolean carryTraffic) {
+                                                     boolean carryTraffic, String remarkA, String remarkB) {
         Agent agent = agentRepository.findById(agentId)
                 .orElseThrow(() -> new RuntimeException("代理不存在"));
         
@@ -289,6 +289,19 @@ public class TransferService {
         
         // 执行移机（§94 三端移机改读该代理 canTransferCrossPlatform，不再读全局 agent 开关）
         Map<String, Object> result = doTransfer(usernameA, usernameB, agent.getCanTransferCrossPlatform(), carryTraffic);
+        
+        // 移机后更新两个账号的备注（留空不改；库里这一列最多 500 字）
+        if ((remarkA != null && remarkA.trim().length() > 500) || (remarkB != null && remarkB.trim().length() > 500)) {
+            throw new RuntimeException("账号备注最多 500 字");
+        }
+        if (remarkA != null && !remarkA.trim().isEmpty()) {
+            userA.setRemark(remarkA.trim());
+            userRepository.save(userA);
+        }
+        if (remarkB != null && !remarkB.trim().isEmpty()) {
+            userB.setRemark(remarkB.trim());
+            userRepository.save(userB);
+        }
         
         // 自动扣减配额
         agent.setQuotaTransfer(agent.getQuotaTransfer() - 1);

@@ -39,7 +39,7 @@ final class AuthStore: ObservableObject {
     func scope(_ key: String) -> Int { return permissions[key] ?? 0 }
 
     var canSearchMember: Bool { return can("canManageMembers") || can("canActivateMembers") }
-    var canPcPage: Bool { return can("canUsePc") || can("canChangePcLevel") || can("canChangePcExpire") || can("permPcRename") }
+    var canPcPage: Bool { return can("canUsePc") || can("canChangePcLevel") || can("canChangePcExpire") || can("permPcRename") || can("permPcPassword") }
     var canDevicePage: Bool { return scope("permResetOverride") > 0 || scope("permStreamNode") > 0 }
 
     // MARK: - 资料

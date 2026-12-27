@@ -164,7 +164,8 @@ enum SubPermSpec {
             SubPerm(key: "canUsePc", label: "操作 PC 端", kind: .toggle),
             SubPerm(key: "canChangePcLevel", label: "改 PC 等级", kind: .toggle),
             SubPerm(key: "canChangePcExpire", label: "延长 PC 时间", kind: .toggle),
-            SubPerm(key: "permPcRename", label: "PC 账号改名", kind: .toggle)
+            SubPerm(key: "permPcRename", label: "PC 账号改名", kind: .toggle),
+            SubPerm(key: "permPcPassword", label: "查看 PC 密码", kind: .scope(min: 0, labels: 无名下全网))
         ]),
         SubPermGroup(title: "流量", items: [
             SubPerm(key: "canUseSrtPoints", label: "充值流量", kind: .toggle),

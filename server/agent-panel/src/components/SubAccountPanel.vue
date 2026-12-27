@@ -126,7 +126,8 @@ const GROUPS = [
     { key: 'canUsePc', label: 'PC 升级', hint: '升至尊版、开 PC原画质，扣二级代理的配额' },
     { key: 'canChangePcLevel', label: '改PC等级' },
     { key: 'canChangePcExpire', label: '改PC到期时间' },
-    { key: 'permPcRename', label: '修改PC账号' }
+    { key: 'permPcRename', label: '修改PC账号' },
+    { key: 'permPcPassword', label: '查看PC密码', options: [{ value: 0, label: '无' }, ...SCOPE_01], hint: '名下 = 自己开通 / 操作过的 PC 账号' }
   ] },
   { title: '设备 / 留言 / 日志', items: [
     { key: 'permResetOverride', label: '设备重置', options: [{ value: 0, label: '无' }, ...SCOPE_01], hint: '重置设备覆盖 / 重置芯片 / 退出程序' },

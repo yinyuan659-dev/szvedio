@@ -79,7 +79,7 @@ class TransferGuardTest {
     }
 
     private Map<String, Object> direct() {
-        return service.transferDirectByAgent(5L, "YYDS1112", "zj943102", null, "127.0.0.1", false);
+        return service.transferDirectByAgent(5L, "YYDS1112", "zj943102", null, "127.0.0.1", false, null, null);
     }
 
     /** 被拦下时两个账号、配额、日志都不能动 */
@@ -144,6 +144,16 @@ class TransferGuardTest {
         assertNull(in.getOldExpireAt());
         assertEquals(expire, in.getNewExpireAt());
         assertTrue(in.getRemark().contains("zj943102(试用) -> zj943102(超高帧)"), in.getRemark());
+    }
+
+    @Test
+    void 移机时重新备注两个账号_留空不改() {
+        member(a, 1252L, now.plusDays(200));
+        a.setRemark("张三");
+        b.setRemark("旧备注");
+        service.transferDirectByAgent(5L, "YYDS1112", "zj943102", null, "127.0.0.1", false, "  ", " 李四 ");
+        assertEquals("张三", a.getRemark());
+        assertEquals("李四", b.getRemark());
     }
 
     @Test

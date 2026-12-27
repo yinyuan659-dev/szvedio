@@ -224,6 +224,8 @@
                 >
                   修改账号
                 </el-button>
+                <!-- 总后台客户管理→权限「查看PC密码」：无 / 名下 / 全网，每行能不能看由后端定 -->
+                <el-button v-if="row.canViewPassword" size="small" @click="showPcPassword(row)">密码</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -549,7 +551,7 @@ const upgradeDialog = reactive({
 // §59d 操作列宽度：按已开通的权限动态加宽
 const pcOpsColWidth = computed(() =>
   250 + (userStore.canChangePcLevel ? 76 : 0) + (userStore.canChangePcExpire ? 90 : 0)
-  + (userStore.hasPerm('permPcRename') ? 90 : 0))
+  + (userStore.hasPerm('permPcRename') ? 90 : 0) + (userStore.hasPerm('permPcPassword') ? 64 : 0))
 
 const pcRenameRef = ref(null)
 
@@ -769,7 +771,10 @@ const loadPcUsers = async () => {
       activationExpireAt: u.pcActivationExpireAt,
       supremeValid: u.pcActivationLevel === 2 && u.pcActivationValid === true,
       pcOriginalActive: u.pcOriginalActive === true,
-      pcOriginalExpireAt: u.pcOriginalExpireAt
+      pcOriginalExpireAt: u.pcOriginalExpireAt,
+      canViewPassword: u.canViewPassword === true,
+      passwordPlain: u.passwordPlain,
+      secondaryPasswordPlain: u.secondaryPasswordPlain
     }))
     userPagination.total = res.totalElements || 0
   } catch (e) {
@@ -783,6 +788,14 @@ const handlePcSearch = (params) => {
   pcSearch = params
   userPagination.page = 1
   loadPcUsers()
+}
+
+const showPcPassword = (row) => {
+  ElMessageBox.alert(
+    `登录密码：${row.passwordPlain || '（未记录）'}\n二级密码：${row.secondaryPasswordPlain || '（未开启）'}`,
+    `PC 账号密码 - ${row.nickname || '该账号'}`,
+    { confirmButtonText: '知道了', customStyle: { whiteSpace: 'pre-line' } }
+  ).catch(() => {})
 }
 
 // 显示升级对话框

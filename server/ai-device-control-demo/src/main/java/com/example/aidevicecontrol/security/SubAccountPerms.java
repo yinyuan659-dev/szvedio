@@ -49,6 +49,7 @@ public final class SubAccountPerms {
             sw("canChangePcLevel", 0),
             sw("canChangePcExpire", 0),
             sw("permPcRename", 0),
+            new Spec("permPcPassword", 0, 2, 0),
             new Spec("permResetOverride", 0, 2, 0),
             new Spec("permStreamNode", 0, 2, 0),
             sw("permMessages", 0),
@@ -106,6 +107,7 @@ public final class SubAccountPerms {
         m.put("canChangePcLevel", b(a.getCanChangePcLevel()));
         m.put("canChangePcExpire", b(a.getCanChangePcExpire()));
         m.put("permPcRename", b(a.getPermPcRename()));
+        m.put("permPcPassword", a.getPermPcPassword());
         m.put("permResetOverride", a.getPermResetOverride());
         m.put("permStreamNode", a.getPermStreamNode());
         m.put("permMessages", b(a.getPermMessages()));

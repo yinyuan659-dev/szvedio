@@ -360,6 +360,14 @@
           <el-switch v-model="permissionForm.permPcRename" active-text="开启" inactive-text="关闭" />
           <div style="font-size: 12px; color: #909399; margin-top: 5px;">「PC激活码」页搜到的 PC 账号可改登录名 / 昵称（可顺带改登录密码），应对泄露的 PC 账号；全网 PC 账号，改账号或密码后旧账号立即下线</div>
         </el-form-item>
+        <el-form-item label="查看PC密码">
+          <el-radio-group v-model="permissionForm.permPcPassword">
+            <el-radio-button :value="0">无</el-radio-button>
+            <el-radio-button :value="1">名下</el-radio-button>
+            <el-radio-button :value="2">全网</el-radio-button>
+          </el-radio-group>
+          <div style="font-size: 12px; color: #909399; margin-top: 5px;">默认无。PC 账号的登录密码、二级密码（用户开启了才有）；名下 = 该代理开通 / 操作过的 PC 账号，全网 = 搜得到的都能看</div>
+        </el-form-item>
         <el-form-item label="SRT 节点管理">
           <el-switch v-model="permissionForm.permSrtNodes" active-text="开启" inactive-text="关闭" />
         </el-form-item>
@@ -695,6 +703,7 @@ const permissionForm = reactive({
   permSrsNodes: false,
   permLoginMode: false,
   permPcRename: false,
+  permPcPassword: 0,             // 查看 PC 账号密码：0 无 / 1 名下 / 2 全网
   canManageSubAccounts: true,    // 子帐户管理（默认开启）
   // 重置密码 / 备注 / 封禁 / 移机记录 的全网范围（默认关 = 只能操作自己名下的会员，每项单独开）
   canResetAllMembers: false,
@@ -914,7 +923,7 @@ const showPermissionDialog = (agent) => {
   for (const k of EXTRA_PERM_KEYS) {
     if (k === 'canManageSubAccounts') permissionForm[k] = agent[k] !== false   // 默认开启
     else if (k === 'permLv5Scope') permissionForm[k] = Number(agent[k]) === 2 ? 2 : 1
-    else permissionForm[k] = (k === 'permResetOverride' || k === 'permStreamNode') ? (Number(agent[k]) || 0) : agent[k] === true
+    else permissionForm[k] = ['permResetOverride', 'permStreamNode', 'permPcPassword'].includes(k) ? (Number(agent[k]) || 0) : agent[k] === true
   }
   nextTick(() => { extraPermLoading = false })
   permissionForm.canManageMembers = agent.canManageMembers !== false        // §56.29 NULL/undefined 视为开启
@@ -1018,7 +1027,7 @@ watch(() => permissionForm.canTransferCrossPlatform, async (newVal) => {
 })
 
 // 总后台功能下放：切换即自动保存（打开弹框回填时不保存）
-const EXTRA_PERM_KEYS = ['permResetOverride', 'permStreamNode', 'permLv5Scope', 'permMessages', 'permAppOps', 'permSrtNodes', 'permSrtParams', 'permSrsNodes', 'permLoginMode', 'permPcRename', 'canManageSubAccounts',
+const EXTRA_PERM_KEYS = ['permResetOverride', 'permStreamNode', 'permLv5Scope', 'permMessages', 'permAppOps', 'permSrtNodes', 'permSrtParams', 'permSrsNodes', 'permLoginMode', 'permPcRename', 'permPcPassword', 'canManageSubAccounts',
   'canResetAllMembers', 'canRemarkAllMembers', 'canBanAllMembers', 'canViewAllTransferLog', 'canUpgradeAllMembers', 'canRechargeAllMembers']
 let extraPermLoading = false
 for (const key of EXTRA_PERM_KEYS) {

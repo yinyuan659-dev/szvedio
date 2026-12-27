@@ -68,6 +68,7 @@ struct ActivateView: View {
     init(member: Member?, onDone: @escaping () -> Void = {}) {
         _member = State(initialValue: member)
         _remark = State(initialValue: member?.remark ?? "")
+        _level = State(initialValue: Self.startLevel(member))
         fixed = member != nil
         self.onDone = onDone
     }
@@ -79,20 +80,25 @@ struct ActivateView: View {
             }
             if let member = member {
                 MemberSummary(member: member)
+                options(member)
                 if member.activated && member.canDailyTrial {
                     trialOptions(member)
-                } else if member.activated {
-                    Section {
-                        Text((member.dailyTrialBlock ?? "该会员已经开通") + "。要改等级请用「升级」。").foregroundColor(.secondary)
-                    }
-                } else {
-                    options(member)
                 }
             }
+        }
+        .onChange(of: member?.id) { _ in
+            codeType = 1
+            level = Self.startLevel(member)
         }
         .navigationTitle("开通会员")
         .navigationBarTitleDisplayMode(.inline)
         .feedback(runner)
+    }
+
+    /// 已开通的默认选原等级（= 续费），免得一点就把等级改低了
+    private static func startLevel(_ member: Member?) -> Int {
+        guard let m = member, m.activated, (1...m.maxLevel).contains(m.level) else { return 1 }
+        return m.level
     }
 
     private func usesOtgQuota(_ member: Member) -> Bool { return member.isOtg && codeType == 1 }
@@ -109,13 +115,15 @@ struct ActivateView: View {
     @ViewBuilder
     private func options(_ member: Member) -> some View {
         Section {
-            Picker("类型", selection: $codeType) {
-                Text("正式 1 年").tag(1)
-                Text("日试用 1 天").tag(3)
-            }
-            .pickerStyle(.segmented)
-            .onChange(of: codeType) { _ in
-                if !levels(member).contains(level) { level = 4 }
+            if !member.activated {
+                Picker("类型", selection: $codeType) {
+                    Text("正式 1 年").tag(1)
+                    Text("日试用 1 天").tag(3)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: codeType) { _ in
+                    if !levels(member).contains(level) { level = 4 }
+                }
             }
             Picker("等级", selection: $level) {
                 ForEach(levels(member), id: \.self) { item in
@@ -131,13 +139,14 @@ struct ActivateView: View {
             Text(usesOtgQuota(member) ? "该账号是 OTG 专版，扣 OTG 配额。" : (auth.isAgent ? "扣你的配额。" : "扣所属二级代理的配额。"))
         }
         Section {
-            SubmitButton(title: "开通", disabled: remaining(member, level) <= 0 || remark.trimmed.isEmpty) { confirm(member) }
+            SubmitButton(title: member.activated ? (level == member.level ? "续费" : "开通（改等级）") : "开通",
+                        disabled: remaining(member, level) <= 0 || remark.trimmed.isEmpty) { confirm(member) }
         } footer: {
             if remark.trimmed.isEmpty { Text("请先填写备注。") }
         }
     }
 
-    /// 已开通的会员：只能开日试用，叠加 1 天全部档位，原等级和到期不动
+    /// 已开通的会员开日试用：叠加 1 天全部档位，原等级和到期不动
     @ViewBuilder
     private func trialOptions(_ member: Member) -> some View {
         Section {
@@ -176,10 +185,28 @@ struct ActivateView: View {
     private func confirm(_ member: Member) {
         let period = codeType == 3 ? "日试用 1 天" : "正式 1 年"
         let quotaName = codeType == 3 ? "日试用" : (usesOtgQuota(member) ? "OTG-\(level)" : Level.name(level))
-        runner.ask("给 \(member.nickname) 开通？",
-                   message: "\(Level.name(level))，\(period)。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
-                   button: "确认开通") {
-            submit(member, level: level, codeType: codeType)
+
+        if member.activated && codeType == 1 && level == member.level {
+            // 同等级续费
+            runner.ask("给 \(member.nickname) 续费？",
+                       message: "\(Level.name(level))，续期 1 年（在原到期时间上累加）。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
+                       button: "确认续费") {
+                submit(member, level: level, codeType: codeType)
+            }
+        } else if member.activated && codeType == 1 && level != member.level {
+            // 不同等级，覆盖
+            runner.ask("给 \(member.nickname) 更换等级？",
+                       message: "\(Level.name(member.level)) → \(Level.name(level))，按新等级计算 1 年，覆盖原等级。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
+                       button: "确认开通") {
+                submit(member, level: level, codeType: codeType)
+            }
+        } else {
+            // 新开通 或 日试用
+            runner.ask("给 \(member.nickname) 开通？",
+                       message: "\(Level.name(level))，\(period)。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
+                       button: "确认开通") {
+                submit(member, level: level, codeType: codeType)
+            }
         }
     }
 

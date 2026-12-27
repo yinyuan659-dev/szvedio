@@ -1052,10 +1052,17 @@ public class MemberService {
             String block = dailyTrialBlockReason(agent, user);
             if (block != null) throw new RuntimeException(block);
             trialCardOnMember = user.isActivationValid();
-        } else if (user.isActivationValid() && !referralTrialOverride) {
-            throw new RuntimeException("该用户已激活，如需修改等级请使用「改等级」功能");
         }
         checkLv5Scope(agent, user, level);
+        // 12-26：没到期的会员也能再开。同等级 = 续费，在原到期时间上加 1 年；等级不同 = 按新等级从现在算 1 年，覆盖原来的
+        Integer oldLevel = user.getActivationLevel();
+        boolean reopen = codeType == ActivationCode.CODE_TYPE_NORMAL && user.isActivationValid() && !referralTrialOverride;
+        boolean isRenewal = reopen && level.equals(oldLevel);
+        boolean isLevelChange = reopen && !isRenewal;
+        // 再开会换激活码、归属跟着变，所以别的代理名下没到期的会员不能动（和改等级 / 日试用同口径，开了「升级」全网权限的可以）
+        if (reopen && !agent.getCanUpgradeAllMembers() && !memberOwnership.isOwn(agentId, user) && !memberOwnership.isUnowned(user)) {
+            throw new RuntimeException("该会员在别的代理名下、还没到期，不能续费或改等级（需要总后台给你开「升级」的全网权限）");
+        }
         
         // 计算到期时间
         LocalDateTime now = LocalDateTime.now();
@@ -1063,8 +1070,10 @@ public class MemberService {
         if (codeType == ActivationCode.CODE_TYPE_DAILY_TRIAL) {
             int dailyTrialHours = systemConfigService.getInt(SystemConfigService.DAILY_TRIAL_HOURS, 24);  // 日试用时长（小时），总后台可配，默认24
             expireAt = now.plusHours(dailyTrialHours);  // 日试用码：可配小时数（默认24小时=1天）
+        } else if (isRenewal) {
+            expireAt = user.getActivationExpireAt().plusDays(userExpireDays);
         } else {
-            expireAt = now.plusDays(userExpireDays);  // 普通激活码1年
+            expireAt = now.plusDays(userExpireDays);  // 新开通 或 改等级 = 从现在算1年
         }
         LocalDateTime codeExpireAt = now.plusDays(codeExpireDays);
         
@@ -1169,10 +1178,17 @@ public class MemberService {
         log.setOperatorName(agent.getNickname() != null ? agent.getNickname() : agent.getUsername());
         log.setOperatorType("AGENT");
         log.setIpAddress(ipAddress);
-        String remarkStr = codeType == ActivationCode.CODE_TYPE_DAILY_TRIAL ?
-                (trialCardOnMember ? "会员叠加日试用（消耗日试用配额，原等级" + getLevelName(user.getActivationLevel()) + "、到期时间不变）"
-                        : "代理后台日试用激活（消耗日试用配额，有效期1天）") :
-                "代理后台直接激活（消耗" + quotaName + "配额，有效期1年）";
+        String remarkStr;
+        if (codeType == ActivationCode.CODE_TYPE_DAILY_TRIAL) {
+            remarkStr = trialCardOnMember ? "会员叠加日试用（消耗日试用配额，原等级" + getLevelName(user.getActivationLevel()) + "、到期时间不变）"
+                    : "代理后台日试用激活（消耗日试用配额，有效期1天）";
+        } else if (isRenewal) {
+            remarkStr = "代理后台续费（同等级" + quotaName + "，在原到期时间上累加1年，消耗" + quotaName + "配额）";
+        } else if (isLevelChange) {
+            remarkStr = "代理后台改等级（原" + getLevelName(oldLevel) + "→" + getLevelName(level) + "，按新等级计算1年，覆盖原等级，消耗" + quotaName + "配额）";
+        } else {
+            remarkStr = "代理后台直接激活（消耗" + quotaName + "配额，有效期1年）";
+        }
         if (remark != null && !remark.trim().isEmpty()) remarkStr = remarkStr + " | 备注: " + remark.trim();
         log.setRemark(remarkStr.length() > 200 ? remarkStr.substring(0, 200) : remarkStr);   // 这一列最多 200 字，备注长了以前会整个开通失败
         memberChangeLogRepository.save(log);
@@ -1197,7 +1213,19 @@ public class MemberService {
             result.put("trialCard", true);
             result.put("message", "日试用已开通，全部档位可用到 " + expireAt.format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
                     + "；原来的" + getLevelName(user.getActivationLevel()) + "会员和到期时间不变，已消耗1个日试用配额");
-        } else result.put("message", codeTypeName + "激活成功（" + getLevelName(level) + "），有效期" + validPeriod + "，已消耗1个" + quotaName + "配额");
+        } else if (isRenewal) {
+            result.put("renewal", true);
+            result.put("message", "续费成功（" + getLevelName(level) + "），到期时间延长至 "
+                    + expireAt.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                    + "，已消耗1个" + quotaName + "配额");
+        } else if (isLevelChange) {
+            result.put("levelChange", true);
+            result.put("message", "改等级成功（" + getLevelName(level) + "），新到期时间 "
+                    + expireAt.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                    + "，已消耗1个" + quotaName + "配额");
+        } else {
+            result.put("message", codeTypeName + "激活成功（" + getLevelName(level) + "），有效期" + validPeriod + "，已消耗1个" + quotaName + "配额");
+        }
         return result;
     }
     

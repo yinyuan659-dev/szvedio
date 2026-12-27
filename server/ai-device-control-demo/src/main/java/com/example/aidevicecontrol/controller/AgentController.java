@@ -541,6 +541,8 @@ public class AgentController {
             String usernameA = str(request.get("usernameA"));
             String usernameB = str(request.get("usernameB"));
             String remark = str(request.get("remark"));
+            String remarkA = str(request.get("remarkA"));
+            String remarkB = str(request.get("remarkB"));
             boolean carryTraffic = carryTraffic(request);
             
             if (usernameA == null || usernameB == null) {
@@ -551,7 +553,7 @@ public class AgentController {
             String ipAddress = getClientIp(httpRequest);
             
             Map<String, Object> result = transferService.transferDirectByAgent(
-                    agentId, usernameA, usernameB, remark, ipAddress, carryTraffic);
+                    agentId, usernameA, usernameB, remark, ipAddress, carryTraffic, remarkA, remarkB);
             return ResponseEntity.ok(result);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
@@ -1314,7 +1316,7 @@ public class AgentController {
      * PC 账号列表（分页，带搜索条件，见 AgentSearchQuery）。没写关键词 = 自己开通 / 操作过的；写了 = 昵称 / 账号搜全网。
      * level：2 至尊版 / 1 豪华版；status：valid 至尊版有效 / expired 已过期 / original 开了 PC原画质；
      * timeField：created 注册 / activated 开通 / expire 到期 / login 最近登录。
-     * 备注、设备号、开通时间只有自己开通 / 操作过的才返回。
+     * 备注、设备号、开通时间只有自己开通 / 操作过的才返回；密码按 permPcPassword（0 无 / 1 名下 / 2 全网）返回。
      */
     @GetMapping("/pc-codes/users")
     public ResponseEntity<?> getPcUsers(
@@ -1324,6 +1326,8 @@ public class AgentController {
             @RequestHeader("Authorization") String authHeader) {
         try {
             Long agentId = getAgentIdFromToken(authHeader);
+            int pwdScope = agentRepository.findById(agentId)
+                    .orElseThrow(() -> new RuntimeException("代理不存在")).getPermPcPassword();
             Page<User> users = userRepository.findAll(AgentSearchSpecifications.pcUsers(agentId, AgentSearchQuery.of(params)),
                     AgentLogService.newest(page, size));
             java.util.Set<Long> own = new java.util.HashSet<>();
@@ -1346,6 +1350,7 @@ public class AgentController {
                     m.put("createdAt", u.getCreatedAt());
                     m.put("lastLoginAt", u.getLastLoginAt());
                 }
+                putPcPassword(m, u, pwdScope, own.contains(u.getId()));
                 return m;
             }).toList();
             return ResponseEntity.ok(Map.of("content", content, "totalElements", users.getTotalElements(),
@@ -1353,6 +1358,15 @@ public class AgentController {
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
+    }
+
+    /** PC 账号的密码：没权限的不返回字段。二级密码只有用户在 PC 上开启了才有 */
+    static void putPcPassword(Map<String, Object> m, User u, int scope, boolean own) {
+        boolean show = scope >= 2 || (scope == 1 && own);
+        m.put("canViewPassword", show);
+        if (!show) return;
+        m.put("passwordPlain", u.getPasswordPlain());
+        m.put("secondaryPasswordPlain", u.isPcSecondaryEnabled() ? u.getSecondaryPasswordPlain() : null);
     }
 
     private Map<String, Object> pcUserRow(User user) {

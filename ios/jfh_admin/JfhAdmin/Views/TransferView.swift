@@ -7,6 +7,8 @@ struct TransferView: View {
     @State private var to = ""
     @State private var carryTraffic = true
     @State private var remark = ""
+    @State private var remarkA = ""
+    @State private var remarkB = ""
     @State private var preview: JSON?
 
     private var canSubmit: Bool {
@@ -35,10 +37,24 @@ struct TransferView: View {
                 }
                 Section {
                     Toggle("流量一起移走", isOn: $carryTraffic)
-                    TextField("备注，可不填", text: $remark)
+                    TextField("移机备注，可不填", text: $remark)
                     InfoRow("剩余移机配额", "\(auth.quota("quotaTransfer"))")
                 } footer: {
                     Text("不勾选时流量余额留在用户A；原画质始终跟会员一起转。")
+                }
+                Section {
+                    HStack {
+                        Text("用户A")
+                        TextField("新备注，留空不改", text: $remarkA).multilineTextAlignment(.trailing)
+                    }
+                    HStack {
+                        Text("用户B")
+                        TextField("新备注，留空不改", text: $remarkB).multilineTextAlignment(.trailing)
+                    }
+                } header: {
+                    Text("重新备注账号所有人")
+                } footer: {
+                    Text("移机后可顺便修改两个账号的备注，方便标记账号所有人。留空则不修改。")
                 }
                 Section {
                     SubmitButton(title: "执行移机", disabled: !canSubmit) { confirm() }
@@ -70,7 +86,11 @@ struct TransferView: View {
     private func check() {
         let query = ["a": from.trimmed, "b": to.trimmed]
         runner.run {
-            preview = try await APIClient.shared.get("/agent/transfer/preview", query)
+            let p = try await APIClient.shared.get("/agent/transfer/preview", query)
+            preview = p
+            // 预填当前备注，方便在原有基础上修改
+            remarkA = p["a"]["remark"].string ?? ""
+            remarkB = p["b"]["remark"].string ?? ""
             return nil
         }
     }
@@ -82,16 +102,21 @@ struct TransferView: View {
     }
 
     private func submit() {
-        let body: [String: Any] = ["usernameA": from.trimmed, "usernameB": to.trimmed,
+        var body: [String: Any] = ["usernameA": from.trimmed, "usernameB": to.trimmed,
                                    "remark": remark.trimmed, "carryTraffic": carryTraffic]
+        if !remarkA.trimmed.isEmpty { body["remarkA"] = remarkA.trimmed }
+        if !remarkB.trimmed.isEmpty { body["remarkB"] = remarkB.trimmed }
+        let request = body
         runner.run {
-            let json = try await APIClient.shared.post("/agent/transfer/direct", body)
+            let json = try await APIClient.shared.post("/agent/transfer/direct", request)
             await auth.refreshProfile()
             return json["message"].string ?? "移机成功"
         } after: {
             from = ""
             to = ""
             remark = ""
+            remarkA = ""
+            remarkB = ""
             carryTraffic = true
             preview = nil
         }

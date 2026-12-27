@@ -18,7 +18,8 @@ public final class SubAccountAccess {
     private static final Predicate<Agent> ANY = a -> true;
     private static final Predicate<Agent> ACTIVATE = a -> SubAccountContext.allowed(SubAccountPerms.ACTIVATE);
     private static final Predicate<Agent> PC = a -> SubAccountContext.allowed(SubAccountPerms.PC);
-    private static final Predicate<Agent> PC_ANY = a -> PC.test(a) || a.getCanChangePcLevel() || a.getCanChangePcExpire() || a.getPermPcRename();
+    private static final Predicate<Agent> PC_ANY = a -> PC.test(a) || a.getCanChangePcLevel() || a.getCanChangePcExpire() || a.getPermPcRename()
+            || a.getPermPcPassword() > 0;
     private static final Predicate<Agent> SRT = a -> SubAccountContext.allowed(SubAccountPerms.SRT_POINTS);
     private static final Predicate<Agent> MEMBERS = Agent::getCanManageMembers;
     private static final Predicate<Agent> LOGS = Agent::getCanViewOperationLogs;

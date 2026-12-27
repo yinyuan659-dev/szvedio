@@ -170,16 +170,12 @@ struct MemberDetailView: View {
 
     @ViewBuilder
     private var levelSection: some View {
-        let canOpen = auth.can("canActivateMembers") && !member.activated
-        let canTrial = auth.can("canActivateMembers") && member.activated && member.canDailyTrial
+        let canOpen = auth.can("canActivateMembers")
         let canUp = member.canUpgrade && member.activated && member.level < member.maxLevel
-        if canOpen || canTrial || canUp || member.canChangeLevel {
+        if canOpen || canUp || member.canChangeLevel {
             Section("会员等级") {
                 if canOpen {
-                    NavigationLink("开通", destination: ActivateView(member: member, onDone: changed))
-                }
-                if canTrial {
-                    NavigationLink("开日试用", destination: ActivateView(member: member, onDone: changed))
+                    NavigationLink(member.activated ? "续费 / 改等级 / 日试用" : "开通", destination: ActivateView(member: member, onDone: changed))
                 }
                 if canUp {
                     NavigationLink("升级", destination: UpgradeView(member: member, onDone: changed))

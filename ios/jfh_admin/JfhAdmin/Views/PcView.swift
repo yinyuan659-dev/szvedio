@@ -16,6 +16,10 @@ struct PcUser: Identifiable {
     let openedAt: String?
     let createdAt: String?
     let lastLoginAt: String?
+    // 这个账号能不能看密码由后端按「查看 PC 密码」权限 + 是不是名下算好，不能看就不返回
+    let canViewPassword: Bool
+    let password: String?
+    let secondaryPassword: String?
 
     init(_ j: JSON) {
         id = j["id"].int
@@ -32,6 +36,9 @@ struct PcUser: Identifiable {
         openedAt = j["pcActivationTime"].string
         createdAt = j["createdAt"].string
         lastLoginAt = j["lastLoginAt"].string
+        canViewPassword = j["canViewPassword"].bool
+        password = j["passwordPlain"].string
+        secondaryPassword = j["secondaryPasswordPlain"].string
     }
 
     @MainActor
@@ -176,6 +183,7 @@ struct PcUserView: View {
     @State private var newUsername = ""
     @State private var newNickname = ""
     @State private var newPassword = ""
+    @State private var showPassword = false
     private let user: PcUser
     private let onChanged: () -> Void
 
@@ -198,6 +206,16 @@ struct PcUserView: View {
                 InfoRow("设备号", user.deviceId)
                 InfoRow("最近登录", Format.time(user.lastLoginAt))
                 InfoRow("注册时间", Format.time(user.createdAt))
+            }
+            if user.canViewPassword {
+                Section("密码") {
+                    if showPassword {
+                        InfoRow("登录密码", user.password ?? "未记录")
+                        InfoRow("二级密码", user.secondaryPassword ?? "未开启")
+                    } else {
+                        Button("显示密码") { showPassword = true }
+                    }
+                }
             }
             if auth.can("canUsePc") { upgradeSection }
             if auth.can("canChangePcLevel") { levelSection }
