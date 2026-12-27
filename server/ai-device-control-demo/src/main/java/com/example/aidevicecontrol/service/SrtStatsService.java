@@ -28,6 +28,9 @@ public class SrtStatsService {
     /** 快照超过这么久没更新 = 节点离线（上报间隔 10s） */
     public static final long STALE_MS = 45_000;
 
+    /** 判断带宽到没到上限用的平均时长：看瞬时值会在上限上下来回跳 */
+    static final long AVG_WINDOW_MS = 60_000;
+
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
     /** SRT 连接里展示的字段（不含 query：可能带账号/token） */
@@ -45,6 +48,8 @@ public class SrtStatsService {
         final Map<String, long[]> prevPath = new HashMap<>();   // path → {bytesIn, bytesOut}
         volatile Map<String, Object> snapshot;
         volatile long snapshotAt;
+        /** 最近一分钟每次上报算出来的 {时刻, 收Mbps, 发Mbps} */
+        final ArrayDeque<double[]> rates = new ArrayDeque<>();
     }
 
     private final ConcurrentHashMap<String, NodeState> nodes = new ConcurrentHashMap<>();
@@ -73,6 +78,9 @@ public class SrtStatsService {
             long dTx = haveBase ? delta(tx, st.prevTx) : 0;
             double rxMbps = haveBase ? dRx * 8 / dt / 1e6 : 0;
             double txMbps = haveBase ? dTx * 8 / dt / 1e6 : 0;
+
+            if (haveBase) st.rates.addLast(new double[]{now, rxMbps, txMbps});
+            while (!st.rates.isEmpty() && now - st.rates.peekFirst()[0] > AVG_WINDOW_MS) st.rates.removeFirst();
 
             // —— 路径（每路流） ——
             List<Map<String, Object>> pathsOut = new ArrayList<>();
@@ -228,6 +236,23 @@ public class SrtStatsService {
         Map<String, Object> s = snapshot(nodeHost);
         if (s == null || !Boolean.TRUE.equals(s.get("online"))) return -1;
         return (int) toLong(s.get("publishers"));
+    }
+
+    /**
+     * 某节点整机网卡最近 1 分钟的平均流量（Mbps），收、发取大的那个；没有新鲜数据（离线 / 没上报过 / 后端刚重启）→ -1
+     */
+    public double avgMbps(String nodeHost) {
+        NodeState st = nodeHost == null ? null : nodes.get(nodeHost.trim());
+        if (st == null) return -1;
+        synchronized (st) {
+            if (st.rates.isEmpty() || System.currentTimeMillis() - st.snapshotAt > STALE_MS) return -1;
+            double rx = 0, tx = 0;
+            for (double[] r : st.rates) {
+                rx += r[1];
+                tx += r[2];
+            }
+            return Math.max(rx, tx) / st.rates.size();
+        }
     }
 
     public Set<String> reportedNodes() {

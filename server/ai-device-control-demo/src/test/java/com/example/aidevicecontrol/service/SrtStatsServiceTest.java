@@ -123,4 +123,17 @@ class SrtStatsServiceTest {
         assertEquals(-1, svc.publishers("9.9.9.9"));
         assertNull(svc.snapshot("9.9.9.9"));
     }
+
+    @Test
+    void avgMbpsUnknownUntilTwoReports() throws Exception {
+        assertEquals(-1, svc.avgMbps("1.2.3.4"), "没上报过");
+        svc.ingest("1.2.3.4", body(0, 0, 0, 0, 0));
+        assertEquals(-1, svc.avgMbps("1.2.3.4"), "第一次只建基线");
+        Thread.sleep(600);
+        svc.ingest("1.2.3.4", body(1_000_000, 3_000_000, 0, 0, 0));
+        double v = svc.avgMbps("1.2.3.4");
+        double tx = ((Number) svc.snapshot("1.2.3.4").get("txMbps")).doubleValue();
+        assertTrue(tx > 0);
+        assertEquals(tx, v, 0.01, "收发取大的（发）");
+    }
 }

@@ -8,8 +8,9 @@
         <strong>节点分配规则（按容量自动分配）：</strong>
       </template>
       <div style="margin-top: 8px;">
-        1. 用户登录时，自动分配到一个<strong>未满</strong>的节点<br>
-        2. 每个节点设置"最大连接数"，当前连接数达到上限后不再分配新用户<br>
+        1. 用户登录时按优先级取第一台<strong>连接数没满、带宽也没到上限</strong>的节点，任一个到了就去下一台<br>
+        2. 带宽上限 = 最大带宽 × 最高用到（默认 90%），按整台机器的流量算；同一台机器在「SRT管理 → 节点管理」填过就不用再填<br>
+        &nbsp;&nbsp;&nbsp;只是带宽都到上限时：会员去占用最低的一台，非会员 / OTG 提示节点繁忙；已经在用的不会被赶走；手动指定的账号不看带宽<br>
         3. 用户WebSocket断开时，自动释放节点（连接数-1）<br>
         4. 优先级数字越小越优先分配
       </div>
@@ -63,6 +64,25 @@
             <div class="streaming-info">
               推流中 <el-tag size="small" :type="(row.streamingConnections || 0) > 0 ? 'success' : 'info'" effect="plain">{{ row.streamingConnections || 0 }}</el-tag>
             </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="带宽 / 上限" width="190">
+          <template #header>
+            <el-tooltip placement="top">
+              <template #content>
+                这台机器最近 1 分钟平均流量（收、发取大的那个；SRS、SRT、远程中转都算在内）/ 上限（最大带宽 × 最高用到）<br/>
+                到了上限，自动分配就去下一台；流量「-」= 节点没上报，只按人数判断
+              </template>
+              <span>带宽 / 上限</span>
+            </el-tooltip>
+          </template>
+          <template #default="{ row }">
+            <template v-if="row.bw">
+              {{ row.bw.usedMbps == null ? '-' : row.bw.usedMbps + 'M' }} / {{ row.bw.maxMbps > 0 ? row.bw.limitMbps + 'M' : '没填' }}
+              <div v-if="row.bw.maxMbps > 0" style="color: #909399; font-size: 12px">最大 {{ row.bw.maxMbps }}M，最高用到 {{ row.bw.pct }}%</div>
+              <el-tag v-if="row.bw.over" type="danger" size="small">到上限，分到下一台</el-tag>
+            </template>
+            <span v-else>-</span>
           </template>
         </el-table-column>
         <el-table-column prop="priority" label="优先级" width="80">
@@ -190,6 +210,14 @@
           <el-input-number v-model="form.maxConnections" :min="1" :max="500" />
           <div class="form-tip">当前节点最多允许多少用户同时推流</div>
         </el-form-item>
+        <el-form-item label="最大带宽M">
+          <el-input-number v-model="form.bandwidthMbps" :min="0" :max="100000" />
+          <div class="form-tip">机器买的带宽（Mbps）。0 = 没填：SRT 节点里同一台机器填了就用那边的，都没填就不按带宽判断</div>
+        </el-form-item>
+        <el-form-item label="最高用到 %">
+          <el-input-number v-model="form.bandwidthPct" :min="1" :max="100" />
+          <div class="form-tip"><template v-if="form.bandwidthMbps > 0">= {{ Math.round(form.bandwidthMbps * (form.bandwidthPct || 90) / 100) }}M，</template>到了新登录的就分到下一台</div>
+        </el-form-item>
         <el-form-item label="优先级" prop="priority">
           <el-input-number v-model="form.priority" :min="1" :max="999" />
           <div class="form-tip">数字越小越优先分配</div>
@@ -262,6 +290,8 @@ const form = reactive({
   carrierType: 'ALL',
   priority: 100,
   maxConnections: 50,
+  bandwidthMbps: 0,
+  bandwidthPct: 90,
   nodeLevels: [1],
   otgGroups: [],
   todesk: false,
@@ -413,6 +443,8 @@ const showAddDialog = () => {
   form.carrierType = 'ALL'
   form.priority = 100
   form.maxConnections = 50
+  form.bandwidthMbps = 0
+  form.bandwidthPct = 90
   form.nodeLevels = [1]
   form.otgGroups = []
   form.todesk = false
@@ -429,6 +461,8 @@ const showEditDialog = (row) => {
   form.carrierType = row.carrierType || 'ALL'
   form.priority = row.priority
   form.maxConnections = row.maxConnections || 50
+  form.bandwidthMbps = row.bandwidthMbps || 0
+  form.bandwidthPct = row.bandwidthPct || 90
   form.nodeLevels = levelsOf(row.nodeLevel)
   form.otgGroups = otgOf(row.otgGroup)
   form.todesk = !!row.todesk

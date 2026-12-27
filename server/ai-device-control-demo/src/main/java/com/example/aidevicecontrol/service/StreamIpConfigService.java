@@ -47,6 +47,9 @@ public class StreamIpConfigService {
     @Autowired
     private DeviceStateService deviceStateService;
 
+    @Autowired
+    private NodeBandwidthService bandwidthService;
+
     // 默认推流IP（当数据库没有配置时使用）
     private static final String DEFAULT_STREAM_IP = "8.162.11.163";
     private static final int DEFAULT_STREAM_PORT = 1935;
@@ -86,7 +89,9 @@ public class StreamIpConfigService {
 
     /**
      * @param level 账号该去的节点级别（{@link NodeLevel#of}）。后台指定节点不看级别；沿用 / 自动分配只认该级别的节点，
-     *              组内照旧（优先级升序取第一台未满的）。会员级别 1 / 2 互不借用（没有或全满都不去另一级），会员全满走默认节点。
+     *              组内按优先级取第一台「人数没满、带宽没到上限（{@link NodeBandwidthService}）」的。会员级别 1 / 2 互不借用
+     *              （没有或全满都不去另一级）；人数没满、只是带宽都到上限时会员去占用最低的那台，人数全满走默认节点。
+     *              原来就在的节点带宽到上限了，有别的空节点才换，没有就留在原来的。手动指定的节点只看人数，不看带宽。
      */
     public Map<String, Object> allocateNodeForUser(String username, Long assignedStreamIpId, int level) {
         Map<String, Object> result = new HashMap<>();
@@ -122,6 +127,7 @@ public class StreamIpConfigService {
         }
         
         // 2. 检查用户是否已有分配的节点（之前登录分配的）
+        StreamIpConfig existingOver = null;   // 原节点还能用，只是带宽到上限了
         if (existingNodeId != null) {
             Optional<StreamIpConfig> configOpt = streamIpConfigRepository.findById(existingNodeId);
             // 级别对得上才沿用：本级别组里的节点（账号级别变了 / 节点改了级别 → 重新分配）
@@ -132,23 +138,29 @@ public class StreamIpConfigService {
             }
             if (configOpt.isPresent() && configOpt.get().getEnabled() && levelOk) {
                 StreamIpConfig config = configOpt.get();
-                // ⭐ §101：续期用户记录 + 保证在集合里（幂等），不重复计数
-                touchUserNode(username, config.getId());
-                int currentConnections = getCurrentConnections(config.getId());
-                int maxConnections = config.getMaxConnections() != null ? config.getMaxConnections() : 50;
-                System.out.println(LOG_TAG + " 用户 " + username + " 沿用节点 " + config.getIpAddress()
-                        + " (" + currentConnections + "/" + maxConnections + ", EXISTING)");
-                return buildNodeResult(config, "EXISTING", currentConnections, maxConnections);
+                if (!bandwidthService.of(config).over()) return keepExisting(username, config);
+                existingOver = config;
             }
             // 原节点已禁用/删除：继续自动分配，allocateNode 会把用户从原节点集合里移掉
         }
         
         // 3. 自动分配：只在本级别组里找未满的节点
+        StreamIpConfig leastBusy = null;     // 人数没满、只是带宽到上限的里面占用最低的
+        double leastRatio = 0;
         for (StreamIpConfig node : primary) {
             int currentConnections = getCurrentConnections(node.getId());
             int maxConnections = node.getMaxConnections() != null ? node.getMaxConnections() : 50;
             
             if (currentConnections < maxConnections) {
+                NodeBandwidthService.Usage bw = bandwidthService.of(node);
+                if (bw.over()) {
+                    System.out.println("↪️ [节点带宽] SRS " + username + " 跳过 " + node.getIpAddress() + "：" + bw.text());
+                    if (leastBusy == null || bw.ratio() < leastRatio) {
+                        leastBusy = node;
+                        leastRatio = bw.ratio();
+                    }
+                    continue;
+                }
                 // 找到未满的节点，分配给用户
                 String how = "AUTO-L" + level;
                 int after = allocateNode(username, node.getId(), existingNodeId, how);
@@ -158,6 +170,9 @@ public class StreamIpConfigService {
             }
         }
         
+        // 没有别的空节点：原来就在的那台继续用
+        if (existingOver != null) return keepExisting(username, existingOver);
+
         // 4. 非会员节点没有 / 都满了：不借会员节点、也不给默认节点（会员节点 IP 不能给到试用账号），登录回「节点繁忙」；
         //    OTG 两组同样处理（用户「满了提示节点繁忙，不借别的节点」）
         if (level == NodeLevel.TRIAL || NodeLevel.isOtgGroup(level)) {
@@ -166,6 +181,11 @@ public class StreamIpConfigService {
             result.put("busy", true);
             result.put("matchType", level == NodeLevel.TRIAL ? "TRIAL_BUSY" : "OTG_BUSY");
             return result;
+        }
+        if (leastBusy != null) {
+            int after = allocateNode(username, leastBusy.getId(), existingNodeId, "AUTO-L" + level + "-BWFULL");
+            System.err.println("⚠️ [节点带宽] 级别" + level + " 的 SRS 节点带宽都到上限，用户 " + username + " 用占用最低的 " + leastBusy.getIpAddress());
+            return buildNodeResult(leastBusy, "AUTO", after, leastBusy.getMaxConnections() != null ? leastBusy.getMaxConnections() : 50);
         }
         // 会员节点都满了，返回默认配置（但记录警告）
         System.err.println("⚠️ 所有SRS节点已满！用户 " + username + " 使用默认节点");
@@ -179,6 +199,16 @@ public class StreamIpConfigService {
         return result;
     }
     
+    /** 沿用原节点。⭐ §101：续期用户记录 + 保证在集合里（幂等），不重复计数 */
+    private Map<String, Object> keepExisting(String username, StreamIpConfig config) {
+        touchUserNode(username, config.getId());
+        int currentConnections = getCurrentConnections(config.getId());
+        int maxConnections = config.getMaxConnections() != null ? config.getMaxConnections() : 50;
+        System.out.println(LOG_TAG + " 用户 " + username + " 沿用节点 " + config.getIpAddress()
+                + " (" + currentConnections + "/" + maxConnections + ", EXISTING)");
+        return buildNodeResult(config, "EXISTING", currentConnections, maxConnections);
+    }
+
     /** 该组的启用节点（保持优先级顺序）；各组互不退回，某组一台都没有就是空。OTG 两组看 otg_group，其余看 node_level */
     static List<StreamIpConfig> levelGroup(List<StreamIpConfig> enabled, int level) {
         List<StreamIpConfig> group = new ArrayList<>();
@@ -385,6 +415,9 @@ public class StreamIpConfigService {
             status.put("nodeLevel", node.getNodeLevel());
             status.put("otgGroup", node.getOtgGroup());
             status.put("todesk", node.isTodesk());
+            status.put("bandwidthMbps", node.getBandwidthMbps());
+            status.put("bandwidthPct", node.getBandwidthPct());
+            status.put("bw", bandwidthService.of(node).toMap());
             out.add(status);
             System.out.println(LOG_TAG + " STATUS node=" + node.getId() + " " + node.getIpAddress()
                     + " assigned=" + current + " streaming=" + streaming + " reconciled=" + removed);
@@ -608,6 +641,18 @@ public class StreamIpConfigService {
         StreamIpConfig config = streamIpConfigRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("配置不存在: " + id));
         config.setOtgGroup(mask);
+        return streamIpConfigRepository.save(config);
+    }
+
+    /** 设置最大带宽（Mbps，0 = 不填）和最高用到百分之几；null = 不改 */
+    @Transactional
+    public StreamIpConfig setBandwidth(Long id, Integer mbps, Integer pct) {
+        if (mbps != null && (mbps < 0 || mbps > 100000)) throw new RuntimeException("最大带宽 0~100000 Mbps（0=不填）");
+        if (pct != null && (pct < 1 || pct > 100)) throw new RuntimeException("带宽最高用到 1~100%");
+        StreamIpConfig config = streamIpConfigRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("配置不存在: " + id));
+        if (mbps != null) config.setBandwidthMbps(mbps);
+        if (pct != null) config.setBandwidthPct(pct);
         return streamIpConfigRepository.save(config);
     }
 

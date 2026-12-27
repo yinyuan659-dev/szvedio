@@ -17,8 +17,8 @@ import java.util.*;
  *
  * 分配顺序：账号指定（system_config {@code srt.direct.node.user.<账号>} = 节点 id[@到期时间]，节点须启用、未到期，不看级别）
  * → 只在账号对应级别（{@link NodeLevel#of}：会员能用 1920 及以上档位 = 2，其余会员 = 1，非会员 = 4；节点可同时在几组；
- *   三组互不借用）的启用节点里，按 priority 升序，取第一个「推流数未满 maxStreams」的（推流数来自节点最近一次上报，未知按未满）
- * → 本级全满时挤本级优先级最高的那台（非会员不挤，回节点繁忙）→ 本级一台都没有时会员兜底 {@link SrtDirectService#server()}。
+ *   三组互不借用）的启用节点里，按 priority 升序，取第一个「推流数未满 maxStreams 且带宽没到上限（{@link NodeBandwidthService}）」的（推流数 / 流量来自节点上报，未知按未满）
+ * → 人数没满、只是带宽都到上限：会员去占用最低的那台 → 人数全满时挤本级优先级最高的那台（非会员不挤，回节点繁忙）→ 本级一台都没有时会员兜底 {@link SrtDirectService#server()}。
  */
 @Service
 public class SrtNodeService {
@@ -33,6 +33,9 @@ public class SrtNodeService {
 
     @Autowired
     private SrtStatsService statsService;
+
+    @Autowired
+    private NodeBandwidthService bandwidthService;
 
     private final ObjectMapper om = new ObjectMapper();
 
@@ -87,6 +90,12 @@ public class SrtNodeService {
         n.setPriority(Math.max(0, intOf(body.get("priority"), 100)));
         n.setMaxStreams(Math.max(0, intOf(body.get("maxStreams"), 0)));
         n.setBandwidthMbps(Math.max(0, intOf(body.get("bandwidthMbps"), 0)));
+        // 没带这个字段（老页面）就保持原值
+        if (body.get("bandwidthPct") != null) {
+            int pct = intOf(body.get("bandwidthPct"), 0);
+            if (pct < 1 || pct > 100) throw new IllegalArgumentException("带宽最高用到 1~100%");
+            n.setBandwidthPct(pct);
+        }
         int level = intOf(body.get("nodeLevel"), NodeLevel.L1);
         if (level < NodeLevel.L1 || level > NodeLevel.ALL) throw new IllegalArgumentException("分组至少选一个（1=会员级别1，2=会员级别2，4=非会员，可相加）");
         n.setNodeLevel(level);
@@ -227,7 +236,7 @@ public class SrtNodeService {
 
     /**
      * @param level 账号该去的节点级别（{@link NodeLevel#of}）：账号指定节点不看级别；自动分配只在该级别的启用节点里挑，
-     *              组内照旧（优先级升序取第一台未满的，全满挤第一台）
+     *              组内按优先级取第一台「人数没满、带宽没到上限」的；手动指定的不看人数和带宽
      * @return {host, port, nodeId, nodeName, nodeLevel, reason}；Android 只用 host/port
      */
     public Map<String, Object> allocate(String username, int level, Map<String, Object> fallbackServer) {
@@ -243,13 +252,26 @@ public class SrtNodeService {
             }
             List<SrtNode> group = levelGroup(repo.findByEnabledTrueOrderByPriorityAscIdAsc(), level);
             String tag = "AUTO-L" + level;
+            SrtNode leastBusy = null;     // 人数没满、只是带宽到上限的里面占用最低的
+            double leastRatio = 0;
             for (SrtNode n : group) {
                 int max = n.getMaxStreams() == null ? 0 : n.getMaxStreams();
                 int cur = statsService.publishers(n.getHost());
-                if (max <= 0 || cur < 0 || cur < max) return fill(out, n, cur < 0 ? tag + "(推流数未知)" : tag + "(" + cur + "/" + (max <= 0 ? "∞" : max) + ")");
+                if (max > 0 && cur >= max) continue;
+                NodeBandwidthService.Usage bw = bandwidthService.of(n);
+                if (bw.over()) {
+                    System.out.println("↪️ [节点带宽] SRT " + username + " 跳过 " + n.getHost() + "：" + bw.text());
+                    if (leastBusy == null || bw.ratio() < leastRatio) {
+                        leastBusy = n;
+                        leastRatio = bw.ratio();
+                    }
+                    continue;
+                }
+                return fill(out, n, cur < 0 ? tag + "(推流数未知)" : tag + "(" + cur + "/" + (max <= 0 ? "∞" : max) + ")");
             }
             // 非会员：不挤、不借会员节点、不用兜底（会员节点 IP 不能给到试用账号），登录回「节点繁忙」
             if (level == NodeLevel.TRIAL) return busy(out, group.isEmpty() ? "TRIAL_BUSY(没有非会员节点)" : "TRIAL_BUSY(全部已满)");
+            if (leastBusy != null) return fill(out, leastBusy, tag + "(带宽都到上限,用占用最低的)");
             if (!group.isEmpty()) return fill(out, group.get(0), tag + "(全部已满,挤第一台)");
         } catch (Exception e) {
             System.err.println("⚠️ [SRT节点§137] 分配失败" + (level == NodeLevel.TRIAL ? "（非会员不用兜底）" : "，用兜底节点") + ": " + e.getMessage());

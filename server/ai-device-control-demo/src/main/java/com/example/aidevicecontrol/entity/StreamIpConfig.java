@@ -66,6 +66,17 @@ public class StreamIpConfig {
     private Integer maxConnections = 50;
 
     /**
+     * 最大带宽（Mbps）；NULL / 0 = 没填（SRT 节点表里同一台机器填了就用那边的，都没填就不按带宽判断），
+     * 见 {@link com.example.aidevicecontrol.service.NodeBandwidthService}
+     */
+    @Column(name = "bandwidth_mbps")
+    private Integer bandwidthMbps;
+
+    /** 带宽最高用到百分之几，到了自动分配就去下一台；NULL 按 90 */
+    @Column(name = "bandwidth_pct")
+    private Integer bandwidthPct;
+
+    /**
      * 节点级别掩码（见 {@link com.example.aidevicecontrol.util.NodeLevel}）：1 = 会员级别 1（1920 以下），
      * 2 = 会员级别 2（1920 及以上），4 = 非会员，可相加；老数据 NULL 按 1
      */
@@ -141,6 +152,10 @@ public class StreamIpConfig {
 
     public Integer getMaxConnections() { return maxConnections; }
     public void setMaxConnections(Integer maxConnections) { this.maxConnections = maxConnections; }
+    public int getBandwidthMbps() { return bandwidthMbps == null || bandwidthMbps < 0 ? 0 : bandwidthMbps; }
+    public void setBandwidthMbps(Integer bandwidthMbps) { this.bandwidthMbps = bandwidthMbps; }
+    public int getBandwidthPct() { return com.example.aidevicecontrol.service.NodeBandwidthService.normPct(bandwidthPct); }
+    public void setBandwidthPct(Integer bandwidthPct) { this.bandwidthPct = bandwidthPct; }
     public int getNodeLevel() { return com.example.aidevicecontrol.util.NodeLevel.norm(nodeLevel); }
     public void setNodeLevel(Integer nodeLevel) { this.nodeLevel = com.example.aidevicecontrol.util.NodeLevel.norm(nodeLevel); }
     public int getOtgGroup() { return com.example.aidevicecontrol.util.NodeLevel.normOtg(otgGroup); }

@@ -2727,6 +2727,11 @@ public class AdminController {
             if (request.get("todesk") != null) {
                 config = streamIpConfigService.setTodesk(config.getId(), Boolean.parseBoolean(String.valueOf(request.get("todesk"))));
             }
+            if (request.get("bandwidthMbps") != null || request.get("bandwidthPct") != null) {
+                config = streamIpConfigService.setBandwidth(config.getId(),
+                        request.get("bandwidthMbps") != null ? ((Number) request.get("bandwidthMbps")).intValue() : null,
+                        request.get("bandwidthPct") != null ? ((Number) request.get("bandwidthPct")).intValue() : null);
+            }
             
             return ResponseEntity.ok(Map.of(
                 "success", true,
@@ -2764,6 +2769,11 @@ public class AdminController {
             }
             if (request.get("todesk") != null) {
                 config = streamIpConfigService.setTodesk(id, Boolean.parseBoolean(String.valueOf(request.get("todesk"))));
+            }
+            if (request.get("bandwidthMbps") != null || request.get("bandwidthPct") != null) {
+                config = streamIpConfigService.setBandwidth(id,
+                        request.get("bandwidthMbps") != null ? ((Number) request.get("bandwidthMbps")).intValue() : null,
+                        request.get("bandwidthPct") != null ? ((Number) request.get("bandwidthPct")).intValue() : null);
             }
             
             return ResponseEntity.ok(Map.of(

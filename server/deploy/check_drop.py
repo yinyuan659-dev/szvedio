@@ -140,6 +140,17 @@ for e in allev[:90]: p('    %s %s [%s] %s' % (e[0], LABEL[e[1]], node.get(e[2], 
 if len(allev) > 90: p('    …… 还有 %d 条' % (len(allev) - 90))
 p('  合计：' + ('，'.join('%s %d 次' % (LABEL[k], v) for k, v in cnt.most_common()) or '无'))
 
+p('\n======== 2b. 每段日志怎么结束的（没有「推流结束」= App 突然没了 / 断网没传上来） ========')
+for s_, a, f, path in sorted(mine, key=lambda x: x[0].rsplit('_', 1)[-1])[-45:]:
+    try: ls = [l.rstrip() for l in open(path, encoding='utf-8', errors='replace') if l.startswith('[')]
+    except Exception: continue
+    if not ls: continue
+    st = [l for l in ls if '统计' in l or 'RTT' in l]
+    bg = [l for l in ls if re.search('进入后台|回到前台|前台服务', l)]
+    p('  %s ~ %s %s 结束=%s' % (ls[0][1:9], ls[-1][1:9], f, '正常' if any('推流结束' in l for l in ls[-15:]) else '★突然中断'))
+    if st: p('      最后统计 ' + mask(st[-1])[:210])
+    if bg: p('      前后台   ' + mask(bg[-1])[:170])
+
 p('\n======== 3. PC 端看到的断画面 ========')
 why = collections.Counter()
 for path in pcs:
@@ -181,19 +192,22 @@ for t, ts, h in cuts:
 p('  小计：%d 次里，别人也一起断 %d 次；别人在推但只有他断 %d 次；当时没别人可比 %d 次' % (len(cuts), together, alone, nobody))
 
 p('\n======== 5. 登录记录（反复登录 = App 被关 / 重进） ========')
-ld, n = os.path.join(ROOT, 'loginlog'), 0
+ld = os.path.join(ROOT, 'loginlog')
 seen = []
 for f in sorted(os.listdir(ld)) if os.path.isdir(ld) else []:
     if not f.endswith('.txt'): continue
     for b in open(os.path.join(ld, f), encoding='utf-8', errors='replace').read().split('==================== 20'):
         if not b.startswith(DAY[2:]): continue
-        m = re.search(r'username   : (\S+)', b)
-        if not m or m.group(1).lower() not in logins: continue
-        ip = re.search(r'ip         : (\S+)', b); st = re.search(r'status=(\d+)', b)
-        seen.append((b[9:17], m.group(1), st.group(1) if st else '?', re.sub(r'[.:][0-9a-fA-F]+$', '.*', ip.group(1)) if ip else '?'))
+        # 手机登录请求里的账号是加密的，只能在这一段的响应 / 绑定账号里找
+        ep = re.search(r'POST \S*/login(/\w+)?', b)
+        who = ep and next((n for n in logins if re.search(r'(?<![\w.\-])%s(?![\w.\-])' % re.escape(n), b, re.I)), None)
+        if not who: continue
+        kind = {'/device': '手机', '/android': '手机', '/control': 'PC'}.get(ep.group(1) or '', ep.group(1) or '')
+        ip = re.search(r'ip +: (\S+)', b); st = re.search(r'status=(\d+)', b)
+        seen.append((b[9:17], kind + ' ' + who, st.group(1) if st else '?', re.sub(r'[.:][0-9a-fA-F]+$', '.*', ip.group(1)) if ip else '?'))
 seen.sort()
 p('  共 %d 次；来源网段：%s' % (len(seen), ' '.join('%s×%d' % x for x in collections.Counter(x[3] for x in seen).most_common(8))))
-for x in seen[-25:]: p('    %s %s 状态%s %s' % x)
+for x in seen[-60:]: p('    %s %s 状态%s %s' % x)
 
 p('\n======== 6. 主服务器到节点（现在） ========')
 for h in sorted(x for x in myhosts if x != '?'):

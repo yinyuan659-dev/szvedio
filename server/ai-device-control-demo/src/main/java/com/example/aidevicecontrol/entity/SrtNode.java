@@ -6,7 +6,7 @@ import java.time.LocalDateTime;
 /**
  * §137 SRT直推 MediaMTX 节点（推 / 拉同一台）。总后台「SRT管理 → 节点管理」维护。
  *
- * 登录分配：账号指定节点 > 启用节点按 priority 升序、推流数未满 maxStreams > 兜底 118。
+ * 登录分配：账号指定节点 > 启用节点按 priority 升序、推流数未满 maxStreams 且带宽没到上限 > 兜底 118。
  */
 @Entity
 @Table(name = "srt_node")
@@ -37,9 +37,13 @@ public class SrtNode {
     @Column(name = "max_streams", nullable = false)
     private Integer maxStreams = 0;
 
-    /** 出口带宽上限（Mbps，只用于展示/告警，0=未知） */
+    /** 最大带宽（Mbps，0=没填，不按带宽判断）；自动分配看的是 最大带宽 × bandwidth_pct，见 {@link com.example.aidevicecontrol.service.NodeBandwidthService} */
     @Column(name = "bandwidth_mbps", nullable = false)
     private Integer bandwidthMbps = 0;
+
+    /** 带宽最高用到百分之几，到了自动分配就去下一台；老数据 NULL 按 90 */
+    @Column(name = "bandwidth_pct")
+    private Integer bandwidthPct;
 
     /** PC 从这台节点 WebRTC 拉流的抖动缓冲（ms，0=PC 默认）；跨洋节点要容得下一次重传往返 */
     @Column(name = "pc_jitter_ms")
@@ -92,6 +96,8 @@ public class SrtNode {
     public void setMaxStreams(Integer maxStreams) { this.maxStreams = maxStreams; }
     public Integer getBandwidthMbps() { return bandwidthMbps; }
     public void setBandwidthMbps(Integer bandwidthMbps) { this.bandwidthMbps = bandwidthMbps; }
+    public int getBandwidthPct() { return com.example.aidevicecontrol.service.NodeBandwidthService.normPct(bandwidthPct); }
+    public void setBandwidthPct(Integer bandwidthPct) { this.bandwidthPct = bandwidthPct; }
     public int getPcJitterMs() { return pcJitterMs == null ? 0 : pcJitterMs; }
     public void setPcJitterMs(Integer pcJitterMs) { this.pcJitterMs = pcJitterMs; }
     public int getNodeLevel() { return com.example.aidevicecontrol.util.NodeLevel.norm(nodeLevel); }

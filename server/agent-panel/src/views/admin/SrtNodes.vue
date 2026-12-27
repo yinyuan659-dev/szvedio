@@ -1,10 +1,10 @@
 <template>
   <div class="srt-nodes">
     <el-alert type="info" :closable="false" show-icon class="tip-alert" title="SRT直推节点（MediaMTX，推 / 拉同一台）">
-      <div>设备（金凤凰 Android / srtapp / iOS 新版）登录时分配 SRT 节点（与 SRS 节点互相独立）：<b>账号指定</b> &gt; 启用节点按<b>优先级</b>（数字小优先）且推流数未满 &gt; 都满时挤第一台。节点改动只影响<b>之后登录</b>的设备。</div>
+      <div>设备（金凤凰 Android / srtapp / iOS 新版）登录时分配 SRT 节点（与 SRS 节点互相独立）：<b>账号指定</b> &gt; 启用节点按<b>优先级</b>（数字小优先），取第一台<b>推流数没满、带宽也没到上限</b>的，任一个到了就去下一台 &gt; 只是带宽都到上限时会员去占用最低的一台 &gt; 推流数都满时挤第一台。非会员没有空节点就提示节点繁忙；账号指定的不看推流数和带宽。节点改动只影响<b>之后登录</b>的设备。</div>
       <div>· 实时状态来自节点每 10 秒上报（节点上装 <code>mediamtx-stats-report</code> 服务）；超过 45 秒没上报显示离线。</div>
       <div>· 节点地址自动加入回调白名单（鉴权 / 生命周期 / 流量上报）。</div>
-      <div>· 与「SRS节点管理」是<b>两套独立的池子</b>：这里的节点只要装 MediaMTX，不需要装 SRS；SRS 节点也不需要装 MediaMTX。同一台机器两样都装也可以（MediaMTX 只开 SRT 8890/udp + 网页播放 8889/8189，<b>RTMP 必须关</b>，否则和 SRS 抢 1935），但两边分配互相看不到对方的负载，带宽要一起算。</div>
+      <div>· 与「SRS节点管理」是<b>两套独立的池子</b>：这里的节点只要装 MediaMTX，不需要装 SRS；SRS 节点也不需要装 MediaMTX。同一台机器两样都装也可以（MediaMTX 只开 SRT 8890/udp + 网页播放 8889/8189，<b>RTMP 必须关</b>，否则和 SRS 抢 1935），人数上限两边各算各的；带宽按整台机器算，两边都会看，只填一边就行。</div>
     </el-alert>
 
     <el-card shadow="never">
@@ -50,21 +50,33 @@
             {{ row.live.online ? row.live.publishers : '-' }} / {{ row.maxStreams > 0 ? row.maxStreams : '不限' }}
           </template>
         </el-table-column>
+        <el-table-column label="带宽 / 上限" width="190">
+          <template #header>
+            <el-tooltip placement="top">
+              <template #content>
+                这台机器最近 1 分钟平均流量（收、发取大的那个；SRS、SRT、远程中转都算在内）/ 上限（最大带宽 × 最高用到）<br/>
+                到了上限，自动分配就去下一台；流量「-」= 节点没上报，只按人数判断
+              </template>
+              <span>带宽 / 上限</span>
+            </el-tooltip>
+          </template>
+          <template #default="{ row }">
+            <template v-if="row.bw">
+              {{ row.bw.usedMbps == null ? '-' : row.bw.usedMbps + 'M' }} / {{ row.bw.maxMbps > 0 ? row.bw.limitMbps + 'M' : '没填' }}
+              <div v-if="row.bw.maxMbps > 0" style="color: #909399; font-size: 12px">最大 {{ row.bw.maxMbps }}M，最高用到 {{ row.bw.pct }}%</div>
+              <el-tag v-if="row.bw.over" type="danger" size="small">到上限，分到下一台</el-tag>
+            </template>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
         <el-table-column label="PC缓冲" width="80">
           <template #default="{ row }">{{ row.pcJitterMs > 0 ? row.pcJitterMs + 'ms' : '默认' }}</template>
         </el-table-column>
         <el-table-column label="观看" width="60">
           <template #default="{ row }">{{ row.live.online ? row.live.readers : '-' }}</template>
         </el-table-column>
-        <el-table-column label="出口（发送）" min-width="190">
-          <template #default="{ row }">
-            <template v-if="row.live.online">
-              <span class="mono">{{ fmtMbps(row.live.txMbps) }}</span>
-              <el-progress v-if="row.bandwidthMbps > 0" :percentage="pct(row.live.txMbps, row.bandwidthMbps)"
-                :status="pct(row.live.txMbps, row.bandwidthMbps) >= 80 ? 'exception' : ''" :stroke-width="8" style="width: 120px; display: inline-block; margin-left: 6px" />
-            </template>
-            <span v-else>-</span>
-          </template>
+        <el-table-column label="出口（发送）" width="100">
+          <template #default="{ row }"><span class="mono">{{ row.live.online ? fmtMbps(row.live.txMbps) : '-' }}</span></template>
         </el-table-column>
         <el-table-column label="入口（接收）" width="100">
           <template #default="{ row }"><span class="mono">{{ row.live.online ? fmtMbps(row.live.rxMbps) : '-' }}</span></template>
@@ -149,7 +161,8 @@
         <el-form-item label="启用"><el-switch v-model="form.enabled" /></el-form-item>
         <el-form-item label="优先级"><el-input-number v-model="form.priority" :min="0" :max="10000" /><span class="tip">数字小优先</span></el-form-item>
         <el-form-item label="最大推流数"><el-input-number v-model="form.maxStreams" :min="0" :max="10000" /><span class="tip">0=不限；满了新设备分到下一台</span></el-form-item>
-        <el-form-item label="出口带宽Mbps"><el-input-number v-model="form.bandwidthMbps" :min="0" :max="100000" /><span class="tip">只用于展示占用率</span></el-form-item>
+        <el-form-item label="最大带宽Mbps"><el-input-number v-model="form.bandwidthMbps" :min="0" :max="100000" /><span class="tip">机器买的带宽；0=没填，不按带宽判断</span></el-form-item>
+        <el-form-item label="最高用到 %"><el-input-number v-model="form.bandwidthPct" :min="1" :max="100" /><span class="tip"><template v-if="form.bandwidthMbps > 0">= {{ Math.round(form.bandwidthMbps * (form.bandwidthPct || 90) / 100) }}M，</template>到了新设备就分到下一台</span></el-form-item>
         <el-form-item label="PC拉流缓冲ms"><el-input-number v-model="form.pcJitterMs" :min="0" :max="1000" :step="10" /><span class="tip">0=PC 默认 80；跨洋节点（香港 / 美国）建议 400，容得下一次重传</span></el-form-item>
         <el-form-item label="分组">
           <el-checkbox-group v-model="form.nodeLevels">
@@ -225,7 +238,6 @@ const saveExpire = async () => {
 }
 
 const fmtMbps = (v) => `${Number(v || 0).toFixed(2)} Mbps`
-const pct = (v, cap) => Math.min(100, Math.round((Number(v || 0) / cap) * 100))
 
 const load = async () => {
   loading.value = true
@@ -249,9 +261,9 @@ const openEdit = (row) => {
   Object.keys(form).forEach(k => delete form[k])
   Object.assign(form, row
     ? { id: row.id, name: row.name, host: row.host, port: row.port, enabled: row.enabled, priority: row.priority,
-        maxStreams: row.maxStreams, bandwidthMbps: row.bandwidthMbps, pcJitterMs: row.pcJitterMs || 0,
+        maxStreams: row.maxStreams, bandwidthMbps: row.bandwidthMbps, bandwidthPct: row.bandwidthPct || 90, pcJitterMs: row.pcJitterMs || 0,
         nodeLevels: [1, 2, 4].filter(b => ((row.nodeLevel || 1) & b) !== 0), todesk: !!row.todesk, remark: row.remark || '' }
-    : { name: '', host: '', port: 8890, enabled: true, priority: 100, maxStreams: 0, bandwidthMbps: 0, pcJitterMs: 0, nodeLevels: [1], todesk: false, remark: '' })
+    : { name: '', host: '', port: 8890, enabled: true, priority: 100, maxStreams: 0, bandwidthMbps: 0, bandwidthPct: 90, pcJitterMs: 0, nodeLevels: [1], todesk: false, remark: '' })
   editVisible.value = true
 }
 
@@ -273,7 +285,7 @@ const save = async () => {
 }
 
 const toggle = async (row) => {
-  await saveSrtNode({ ...row, live: undefined, enabled: !row.enabled })
+  await saveSrtNode({ ...row, live: undefined, bw: undefined, enabled: !row.enabled })
   ElMessage.success(row.enabled ? '已停用（不再分配新设备）' : '已启用')
   await load()
 }

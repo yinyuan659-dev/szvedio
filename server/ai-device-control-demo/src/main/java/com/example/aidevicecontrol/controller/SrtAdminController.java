@@ -39,6 +39,9 @@ public class SrtAdminController {
     private SrtStatsService statsService;
 
     @Autowired
+    private com.example.aidevicecontrol.service.NodeBandwidthService bandwidthService;
+
+    @Autowired
     private UserRepository userRepository;
 
     @GetMapping("/nodes")
@@ -59,6 +62,7 @@ public class SrtAdminController {
                 live.put("everReported", true);
             }
             r.put("live", live);
+            r.put("bw", bandwidthService.of(n).toMap());
             rows.add(r);
         }
         return ResponseEntity.ok(Map.of("success", true, "nodes", rows));
@@ -175,6 +179,7 @@ public class SrtAdminController {
         r.put("priority", n.getPriority());
         r.put("maxStreams", n.getMaxStreams());
         r.put("bandwidthMbps", n.getBandwidthMbps());
+        r.put("bandwidthPct", n.getBandwidthPct());
         r.put("pcJitterMs", n.getPcJitterMs());
         r.put("nodeLevel", n.getNodeLevel());
         r.put("todesk", n.isTodesk());
