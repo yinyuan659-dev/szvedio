@@ -81,6 +81,8 @@ public class ActivationCode extends SubAccountStamped {
     private String usedByNickname;
     @Transient
     private String usedByRemark;
+    @Transient
+    private String usedByOwnerRemark;
 
     // 构造函数
     public ActivationCode() {}
@@ -157,6 +159,8 @@ public class ActivationCode extends SubAccountStamped {
     public String getUsedByNickname() { return usedByNickname; }
     public void setUsedByNickname(String usedByNickname) { this.usedByNickname = usedByNickname; }
 
+    public String getUsedByOwnerRemark() { return usedByOwnerRemark; }
+    public void setUsedByOwnerRemark(String v) { this.usedByOwnerRemark = v; }
     public String getUsedByRemark() { return usedByRemark; }
     public void setUsedByRemark(String usedByRemark) { this.usedByRemark = usedByRemark; }
 

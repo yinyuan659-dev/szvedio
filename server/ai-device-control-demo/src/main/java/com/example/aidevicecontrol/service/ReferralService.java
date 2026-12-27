@@ -290,8 +290,7 @@ public class ReferralService {
 
         // 防刷：同设备拦截
         if (cfgBool(CFG_ANTIFRAUD_DEVICE, variant, true)) {
-            if (deviceId != null && !deviceId.isEmpty()
-                    && deviceId.equals(inviter.getDeviceId())) {
+            if (com.example.aidevicecontrol.util.DevicePlatform.sameDevice(deviceId, inviter.getDeviceId())) {
                 throw new RuntimeException("邀请人与您使用同一设备，无法绑定");
             }
         }

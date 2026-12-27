@@ -1976,6 +1976,7 @@ public class AdminController {
         userMap.put("membershipType", user.getMembershipType() != null ? user.getMembershipType().name() : null);
         userMap.put("status", user.getStatus() != null ? user.getStatus().name() : null);
         userMap.put("remark", user.getRemark());
+        userMap.put("ownerRemark", user.getMemberOwnerRemark());
         // §100 链路节点：指定推流节点 id（null = 自动匹配），前端用 streamIpList 映射成 IP 显示
         userMap.put("assignedStreamIpId", user.getAssignedStreamIpId());
         userMap.put("assignedStreamIpExpireAt", user.getAssignedStreamIpExpireAt());
@@ -2171,6 +2172,23 @@ public class AdminController {
             result.put("remark", remark);
             result.put("message", "备注设置成功");
             return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /**
+     * 设置账号所属人备注（跟着会员走，移机搬给接收方）
+     * POST /api/admin/users/{userId}/set-owner-remark
+     * Body: { "ownerRemark": "..." }
+     */
+    @PostMapping("/users/{userId}/set-owner-remark")
+    public ResponseEntity<?> setUserOwnerRemark(@PathVariable Long userId,
+                                                @RequestBody Map<String, String> request) {
+        try {
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new RuntimeException("用户不存在"));
+            return ResponseEntity.ok(memberService.setOwnerRemark(user, request.get("ownerRemark")));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }

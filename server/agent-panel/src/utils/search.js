@@ -12,10 +12,16 @@ export const PLATFORMS = [
   { value: 'ANDROID_JFQ_VIEW', label: 'Android-jfq' }
 ]
 
+// 会员类型的标签颜色
+export const platformTagType = (p) => ({
+  iOS: '', Android: 'success', 'Android-otg': 'warning', 'Android-srt': 'danger', 'Android-cs': 'primary', 'Android-jfq': 'primary'
+})[p] ?? 'info'
+
 export const KEYWORD_FIELDS = [
   { value: 'nickname', label: '昵称/账号' },
   { value: 'deviceId', label: '设备号' },
-  { value: 'remark', label: '备注' }
+  { value: 'remark', label: '备注' },
+  { value: 'ownerRemark', label: '账号所属人备注' }
 ]
 
 export const OPEN_TYPES = [

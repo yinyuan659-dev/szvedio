@@ -97,7 +97,7 @@ class TrialCardOnMemberTest {
         return u;
     }
 
-    Map<String, Object> open(int level) { return members.activateByAgentWithLevel(AGENT, 10L, level, 3, "备注", "1.1.1.1"); }
+    Map<String, Object> open(int level) { return members.activateByAgentWithLevel(AGENT, 10L, level, 3, "备注", "张三", "1.1.1.1"); }
 
     String code(int level) {
         String c = util.generateCode(AGENT, level, 3);

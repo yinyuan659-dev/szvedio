@@ -41,9 +41,10 @@ struct MemberSummary: View {
     var body: some View {
         Section("会员") {
             InfoRow("昵称", member.nickname)
-            InfoRow("类型", member.platform)
+            PlatformRow(name: member.platform)
             InfoRow("当前等级", member.levelText)
             if member.activated { InfoRow("到期", Format.time(member.expireAt)) }
+            if let owner = member.ownerRemark { InfoRow("账号所属人备注", owner) }
             InfoRow("日试用次数", "\(member.dailyTrialCount)")
         }
     }
@@ -61,12 +62,15 @@ struct ActivateView: View {
     @State private var level = 1
     /// 会员开日试用：4 = 送流量照常扣，5 = 不扣流量（原画质测试）
     @State private var trialLevel = 4
+    /// 会员是谁的，必填，移机跟着会员走；remark 是账号现在谁在用
+    @State private var ownerRemark = ""
     @State private var remark = ""
     private let fixed: Bool
     private let onDone: () -> Void
 
     init(member: Member?, onDone: @escaping () -> Void = {}) {
         _member = State(initialValue: member)
+        _ownerRemark = State(initialValue: member?.ownerRemark ?? "")
         _remark = State(initialValue: member?.remark ?? "")
         _level = State(initialValue: Self.startLevel(member))
         fixed = member != nil
@@ -80,6 +84,7 @@ struct ActivateView: View {
             }
             if let member = member {
                 MemberSummary(member: member)
+                ownerSection
                 options(member)
                 if member.activated && member.canDailyTrial {
                     trialOptions(member)
@@ -89,10 +94,30 @@ struct ActivateView: View {
         .onChange(of: member?.id) { _ in
             codeType = 1
             level = Self.startLevel(member)
+            ownerRemark = member?.ownerRemark ?? ""
         }
         .navigationTitle("开通会员")
         .navigationBarTitleDisplayMode(.inline)
         .feedback(runner)
+    }
+
+    /// 开通、续费、日试用共用这一栏
+    private var ownerSection: some View {
+        Section {
+            TextField("必填，会员是谁的", text: $ownerRemark)
+        } header: {
+            Text("账号所属人备注")
+        } footer: {
+            Text("记会员归谁，移机时跟着会员走。下面的「备注」记账号现在谁在用，不跟着走。")
+        }
+    }
+
+    /// 还差哪个必填的没填
+    private var missing: String? {
+        if ownerRemark.trimmed.isEmpty { return "请先填写账号所属人备注。" }
+        if ownerRemark.trimmed.count > 200 { return "账号所属人备注最多 200 字。" }
+        if remark.trimmed.isEmpty { return "请先填写备注。" }
+        return nil
     }
 
     /// 已开通的默认选原等级（= 续费），免得一点就把等级改低了
@@ -140,9 +165,9 @@ struct ActivateView: View {
         }
         Section {
             SubmitButton(title: member.activated ? (level == member.level ? "续费" : "开通（改等级）") : "开通",
-                        disabled: remaining(member, level) <= 0 || remark.trimmed.isEmpty) { confirm(member) }
+                        disabled: remaining(member, level) <= 0 || missing != nil) { confirm(member) }
         } footer: {
-            if remark.trimmed.isEmpty { Text("请先填写备注。") }
+            if let missing = missing { Text(missing) }
         }
     }
 
@@ -168,15 +193,15 @@ struct ActivateView: View {
             Text("1 天内全部档位都能用。原来的等级和到期时间不变、照常走，到点自动回到原等级。")
         }
         Section {
-            SubmitButton(title: "开日试用", disabled: auth.quota("quotaDailyTrial") <= 0 || remark.trimmed.isEmpty) { confirmTrial(member) }
+            SubmitButton(title: "开日试用", disabled: auth.quota("quotaDailyTrial") <= 0 || missing != nil) { confirmTrial(member) }
         } footer: {
-            if remark.trimmed.isEmpty { Text("请先填写备注。") }
+            if let missing = missing { Text(missing) }
         }
     }
 
     private func confirmTrial(_ member: Member) {
         runner.ask("给 \(member.nickname) 开日试用？",
-                   message: "全部档位可用 1 天，原来的\(Level.name(member.level))和到期时间不变。备注：\(remark.trimmed)。会扣 1 个日试用配额，不能撤销。",
+                   message: "类型：\(member.platform)。全部档位可用 1 天，原来的\(Level.name(member.level))和到期时间不变。所属人：\(ownerRemark.trimmed)。备注：\(remark.trimmed)。会扣 1 个日试用配额，不能撤销。",
                    button: "确认开通") {
             submit(member, level: member.isOtg ? 4 : trialLevel, codeType: 3)
         }
@@ -189,21 +214,21 @@ struct ActivateView: View {
         if member.activated && codeType == 1 && level == member.level {
             // 同等级续费
             runner.ask("给 \(member.nickname) 续费？",
-                       message: "\(Level.name(level))，续期 1 年（在原到期时间上累加）。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
+                       message: "类型：\(member.platform)。\(Level.name(level))，续期 1 年（在原到期时间上累加）。所属人：\(ownerRemark.trimmed)。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
                        button: "确认续费") {
                 submit(member, level: level, codeType: codeType)
             }
         } else if member.activated && codeType == 1 && level != member.level {
             // 不同等级，覆盖
             runner.ask("给 \(member.nickname) 更换等级？",
-                       message: "\(Level.name(member.level)) → \(Level.name(level))，按新等级计算 1 年，覆盖原等级。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
+                       message: "类型：\(member.platform)。\(Level.name(member.level)) → \(Level.name(level))，按新等级计算 1 年，覆盖原等级。所属人：\(ownerRemark.trimmed)。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
                        button: "确认开通") {
                 submit(member, level: level, codeType: codeType)
             }
         } else {
             // 新开通 或 日试用
             runner.ask("给 \(member.nickname) 开通？",
-                       message: "\(Level.name(level))，\(period)。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
+                       message: "类型：\(member.platform)。\(Level.name(level))，\(period)。所属人：\(ownerRemark.trimmed)。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
                        button: "确认开通") {
                 submit(member, level: level, codeType: codeType)
             }
@@ -211,7 +236,8 @@ struct ActivateView: View {
     }
 
     private func submit(_ member: Member, level: Int, codeType: Int) {
-        let request: [String: Any] = ["userId": member.id, "level": level, "codeType": codeType, "remark": remark.trimmed]
+        let request: [String: Any] = ["userId": member.id, "level": level, "codeType": codeType,
+                                      "ownerRemark": ownerRemark.trimmed, "remark": remark.trimmed]
         runner.run {
             let json = try await APIClient.shared.post("/agent/members/activate", request)
             await auth.refreshProfile()
@@ -288,7 +314,7 @@ struct UpgradeView: View {
         Section {
             SubmitButton(title: "升级", disabled: !targets(member).contains(target)) {
                 runner.ask("把 \(member.nickname) 升级？",
-                           message: "\(Level.name(member.level)) → \(Level.name(target))，会用掉 1 个升级配额，不能撤销。",
+                           message: "类型：\(member.platform)。\(Level.name(member.level)) → \(Level.name(target))，会用掉 1 个升级配额，不能撤销。",
                            button: "确认升级") {
                     submit(member)
                 }
@@ -298,7 +324,7 @@ struct UpgradeView: View {
             TextField("升级码", text: $code).plainInput()
             SubmitButton(title: "用升级码升级", disabled: code.trimmed.isEmpty) {
                 runner.ask("用升级码升级 \(member.nickname)？",
-                           message: "升到升级码对应的等级，升级码用掉后不能再用，不能撤销。",
+                           message: "类型：\(member.platform)。升到升级码对应的等级，升级码用掉后不能再用，不能撤销。",
                            button: "确认升级") {
                     submitCode(member)
                 }
@@ -370,7 +396,7 @@ struct ChangeLevelView: View {
             Section {
                 SubmitButton(title: "修改", disabled: needsCode && code.trimmed.isEmpty) {
                     runner.ask("修改 \(member.nickname) 的等级？",
-                               message: "\(member.levelText) → \(Level.name(level))" + (level == 0 ? "，会员资格会被取消。" : "。"),
+                               message: "类型：\(member.platform)。\(member.levelText) → \(Level.name(level))" + (level == 0 ? "，会员资格会被取消。" : "。"),
                                button: "确认修改", destructive: true) { submit() }
                 }
             }

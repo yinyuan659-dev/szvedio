@@ -50,9 +50,11 @@ const sides = computed(() => [
 const rows = [
   { key: 'account', title: '账号', value: i => i.nickname && i.nickname !== i.username ? `${i.nickname}（${i.username}）` : i.username },
   { key: 'owner', title: '所属代理', value: i => i.ownerAgent },
-  { key: 'model', title: '机型', value: i => [i.platform, i.deviceModel].filter(Boolean).join(' · ') },
+  { key: 'platform', title: '类型', value: i => i.platform },
+  { key: 'model', title: '机型', value: i => i.deviceModel },
   { key: 'level', title: '会员等级' },
   { key: 'expire', title: '到期时间' },
+  { key: 'ownerRemark', title: '账号所属人备注', value: i => i.ownerRemark },
   { key: 'remark', title: '备注', value: i => i.remark }
 ]
 

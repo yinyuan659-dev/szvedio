@@ -14,6 +14,7 @@ export const memberItems = (row) => row.memberDeleted
       ['谁开通的', row.openedBy],
       ['注册时间', formatTime(row.registeredAt)],
       ['状态', row.banned ? '已封禁' : '正常'],
+      ['账号所属人备注', row.ownerRemark],
       ['会员备注', row.memberRemark]
     ]
 
@@ -46,7 +47,9 @@ export const memberChangeItems = (row) => [
 
 export const transferItems = (row) => [
   ['移出账号', row.nicknameA],
+  ['移出方类型', row.platformA],
   ['移入账号', row.nicknameB],
+  ['移入方类型', row.platformB],
   ['时间', formatTime(row.createdAt)],
   ['原归属代理', row.fromAgentName],
   ['移出方原设备', row.oldDeviceA],
@@ -56,7 +59,9 @@ export const transferItems = (row) => [
   ['操作人', row.subOperator || row.operatorName],
   ['IP地址', row.ipAddress],
   ['移出方备注', row.remarkA],
-  ...memberItems(row).map(([k, v]) => ['移入方' + k, v])
+  // 上面已经有移入方移机当时的类型，这里不再重复
+  ['账号所属人备注', row.ownerRemark],
+  ...memberItems(row).filter(([k]) => k !== '会员类型' && k !== '账号所属人备注').map(([k, v]) => ['移入方' + k, v])
 ]
 
 export const quotaItems = (row) => [

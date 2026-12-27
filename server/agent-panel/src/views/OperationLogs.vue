@@ -14,6 +14,9 @@
           />
           <el-table :data="activationLogs" v-loading="loading" stripe class="clickable-table" @row-click="row => detail = activationItems(row)">
             <el-table-column prop="nickname" label="昵称" width="120" />
+            <el-table-column label="类型" width="110">
+              <template #default="{ row }"><PlatformTag :name="row.platform" /></template>
+            </el-table-column>
             <el-table-column prop="activationCode" label="激活码" width="180">
               <template #default="{ row }">
                 <span class="code-text">{{ row.activationCode }}</span>
@@ -37,6 +40,9 @@
               <template #default="{ row }">
                 {{ row.failReason || '-' }}
               </template>
+            </el-table-column>
+            <el-table-column label="账号所属人备注" width="150" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.ownerRemark || '-' }}</template>
             </el-table-column>
             <el-table-column label="备注" width="150" show-overflow-tooltip>
               <template #default="{ row }">{{ row.memberRemark || '-' }}</template>
@@ -109,6 +115,9 @@
           />
           <el-table :data="memberLogs" v-loading="loading" stripe class="clickable-table" @row-click="row => detail = memberChangeItems(row)">
             <el-table-column prop="nickname" label="会员昵称" width="120" />
+            <el-table-column label="类型" width="110">
+              <template #default="{ row }"><PlatformTag :name="row.platform" /></template>
+            </el-table-column>
             <el-table-column prop="changeType" label="变更类型" width="100">
               <template #default="{ row }">
                 <el-tag :type="getChangeType(row.changeType)" size="small">
@@ -135,6 +144,9 @@
               <template #default="{ row }">{{ row.subOperator || row.operatorName || '-' }}</template>
             </el-table-column>
             <el-table-column prop="remark" label="说明" min-width="160" show-overflow-tooltip />
+            <el-table-column label="账号所属人备注" width="150" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.ownerRemark || '-' }}</template>
+            </el-table-column>
             <el-table-column label="会员备注" width="150" show-overflow-tooltip>
               <template #default="{ row }">{{ row.memberRemark || '-' }}</template>
             </el-table-column>
@@ -163,7 +175,16 @@
           />
           <el-table :data="transferLogs" v-loading="loading" stripe class="clickable-table" @row-click="row => detail = transferItems(row)">
             <el-table-column prop="nicknameA" label="昵称A(从)" width="120" />
+            <el-table-column label="类型A" width="110">
+              <template #default="{ row }"><PlatformTag :name="row.platformA" /></template>
+            </el-table-column>
             <el-table-column prop="nicknameB" label="昵称B(到)" width="120" />
+            <el-table-column label="类型B" width="110">
+              <template #default="{ row }"><PlatformTag :name="row.platformB" /></template>
+            </el-table-column>
+            <el-table-column label="账号所属人备注" width="150" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.ownerRemark || '-' }}</template>
+            </el-table-column>
             <el-table-column label="会员备注" width="150" show-overflow-tooltip>
               <template #default="{ row }">{{ row.memberRemark || row.remarkA || '-' }}</template>
             </el-table-column>
@@ -235,6 +256,7 @@ import { LEVEL_NAMES, quotaTypeName, levelName } from '@/utils/levels'
 import { ref, onMounted } from 'vue'
 import { getMyActivationLogs, getMyQuotaLogs, getMemberChangeLogs, getTransferLogs } from '@/api/agent'
 import SearchBar from '@/components/SearchBar.vue'
+import PlatformTag from '@/components/PlatformTag.vue'
 import DetailDialog from '@/components/DetailDialog.vue'
 import { CHANGE_TYPES, CODE_TYPES, changeTypeName, formatTime } from '@/utils/search'
 import { activationItems, memberChangeItems, quotaItems, transferItems } from '@/utils/logDetail'

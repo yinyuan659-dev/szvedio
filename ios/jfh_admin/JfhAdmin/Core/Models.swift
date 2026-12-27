@@ -115,7 +115,10 @@ struct Member: Identifiable {
     let createdAt: String?
     let password: String?
     let secondaryPassword: String?
+    /// 备注：账号现在谁在用，不跟着会员走
     let remark: String?
+    /// 账号所属人备注：会员是谁的，移机跟着会员走
+    let ownerRemark: String?
     let dailyTrialCount: Int
     let points: Int
     /// 以前单独开的 SRT码还没到期（原画质 / 日试用自带的不算）；到期自动没
@@ -155,6 +158,7 @@ struct Member: Identifiable {
         password = j["passwordPlain"].string
         secondaryPassword = j["secondaryPasswordPlain"].string
         remark = j["remark"].string
+        ownerRemark = j["ownerRemark"].string
         dailyTrialCount = j["dailyTrialCount"].int
         points = j["points"].int
         srtCode = j["srtFullActivated"].int == 1

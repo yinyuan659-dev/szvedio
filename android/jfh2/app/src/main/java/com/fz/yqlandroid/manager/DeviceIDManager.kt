@@ -57,10 +57,12 @@ object DeviceIDManager {
      * - 包名: 区分不同应用
      * - 盐值: 增加安全性
      */
-    // 🔥 平台前缀：与iOS共用同一套接口，靠此前缀区分平台。jfhcs 用 androidcs（仍以 android 开头，
-    //   后端/PC 的安卓判断不受影响），总后台据此显示 Android-cs，并和金凤凰（android 前缀）分开计 SRT全码
-    //   金凤凰2（jfh2）沿用 androidcs：后台 / PC 里和 jfhcs 一样显示 Android-cs；设备号哈希里带包名，同一台手机上两个 App 的设备号不同
-    private const val PLATFORM_PREFIX = "androidcs"
+    // 🔥 平台前缀：与iOS共用同一套接口，靠此前缀区分平台。计算器（jfh2）用 androidjfq（仍以 android 开头，
+    //   后端/PC 的安卓判断不受影响），后台 / PC 显示 Android-jfq，和 jfhcs（androidcs）分开。
+    //   4.0 及以前是 androidcs + 同一哈希：登录时后端自动把老账号的设备号换成新前缀（JfqDeviceIdMigration），
+    //   所以**后端必须先更新，再发这一版**；前缀后面的哈希不能改，改了就对不上老账号。
+    private const val PLATFORM_PREFIX = "androidjfq"
+    private const val OLD_PREFIX = "androidcs"
 
     private fun generatePersistentID(context: Context): String {
         val androidId = getAndroidID(context)
@@ -134,6 +136,10 @@ object DeviceIDManager {
             id = PLATFORM_PREFIX + java.util.UUID.randomUUID().toString().replace("-", "").uppercase()
             prefs.edit().putString("fallback_device_id", id).apply()
             Log.d(TAG, "🆕 生成兜底设备ID: ${id.take(15)}...")
+        } else if (id.startsWith(OLD_PREFIX)) {
+            // 老版本生成的随机号：只换前缀，后半串不动，后端才认得出是同一台
+            id = PLATFORM_PREFIX + id.removePrefix(OLD_PREFIX)
+            prefs.edit().putString("fallback_device_id", id).apply()
         }
         return id
     }

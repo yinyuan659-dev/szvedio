@@ -2,6 +2,7 @@ package com.example.aidevicecontrol.service;
 
 import com.example.aidevicecontrol.entity.Agent;
 import com.example.aidevicecontrol.entity.MemberChangeLog;
+import com.example.aidevicecontrol.entity.TransferLog;
 import com.example.aidevicecontrol.entity.User;
 import com.example.aidevicecontrol.enums.MembershipType;
 import com.example.aidevicecontrol.enums.UserType;
@@ -185,6 +186,43 @@ class TransferGuardTest {
         b.setActivationExpireAt(null);
         assertNull(service.previewTransfer(5L, "YYDS1112", "zj943102").get("blockReason"));
         assertNull(service.previewTransfer(5L, "YYDS1112", "").get("blockReason"));
+    }
+
+    @Test
+    void 移机日志记下两个账号当时的设备号() {
+        member(a, 1252L, now.plusDays(200));
+        a.setDeviceId("androidcsAAA");
+        b.setDeviceId("androidBBB");
+        direct();
+        ArgumentCaptor<TransferLog> c = ArgumentCaptor.forClass(TransferLog.class);
+        verify(transferLogs).save(c.capture());
+        assertEquals("androidcsAAA", c.getValue().getDeviceAId());
+        assertEquals("androidBBB", c.getValue().getDeviceBId());
+    }
+
+    @Test
+    void 账号所属人备注跟会员走_普通备注留在各自账号() {
+        member(a, 1252L, now.plusDays(200));
+        a.setMemberOwnerRemark("张三");
+        a.setRemark("A 在用");
+        b.setMemberOwnerRemark("以前的人");
+        b.setRemark("B 在用");
+        direct();
+        assertNull(a.getMemberOwnerRemark());
+        assertEquals("张三", b.getMemberOwnerRemark());
+        assertEquals("A 在用", a.getRemark());
+        assertEquals("B 在用", b.getRemark());
+        ArgumentCaptor<TransferLog> c = ArgumentCaptor.forClass(TransferLog.class);
+        verify(transferLogs).save(c.capture());
+        assertEquals("张三", c.getValue().getOwnerRemark());
+    }
+
+    @Test
+    void 移出方没填所属人_接收方不留以前那份() {
+        member(a, 1252L, now.plusDays(200));
+        b.setMemberOwnerRemark("以前的人");
+        direct();
+        assertNull(b.getMemberOwnerRemark());
     }
 
     private MemberChangeLog inLog() {

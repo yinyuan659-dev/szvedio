@@ -16,6 +16,9 @@
     <el-card class="table-card">
       <el-table :data="tableData" v-loading="loading" stripe class="clickable-table" @row-click="row => detail = activationItems(row)">
         <el-table-column prop="nickname" label="昵称" width="150" />
+        <el-table-column label="类型" width="110">
+          <template #default="{ row }"><PlatformTag :name="row.platform" /></template>
+        </el-table-column>
         <el-table-column prop="activationCode" label="激活码" width="200">
           <template #default="{ row }">
             <span style="font-family: monospace">{{ row.activationCode }}</span>
@@ -39,6 +42,9 @@
           <template #default="{ row }">
             {{ row.failReason || '-' }}
           </template>
+        </el-table-column>
+        <el-table-column label="账号所属人备注" width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.ownerRemark || '-' }}</template>
         </el-table-column>
         <el-table-column label="备注" width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ row.memberRemark || '-' }}</template>
@@ -83,6 +89,7 @@ import { LEVEL_NAMES } from '@/utils/levels'
 import { ref, reactive, onMounted } from 'vue'
 import { getMyActivationLogs } from '@/api/agent'
 import SearchBar from '@/components/SearchBar.vue'
+import PlatformTag from '@/components/PlatformTag.vue'
 import DetailDialog from '@/components/DetailDialog.vue'
 import { CODE_TYPES, formatTime } from '@/utils/search'
 import { activationItems } from '@/utils/logDetail'

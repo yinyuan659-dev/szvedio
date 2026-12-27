@@ -320,6 +320,11 @@ public class User {
     @Column(name = "remark", length = 500)
     private String remark;
     
+    // 账号所属人备注：会员是谁的，跟着会员走（开通必填、移机搬给接收方）；上面的 remark 记账号现在谁在用，不跟着走
+    @Size(max = 200)
+    @Column(name = "member_owner_remark", length = 200)
+    private String memberOwnerRemark;
+
     // ==================== 机型字段（§56.9 2026-08-06） ====================
     
     // 设备机型（Android 端注册/登录时上报，如 "Xiaomi 14 Pro"；iOS 端暂不上报）
@@ -709,6 +714,9 @@ public class User {
     
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
+
+    public String getMemberOwnerRemark() { return memberOwnerRemark; }
+    public void setMemberOwnerRemark(String memberOwnerRemark) { this.memberOwnerRemark = memberOwnerRemark; }
     
     // ==================== 机型 Getter/Setter ====================
     

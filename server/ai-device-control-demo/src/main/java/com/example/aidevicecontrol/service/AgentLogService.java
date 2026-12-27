@@ -111,8 +111,13 @@ public class AgentLogService {
             item.put("usernameA", log.getUserAUsername());
             item.put("nicknameA", a != null && a.getNickname() != null ? a.getNickname() : log.getUserAUsername());
             item.put("remarkA", a != null ? a.getRemark() : null);
+            // 账号所属人：移机当时记下的；以前的日志没记，看会员现在的
+            if (log.getOwnerRemark() != null) item.put("ownerRemark", log.getOwnerRemark());
             item.put("usernameB", log.getUserBUsername());
             item.put("nicknameB", item.get("nickname"));
+            // 两边账号的类型：按移机当时的设备号算，之后换了设备也不变；老记录没存设备号的按现在的
+            item.put("platformA", platformAt(log.getDeviceAId(), a));
+            item.put("platformB", platformAt(log.getDeviceBId(), users.get(log.getUserBId())));
             item.put("oldDeviceA", log.getDeviceAId());
             item.put("oldDeviceB", log.getDeviceBId());
             // §58 移机追踪：账号A 移机时的归属代理（「从谁」；老记录无此字段显示 -）
@@ -163,6 +168,11 @@ public class AgentLogService {
         });
     }
 
+    static String platformAt(String deviceId, User now) {
+        boolean recorded = deviceId != null && !deviceId.isBlank();
+        return DevicePlatform.displayName(recorded ? deviceId : (now == null ? null : now.getDeviceId()));
+    }
+
     /** 会员现在的资料；账号已删的只有昵称（用日志里的账号顶上） */
     private static Map<String, Object> member(User u, String username, Map<Long, String> openers) {
         Map<String, Object> m = new HashMap<>();
@@ -173,6 +183,7 @@ public class AgentLogService {
         }
         boolean activated = Integer.valueOf(1).equals(u.getActivated());
         m.put("memberRemark", u.getRemark());
+        m.put("ownerRemark", u.getMemberOwnerRemark());
         m.put("deviceId", u.getDeviceId());
         m.put("platform", DevicePlatform.displayName(u.getDeviceId()));
         m.put("banned", u.isBanned());

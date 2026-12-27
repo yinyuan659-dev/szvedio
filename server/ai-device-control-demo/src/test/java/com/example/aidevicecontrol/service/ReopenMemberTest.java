@@ -72,7 +72,7 @@ class ReopenMemberTest {
         return u;
     }
 
-    private Map<String, Object> open(int level) { return members.activateByAgentWithLevel(5L, 10L, level, 1, "备注", "1.1.1.1"); }
+    private Map<String, Object> open(int level) { return members.activateByAgentWithLevel(5L, 10L, level, 1, "备注", "张三", "1.1.1.1"); }
 
     private String logRemark() {
         ArgumentCaptor<MemberChangeLog> c = ArgumentCaptor.forClass(MemberChangeLog.class);
@@ -135,5 +135,41 @@ class ReopenMemberTest {
         agent.setCanUpgradeAllMembers(true);
         open(2);
         assertEquals(expire.plusDays(730), u.getActivationExpireAt());
+    }
+
+    @Test
+    void 账号所属人备注必填_记到会员上_普通备注不受影响() {
+        User u = member(2, LocalDateTime.now().plusDays(100));
+        u.setRemark("李四在用");
+        for (String blank : new String[]{null, "", "  "}) {
+            assertTrue(assertThrows(RuntimeException.class,
+                    () -> members.activateByAgentWithLevel(5L, 10L, 2, 1, null, blank, "1.1.1.1")).getMessage().contains("账号所属人备注"));
+        }
+        assertTrue(assertThrows(RuntimeException.class,
+                () -> members.activateByAgentWithLevel(5L, 10L, 2, 1, null, "长".repeat(201), "1.1.1.1")).getMessage().contains("200"));
+        assertEquals(5, agent.getQuotaHd(), "没填不能扣配额");
+        members.activateByAgentWithLevel(5L, 10L, 2, 1, null, " 张三 ", "1.1.1.1");
+        assertEquals("张三", u.getMemberOwnerRemark());
+        assertEquals("李四在用", u.getRemark());
+        assertTrue(logRemark().contains("所属人: 张三"));
+    }
+
+    @Test
+    void 旧版没传所属人_账号上有就沿用() {
+        User u = member(2, LocalDateTime.now().plusDays(100));
+        u.setMemberOwnerRemark("张三");
+        members.activateByAgentWithLevel(5L, 10L, 2, 1, null, null, "1.1.1.1");
+        assertEquals("张三", u.getMemberOwnerRemark());
+    }
+
+    @Test
+    void 单独改所属人_没到期不能清空() {
+        User u = member(2, LocalDateTime.now().plusDays(100));
+        members.setOwnerRemark(u, " 王五 ");
+        assertEquals("王五", u.getMemberOwnerRemark());
+        assertThrows(RuntimeException.class, () -> members.setOwnerRemark(u, " "));
+        u.setActivated(0);
+        members.setOwnerRemark(u, "");
+        assertNull(u.getMemberOwnerRemark());
     }
 }

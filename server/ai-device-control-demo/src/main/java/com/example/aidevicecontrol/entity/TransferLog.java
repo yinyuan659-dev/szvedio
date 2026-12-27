@@ -73,6 +73,10 @@ public class TransferLog extends SubAccountStamped {
     @Size(max = 100)
     @Column(name = "device_b_id", length = 100)
     private String deviceBId;  // 移机前用户B的设备ID
+
+    // 移机当时的账号所属人备注（跟着会员从 A 搬到 B）
+    @Column(name = "owner_remark", length = 200)
+    private String ownerRemark;
     
     @Size(max = 50)
     @Column(name = "ip_address", length = 50)
@@ -178,6 +182,9 @@ public class TransferLog extends SubAccountStamped {
     public String getUserBUsername() { return userBUsername; }
     public void setUserBUsername(String userBUsername) { this.userBUsername = userBUsername; }
     
+    public String getOwnerRemark() { return ownerRemark; }
+    public void setOwnerRemark(String ownerRemark) { this.ownerRemark = ownerRemark; }
+
     public String getDeviceBId() { return deviceBId; }
     public void setDeviceBId(String deviceBId) { this.deviceBId = deviceBId; }
     

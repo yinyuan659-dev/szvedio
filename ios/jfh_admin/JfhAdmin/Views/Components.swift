@@ -103,6 +103,38 @@ struct Tag: View {
     }
 }
 
+/// 会员类型：iOS 和几种安卓各一个颜色，列表里一眼能分开
+struct PlatformTag: View {
+    let name: String
+
+    private var color: Color {
+        switch name {
+        case "iOS": return .blue
+        case "Android": return .green
+        case "Android-otg": return .purple
+        case "Android-srt": return .cyan
+        case "Android-cs": return .pink
+        case "Android-jfq": return .teal
+        default: return .gray
+        }
+    }
+
+    var body: some View { Tag(text: name, color: color) }
+}
+
+/// 表单里的「类型」一行
+struct PlatformRow: View {
+    let name: String?
+
+    var body: some View {
+        HStack {
+            Text("类型").foregroundColor(.secondary)
+            Spacer()
+            PlatformTag(name: name ?? "-")
+        }
+    }
+}
+
 /// 表单底部的主按钮
 struct SubmitButton: View {
     let title: String

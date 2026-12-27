@@ -76,6 +76,8 @@ export const getQuotaLogs = (params) => request.get('/admin/quota-logs', { param
 export const getUsers = (params) => request.get('/admin/users', { params })
 
 // 设置用户备注
+// 账号所属人备注：跟着会员走，移机搬给接收方
+export const setUserOwnerRemark = (userId, data) => request.post(`/admin/users/${userId}/set-owner-remark`, data)
 export const setUserRemark = (userId, data) => request.post(`/admin/users/${userId}/set-remark`, data)
 
 // §57.6 直开/续期/取消 OTG（body: { action: 'activate'|'cancel', days?: 365 }）

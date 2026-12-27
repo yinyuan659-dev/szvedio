@@ -54,6 +54,9 @@
             {{ row.usedByNickname || row.usedByUsername || '-' }}
           </template>
         </el-table-column>
+        <el-table-column label="账号所属人备注" width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.usedByOwnerRemark || '-' }}</template>
+        </el-table-column>
         <el-table-column label="备注" width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ row.usedByRemark || '-' }}</template>
         </el-table-column>

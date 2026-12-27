@@ -42,6 +42,7 @@
             <p>移机操作会将会员等级从账号A转移到账号B：</p>
             <p>• 账号A（会员）→ 普通用户</p>
             <p>• 账号B（普通用户）→ 获得账号A的会员等级</p>
+            <p>• 账号所属人备注跟着会员一起移到账号B；普通备注留在各自账号上不变</p>
             <p style="color: #67c23a; margin-top: 8px;">✅ 系统将自动判断移机配额并扣减，无需手动输入移机码</p>
             <p style="color: #e6a23c; margin-top: 4px;">⚠️ 账号A必须是没过期的会员，账号B必须是普通用户（还有没过期的会员会被拦下）</p>
           </el-alert>
@@ -56,12 +57,21 @@
           
           <el-table :data="recentLogs" v-loading="logsLoading" stripe size="small">
             <el-table-column prop="nicknameA" label="用户A(从)" width="100" />
+            <el-table-column label="类型A" width="105">
+              <template #default="{ row }"><PlatformTag :name="row.platformA" /></template>
+            </el-table-column>
             <el-table-column prop="nicknameB" label="用户B(到)" width="100" />
+            <el-table-column label="类型B" width="105">
+              <template #default="{ row }"><PlatformTag :name="row.platformB" /></template>
+            </el-table-column>
             <!-- §58 移机追踪：账号A 移机时的归属代理（全网移机后跨代理可追溯；老记录显示 -） -->
             <el-table-column prop="fromAgentName" label="原归属代理" width="100">
               <template #default="{ row }">
                 {{ row.fromAgentName || '-' }}
               </template>
+            </el-table-column>
+            <el-table-column label="账号所属人备注" width="120" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.ownerRemark || '-' }}</template>
             </el-table-column>
             <el-table-column prop="createdAt" label="时间">
               <template #default="{ row }">
@@ -83,6 +93,7 @@ import { ref, reactive, watch, onMounted } from 'vue'
 import { doTransfer, getMyTransferLogs, previewTransfer } from '@/api/agent'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TransferAccountCompare from '@/components/TransferAccountCompare.vue'
+import PlatformTag from '@/components/PlatformTag.vue'
 
 const formRef = ref()
 const loading = ref(false)
@@ -134,7 +145,7 @@ const describe = (info) => {
   if (!info || !info.found) return ''
   const level = info.member ? (info.activationLevelName || '会员') : '普通用户'
   const expire = info.member ? (info.activationExpireAt ? new Date(info.activationExpireAt).toLocaleString('zh-CN', { hour12: false }) : '永久') : '-'
-  return `（${[info.platform, info.deviceModel].filter(Boolean).join(' · ') || '-'}，${level}，到期 ${expire}${info.remark ? '，备注 ' + info.remark : ''}）`
+  return `（类型 ${info.platform || '-'}${info.deviceModel ? '，机型 ' + info.deviceModel : ''}，${level}，到期 ${expire}${info.ownerRemark ? '，账号所属人 ' + info.ownerRemark : ''}${info.remark ? '，备注 ' + info.remark : ''}）`
 }
 
 const handleTransfer = async () => {

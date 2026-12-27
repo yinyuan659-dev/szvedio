@@ -25,7 +25,10 @@ struct FilterItem: Identifiable {
     }
 
     static let keywordField = FilterItem("keywordField", "搜索框搜哪一项",
-                                         [FilterOption("nickname", "昵称 / 账号"), FilterOption("deviceId", "设备号"), FilterOption("remark", "备注")])
+                                         [FilterOption("nickname", "昵称 / 账号"), FilterOption("deviceId", "设备号"), FilterOption("remark", "备注"),
+                                          FilterOption("ownerRemark", "账号所属人备注")])
+    /// PC 账号没有账号所属人备注
+    static let pcKeywordField = FilterItem("keywordField", keywordField.title, keywordField.options.filter { $0.value != "ownerRemark" })
     static let platform = FilterItem("platform", "会员类型",
                                      [FilterOption("VIP_VIEW", "iOS"), FilterOption("ANDROID_VIEW", "Android"), FilterOption("ANDROID_OTG_VIEW", "Android-otg"),
                                       FilterOption("ANDROID_SRT_VIEW", "Android-srt"), FilterOption("ANDROID_CS_VIEW", "Android-cs"), FilterOption("ANDROID_JFQ_VIEW", "Android-jfq")])

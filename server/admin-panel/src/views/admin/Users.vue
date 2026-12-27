@@ -116,7 +116,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="关键词">
-          <el-input v-model="filterForm.keyword" placeholder="账号/昵称/设备号/备注" clearable @keyup.enter="handleFilter" style="width: 190px" />
+          <el-input v-model="filterForm.keyword" placeholder="账号/昵称/设备号/备注/所属人" clearable @keyup.enter="handleFilter" style="width: 190px" />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="handleFilter">
@@ -379,6 +379,9 @@
             {{ formatDate(row.lastLoginAt) }}
           </template>
         </el-table-column>
+        <el-table-column label="账号所属人备注" width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.ownerRemark || '-' }}</template>
+        </el-table-column>
         <el-table-column label="备注" width="150">
           <template #default="{ row }">
             <el-tooltip :content="row.remark" placement="top" v-if="row.remark">
@@ -450,6 +453,7 @@
                 {{ hop.operatorName || '-' }}
                 <span class="hop-fromagent">｜转出方所属代理：{{ hop.fromAgentName }}</span>
               </div>
+              <div class="hop-sub" v-if="hop.ownerRemark">账号所属人：{{ hop.ownerRemark }}</div>
               <div class="hop-sub" v-if="hop.transferCode">移机码：{{ hop.transferCode }}<span v-if="hop.ipAddress">｜IP：{{ hop.ipAddress }}</span></div>
             </el-timeline-item>
           </el-timeline>
@@ -756,10 +760,14 @@
     </el-dialog>
 
     <!-- 备注对话框 -->
-    <el-dialog v-model="remarkDialogVisible" title="设置备注" width="400px">
-      <el-form :model="remarkForm" label-width="80px">
+    <el-dialog v-model="remarkDialogVisible" title="设置备注" width="460px">
+      <el-form :model="remarkForm" label-width="90px">
         <el-form-item label="用户">
           <span>{{ currentUser?.username }} {{ currentUser?.nickname ? '(' + currentUser.nickname + ')' : '' }}</span>
+        </el-form-item>
+        <el-form-item label="所属人备注" v-if="currentUser?.platform !== 'pc'">
+          <el-input v-model="remarkForm.ownerRemark" maxlength="200" show-word-limit placeholder="会员是谁的，例如：张三" />
+          <div class="form-tip">账号所属人备注：记会员归谁，移机时跟着会员走。下面的「备注」记账号现在谁在用，不跟着走。</div>
         </el-form-item>
         <el-form-item label="备注">
           <el-input 
@@ -997,7 +1005,7 @@ import { LEVEL_NAMES } from '@/utils/levels'
 import NodeExpireInput from '@/components/NodeExpireInput.vue'
 import { expireLabel, initHours } from '@/utils/nodeExpire'
 import { ref, reactive, computed, onMounted } from 'vue'
-import { getUsers, getAgents, toggleBan, changeMemberLevel, changeMemberExpire, resetMemberPassword, setHwkeyMode, clearDeviceKey, unlockLogin, exitDeviceApp, getStreamIpList, getUserStreamIp, setUserStreamIp, deleteIosUser, changePcUserLevel, changePcUserExpire, deletePcUser, setUserRemark, getUserBindings, resetDeviceOverride, getSystemConfigs, setSystemConfig, setUserOtg, getUserTransferChain, queryIpLocation, getPcCodeConfig, getSrtNodes, getSrtAssignments, setSrtAssignment, openPcOriginal, cancelPcOriginal, getPcOriginalConfig, getPcAccountDevices, addPcDevice, updatePcDevice, removePcDevice, pcSecondaryAction, pushPublishMode, renamePcAccount, getMemberOwnerAgent, transferMemberAgent, getMemberAgentTransferHistory } from '@/api/admin'
+import { getUsers, getAgents, toggleBan, changeMemberLevel, changeMemberExpire, resetMemberPassword, setHwkeyMode, clearDeviceKey, unlockLogin, exitDeviceApp, getStreamIpList, getUserStreamIp, setUserStreamIp, deleteIosUser, changePcUserLevel, changePcUserExpire, deletePcUser, setUserOwnerRemark, setUserRemark, getUserBindings, resetDeviceOverride, getSystemConfigs, setSystemConfig, setUserOtg, getUserTransferChain, queryIpLocation, getPcCodeConfig, getSrtNodes, getSrtAssignments, setSrtAssignment, openPcOriginal, cancelPcOriginal, getPcOriginalConfig, getPcAccountDevices, addPcDevice, updatePcDevice, removePcDevice, pcSecondaryAction, pushPublishMode, renamePcAccount, getMemberOwnerAgent, transferMemberAgent, getMemberAgentTransferHistory } from '@/api/admin'
 import PcRenameDialog from '@/components/PcRenameDialog.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -1075,6 +1083,7 @@ const streamIpForm = reactive({
 const remarkDialogVisible = ref(false)
 const settingRemark = ref(false)
 const remarkForm = reactive({
+  ownerRemark: '',
   remark: ''
 })
 
@@ -2295,6 +2304,7 @@ const hwkeyModeTip = (row) => row.hwkeyMode === 'on'
 // 显示备注对话框
 const showRemarkDialog = (user) => {
   currentUser.value = user
+  remarkForm.ownerRemark = user.ownerRemark || ''
   remarkForm.remark = user.remark || ''
   remarkDialogVisible.value = true
 }
@@ -2303,6 +2313,12 @@ const showRemarkDialog = (user) => {
 const handleSetRemark = async () => {
   settingRemark.value = true
   try {
+    // 账号所属人备注是单独的接口，改过才存
+    const owner = remarkForm.ownerRemark.trim()
+    if (owner !== (currentUser.value.ownerRemark || '')) {
+      await setUserOwnerRemark(currentUser.value.id, { ownerRemark: owner })
+      currentUser.value.ownerRemark = owner
+    }
     const res = await setUserRemark(currentUser.value.id, {
       remark: remarkForm.remark || ''
     })
@@ -2312,6 +2328,7 @@ const handleSetRemark = async () => {
     const user = users.value.find(u => u.id === currentUser.value.id)
     if (user) {
       user.remark = remarkForm.remark || ''
+      user.ownerRemark = owner
     }
   } catch (e) {
     console.error(e)

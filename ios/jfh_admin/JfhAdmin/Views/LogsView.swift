@@ -53,7 +53,7 @@ enum LogKind: String, CaseIterable, Identifiable {
         case .transfer:
             return [.platform, .level(), .banned]
         case .pc:
-            return [.keywordField, .pcLevel,
+            return [.pcKeywordField, .pcLevel,
                     FilterItem("type", "操作类型", [FilterOption("1", "激活"), FilterOption("2", "续期"), FilterOption("3", "管理员修改"), FilterOption("4", "系统降级")]), .banned]
         }
     }
@@ -71,12 +71,20 @@ struct LogRow: Identifiable {
     let operatorText: String?
     let bySubAccount: Bool
     let time: String?
+    /// 会员类型；移机是 [移出方, 移入方]，配额和 PC 日志没有
+    let platforms: [String]
 
     init(_ kind: LogKind, _ j: JSON) {
         self.kind = kind
         json = j
         id = j["id"].int
         time = j["createdAt"].string
+        switch kind {
+        case .activation, .member: platforms = [j["platform"].string].compactMap { $0 }
+        // 后端没更新时没有这两项，就不显示
+        case .transfer: platforms = [j["platformA"].string, j["platformB"].string].compactMap { $0 }
+        case .quota, .pc: platforms = []
+        }
         let sub = j["subOperator"].string
         bySubAccount = sub != nil
         let name = j["nickname"].string ?? j["username"].string ?? "-"
@@ -205,10 +213,21 @@ struct LogRowView: View {
                 if row.json["banned"].bool { Tag(text: "封禁", color: .red) }
                 Tag(text: row.tag, color: row.tagColor)
             }
+            if !row.platforms.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(Array(row.platforms.enumerated()), id: \.offset) { item in
+                        if item.offset > 0 { Text("→").font(.caption).foregroundColor(.secondary) }
+                        PlatformTag(name: item.element)
+                    }
+                }
+            }
             if let detail = row.detail {
                 Text(detail).font(.subheadline).lineLimit(2)
             }
             if row.hasMember {
+                if row.kind != .pc {
+                    Text("账号所属人备注：" + (row.json["ownerRemark"].string ?? "-")).font(.footnote).foregroundColor(.secondary).lineLimit(2)
+                }
                 Text("备注：" + (row.json["memberRemark"].string ?? "-")).font(.footnote).foregroundColor(.secondary).lineLimit(2)
                 PeriodText(openedAt: row.json["openedAt"].string, expireAt: row.json["expireAt"].string)
                 if let name = row.json["openedBy"].string {
@@ -301,7 +320,8 @@ struct LogDetailView: View {
         case .quota:
             return [("配额类型", row.title), ("变动数量", row.tag), time, ("原因", row.detail), ("操作人", row.operatorText)]
         case .transfer:
-            return [("移出账号", j["nicknameA"].string), ("移入账号", j["nicknameB"].string), time,
+            return [("移出账号", j["nicknameA"].string), ("移出方类型", j["platformA"].string),
+                    ("移入账号", j["nicknameB"].string), ("移入方类型", j["platformB"].string), time,
                     ("原归属代理", j["fromAgentName"].string),
                     ("移出方原设备", j["oldDeviceA"].string),
                     ("移入方原设备", j["oldDeviceB"].string),
@@ -339,6 +359,7 @@ struct LogDetailView: View {
         if row.kind != .pc { info.append(("谁开通的", j["openedBy"].string)) }
         if row.kind != .pc { info.append(("注册时间", Format.time(j["registeredAt"].string))) }
         info.append(("状态", j["banned"].bool ? "已封禁" : "正常"))
+        if row.kind != .pc { info.append(("账号所属人备注", j["ownerRemark"].string)) }
         info.append(("备注", j["memberRemark"].string))
         info.append(("设备号", j["deviceId"].string))
         return info

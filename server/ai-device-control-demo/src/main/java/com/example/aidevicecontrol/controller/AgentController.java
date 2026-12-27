@@ -401,6 +401,7 @@ public class AgentController {
                 if (u != null) {
                     c.setUsedByNickname(u.getNickname());
                     c.setUsedByRemark(u.getRemark());
+                    c.setUsedByOwnerRemark(u.getMemberOwnerRemark());
                 }
             }
             return ResponseEntity.ok(codes);
@@ -699,6 +700,10 @@ public class AgentController {
                 dto.setDailyTrialCount(trialCounts.getOrDefault(dto.getId(), 0L));
                 // 怎么开通的 / 谁开通的：只有用本代理的码开通的才给看
                 User u = usersById.get(dto.getId());
+                // 昵称搜的是全网：别的代理名下的会员，账号所属人不给看（开了备注 / 升级全网权限的可以）
+                if (!own && u.getActivationCodeId() != null && !agent.getCanRemarkAllMembers() && !agent.getCanUpgradeAllMembers()) {
+                    dto.hideOwnerRemark();
+                }
                 // 日试用：没开通的、会员都能开；正在日试用 / 已是原画质 / 别的代理名下的会员不能（MemberService 里还会再校验）
                 dto.setCanDailyTrial(memberService.dailyTrialBlockReason(agent, u) == null);
                 ActivationCode c = u.getActivationCodeId() == null ? null : codesById.get(u.getActivationCodeId());
@@ -794,6 +799,11 @@ public class AgentController {
                     agentRepository.findById(agentId).orElseThrow(() -> new RuntimeException("代理不存在")), user);
             result.put("dailyTrialBlock", trialBlock);
             result.put("canDailyTrial", trialBlock == null);
+            // 这里搜的是全网：账号所属人只给看能续费的（自己名下 / 没归属 / 开了升级全网，开通页预填用），别的代理的客户不给看
+            if (memberOwnership.isOwn(agentId, user) || memberOwnership.isUnowned(user)
+                    || agentRepository.findById(agentId).map(Agent::getCanUpgradeAllMembers).orElse(false)) {
+                result.put("ownerRemark", user.getMemberOwnerRemark());
+            }
             result.put("banned", user.isBanned());
             result.put("createdAt", user.getCreatedAt());
             
@@ -817,6 +827,8 @@ public class AgentController {
      * - userId: 用户ID（必填）
      * - level: 激活等级 1=高清, 2=超清, 3=超高清, 4=超高帧（必填）
      * - codeType: 码类型 1=普通激活码(1年), 3=日试用码(1天)（可选，默认1）
+     * - remark: 备注（可选）
+     * - ownerRemark: 账号所属人备注（必填，跟着会员走）
      */
     @PostMapping("/members/activate")
     public ResponseEntity<?> activateUser(@RequestBody Map<String, Object> request,
@@ -836,6 +848,7 @@ public class AgentController {
                 codeType = Integer.parseInt(request.get("codeType").toString());
             }
             String remark = request.get("remark") != null ? request.get("remark").toString() : null;
+            String ownerRemark = request.get("ownerRemark") != null ? request.get("ownerRemark").toString() : null;
             
             if (userId == null) {
                 return ResponseEntity.badRequest().body(Map.of("error", "用户ID不能为空"));
@@ -854,7 +867,7 @@ public class AgentController {
             Long agentId = getAgentIdFromToken(authHeader);
             String ipAddress = getClientIp(httpRequest);
             
-            Map<String, Object> result = memberService.activateByAgentWithLevel(agentId, userId, level, codeType, remark, ipAddress);
+            Map<String, Object> result = memberService.activateByAgentWithLevel(agentId, userId, level, codeType, remark, ownerRemark, ipAddress);
             return ResponseEntity.ok(result);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
@@ -944,6 +957,31 @@ public class AgentController {
             result.put("remark", remark);
             result.put("message", "备注设置成功");
             return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+    
+    /**
+     * 修改账号所属人备注（跟着会员走的那个），权限和范围跟「备注」一样
+     * POST /api/agent/members/{userId}/set-owner-remark
+     * Body: { "ownerRemark": "..." }
+     */
+    @PostMapping("/members/{userId}/set-owner-remark")
+    public ResponseEntity<?> setMemberOwnerRemark(@PathVariable Long userId,
+                                                  @RequestBody Map<String, String> request,
+                                                  @RequestHeader("Authorization") String authHeader) {
+        try {
+            Long agentId = getAgentIdFromToken(authHeader);
+            Agent opAgent = agentRepository.findById(agentId)
+                    .orElseThrow(() -> new RuntimeException("代理不存在"));
+            if (!opAgent.getCanRemarkMembers()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "您没有设置会员备注的权限"));
+            }
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new RuntimeException("用户不存在"));
+            memberOwnership.checkMemberOp(agentId, user, opAgent.getCanRemarkAllMembers(), "备注");
+            return ResponseEntity.ok(memberService.setOwnerRemark(user, request.get("ownerRemark")));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }

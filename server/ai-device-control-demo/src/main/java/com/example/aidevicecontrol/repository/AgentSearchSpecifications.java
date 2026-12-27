@@ -49,6 +49,9 @@ public final class AgentSearchSpecifications {
                 if (field == null || field.equals("remark")) {
                     or.add(cb.and(own, like(cb, root.get("remark"), q.keyword())));
                 }
+                if (field == null || field.equals("ownerRemark")) {
+                    or.add(cb.and(own, like(cb, root.get("memberOwnerRemark"), q.keyword())));
+                }
                 and.add(cb.or(or.toArray(new Predicate[0])));
             }
             addMemberFilters(and, root, cb, q);
@@ -303,7 +306,7 @@ public final class AgentSearchSpecifications {
         and.add(cb.or(userIds.stream().map(id -> id.in(users)).toArray(Predicate[]::new)));
     }
 
-    /** 关键词：日志自己的几列 + 会员的昵称 / 设备号 / 备注；指定了 keywordField 就只搜会员的那一项 */
+    /** 关键词：日志自己的几列 + 会员的昵称 / 设备号 / 备注 / 账号所属人备注；指定了 keywordField 就只搜会员的那一项 */
     @SafeVarargs
     private static void addKeyword(List<Predicate> and, List<Expression<Long>> userIds, CriteriaQuery<?> query, CriteriaBuilder cb,
                                    AgentSearchQuery q, Expression<String>... ownColumns) {
@@ -321,6 +324,7 @@ public final class AgentSearchSpecifications {
             match.add(like(cb, u.get("lastPcDeviceId"), q.keyword()));
         }
         if (field == null || field.equals("remark")) match.add(like(cb, u.get("remark"), q.keyword()));
+        if (field == null || field.equals("ownerRemark")) match.add(like(cb, u.get("memberOwnerRemark"), q.keyword()));
         users.select(u.get("id")).where(cb.or(match.toArray(new Predicate[0])));
         List<Predicate> or = new ArrayList<>();
         for (Expression<Long> id : userIds) or.add(id.in(users));

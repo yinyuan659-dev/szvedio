@@ -34,4 +34,16 @@ class DevicePlatformTest {
         assertEquals("android_cs", DevicePlatform.userListPlatform("androidcsABC"));
         assertEquals("android", DevicePlatform.userListPlatform("androidABC"));
     }
+
+    @Test
+    void jfqTwin_onlyBetweenCsAndJfq() {
+        assertEquals("androidjfqABC", DevicePlatform.jfqTwin("androidcsABC"));
+        assertEquals("androidcsABC", DevicePlatform.jfqTwin("androidjfqABC"));
+        assertNull(DevicePlatform.jfqTwin("androidABC"));
+        assertNull(DevicePlatform.jfqTwin("androidsrtABC"));
+        assertNull(DevicePlatform.jfqTwin(null));
+        assertTrue(DevicePlatform.sameDevice("androidcsABC", "androidjfqABC"));
+        assertFalse(DevicePlatform.sameDevice("androidcsABC", "androidjfqABD"));
+        assertFalse(DevicePlatform.sameDevice("", ""));
+    }
 }

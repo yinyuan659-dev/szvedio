@@ -203,7 +203,8 @@ public class UserSpecifications {
                         cb.like(cb.lower(root.get("nickname")), pattern),
                         cb.like(cb.lower(root.get("deviceId")), pattern),
                         cb.like(cb.lower(root.get("lastPcDeviceId")), pattern),
-                        cb.like(cb.lower(root.get("remark")), pattern)
+                        cb.like(cb.lower(root.get("remark")), pattern),
+                        cb.like(cb.lower(root.get("memberOwnerRemark")), pattern)
                 ));
             }
 
@@ -231,11 +232,11 @@ public class UserSpecifications {
             predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
             predicates.add(cb.like(cb.lower(root.get("deviceId")), "androidsrt%"));
         } else if ("ANDROID_CS_VIEW".equals(userType)) {
-            // jfhcs（金凤凰 cs 版）：设备号 androidcs 前缀；jfh2 老安装也还是这个前缀
+            // jfhcs（金凤凰 cs 版）：设备号 androidcs 前缀；计算器没更新新版的也还是这个前缀
             predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
             predicates.add(cb.like(cb.lower(root.get("deviceId")), "androidcs%"));
         } else if ("ANDROID_JFQ_VIEW".equals(userType)) {
-            // jfh2 新装：设备号 androidjfq 前缀
+            // 计算器（jfh2）：设备号 androidjfq 前缀
             predicates.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
             predicates.add(cb.like(cb.lower(root.get("deviceId")), "androidjfq%"));
         } else if ("ANDROID_VIEW".equals(userType)) {

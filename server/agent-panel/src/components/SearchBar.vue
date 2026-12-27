@@ -5,7 +5,7 @@
       <el-input v-model="form.keyword" :placeholder="keywordPlaceholder" clearable @keyup.enter="submit" style="width: 330px">
         <template #prepend v-if="has('keywordField')">
           <el-select v-model="form.keywordField" placeholder="全部" clearable style="width: 105px">
-            <el-option v-for="o in KEYWORD_FIELDS" :key="o.value" v-bind="o" />
+            <el-option v-for="o in KEYWORD_FIELDS.filter(f => !noOwnerRemark || f.value !== 'ownerRemark')" :key="o.value" v-bind="o" />
           </el-select>
         </template>
       </el-input>
@@ -38,6 +38,7 @@ import { KEYWORD_FIELDS, OPEN_TYPES, PLATFORMS, levelOptions, toParams } from '@
 const props = defineProps({
   // keyword keywordField platform level banned openType type success status sub time
   fields: { type: Array, required: true },
+  noOwnerRemark: { type: Boolean, default: false }, // PC 账号没有账号所属人备注
   keywordPlaceholder: { type: String, default: '昵称 / 设备号 / 备注' },
   zeroLevel: { type: String, default: '' },        // 等级里要不要「未开通」，写了就用它当名字
   levels: { type: Array, default: null },          // PC 的等级和会员不一样，单独给

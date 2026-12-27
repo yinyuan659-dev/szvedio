@@ -200,6 +200,12 @@ public class DeviceKeyService {
         redisTemplate.delete(KEY_PREFIX + dev);
         redisTemplate.delete(LEVEL_PREFIX + dev);
         redisTemplate.delete(CHALLENGE_PREFIX + dev);
+        // 计算器换过号的，老号那份也清掉，不然装回老版本还是对不上
+        String twin = com.example.aidevicecontrol.util.DevicePlatform.jfqTwin(dev);
+        if (twin != null) {
+            redisTemplate.delete(KEY_PREFIX + twin);
+            redisTemplate.delete(LEVEL_PREFIX + twin);
+        }
         System.out.println("[硬件密钥§72] deviceId=" + dev + " 公钥已由总后台重置");
     }
 

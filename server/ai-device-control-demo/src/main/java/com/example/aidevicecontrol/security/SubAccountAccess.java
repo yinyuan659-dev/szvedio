@@ -39,6 +39,7 @@ public final class SubAccountAccess {
             new Rule("POST", "/api/agent/members/*/toggle-ban", Agent::getCanBanMembers),
             new Rule("POST", "/api/agent/members/*/reset-password", Agent::getCanResetMembers),
             new Rule("POST", "/api/agent/members/*/set-remark", Agent::getCanRemarkMembers),
+            new Rule("POST", "/api/agent/members/*/set-owner-remark", Agent::getCanRemarkMembers),
             new Rule("GET", "/api/agent/members/*/transfer-chain", Agent::getCanViewTransferLog),
             // 移机（只有直接移机；移机码不给子帐户）
             new Rule("GET", "/api/agent/transfer/preview", Agent::getCanTransfer),

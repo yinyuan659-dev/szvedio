@@ -212,6 +212,7 @@ public class TransferService {
         m.put("activationExpireAt", member ? u.getActivationExpireAt() : null);
         m.put("srtFull", srtPointsService.isSrtFullActive(u));
         m.put("remark", u.getRemark());
+        m.put("ownerRemark", u.getMemberOwnerRemark());
         m.put("ownerAgent", ownerAgentText(getUserAgentId(u)));
         return m;
     }
@@ -229,6 +230,16 @@ public class TransferService {
     /** 按设备号前缀判平台，叫法和用户管理一致（DevicePlatform.displayName） */
     private static String platformLabel(User u) {
         return com.example.aidevicecontrol.util.DevicePlatform.displayName(u == null ? null : u.getDeviceId());
+    }
+
+    /** 账号绑定的设备号，写进移机日志；移机不改设备号，移完再取也是当时的 */
+    private String deviceIdOf(Object userId) {
+        return userId instanceof Long id ? userRepository.findById(id).map(User::getDeviceId).orElse(null) : null;
+    }
+
+    /** 移机当时的类型；以前的日志没存设备号，按账号现在的算 */
+    private String platformAt(String deviceId, Long userId) {
+        return AgentLogService.platformAt(deviceId, userId == null ? null : userRepository.findById(userId).orElse(null));
     }
 
     /** 移机日志备注：原画质(全码)有没有转、流量搬了多少（没有就返回「流量不跟随」） */
@@ -326,10 +337,11 @@ public class TransferService {
         String trimmedRemark = (remark != null && !remark.trim().isEmpty()) ? remark.trim() + " | " + note : note;
         TransferLog log = TransferLog.agentTransfer(
                 null, "直接移机(自动消耗)", agentId, agentName,
-                (Long) result.get("userAId"), nicknameA, null,
-                (Long) result.get("userBId"), nicknameB, null,
+                (Long) result.get("userAId"), nicknameA, deviceIdOf(result.get("userAId")),
+                (Long) result.get("userBId"), nicknameB, deviceIdOf(result.get("userBId")),
                 ipAddress, trimmedRemark);
         fillFromAgent(log, userAAgentId);  // §58 追踪：从谁（A 原归属代理）
+        log.setOwnerRemark((String) result.get("ownerRemark"));
         transferLogRepository.save(log);
         
         // 记录会员变更日志（转出方）
@@ -506,10 +518,11 @@ public class TransferService {
         String agentName = agent.getNickname() != null ? agent.getNickname() : agent.getUsername();
         TransferLog log = TransferLog.agentTransfer(
                 transferCode.getId(), code, agentId, agentName,
-                (Long) result.get("userAId"), nicknameA, null,
-                (Long) result.get("userBId"), nicknameB, null,
+                (Long) result.get("userAId"), nicknameA, deviceIdOf(result.get("userAId")),
+                (Long) result.get("userBId"), nicknameB, deviceIdOf(result.get("userBId")),
                 ipAddress, transferNote(result));
         fillFromAgent(log, userAAgentId);  // §58 追踪：从谁（A 原归属代理）
+        log.setOwnerRemark((String) result.get("ownerRemark"));
         transferLogRepository.save(log);
         
         // 记录会员变更日志（转出方：账号A，使用昵称）
@@ -559,10 +572,11 @@ public class TransferService {
         // 记录移机日志（使用昵称）
         TransferLog log = TransferLog.adminTransfer(
                 adminId, adminName,
-                (Long) result.get("userAId"), nicknameA, null,
-                (Long) result.get("userBId"), nicknameB, null,
+                (Long) result.get("userAId"), nicknameA, deviceIdOf(result.get("userAId")),
+                (Long) result.get("userBId"), nicknameB, deviceIdOf(result.get("userBId")),
                 ipAddress, transferNote(result));
         fillFromAgent(log, userAAgentId);  // §58 追踪：从谁（A 原归属代理）
+        log.setOwnerRemark((String) result.get("ownerRemark"));
         transferLogRepository.save(log);
         
         // 记录会员变更日志（转出方：账号A，使用昵称）
@@ -600,6 +614,7 @@ public class TransferService {
      * 5. 记录会员等级变更日志
      * 6. §99：代理归属跟会员走——A 的 activationCodeId 搬给 B（B 归 A 的代理），A 清空（试用一律归总代理）
      *
+     * 6b. 账号所属人备注跟会员一起走（B 拿到、A 清空）
      * 7. 原画质 / SRT全码跟会员一起走（B 开通、A 清掉）；流量余额按 carryTraffic 决定搬不搬
      *
      * @param allowCrossPlatform 跨设备移机：false=平台硬隔离（默认），true=放行跨平台（如 Android→iOS）。
@@ -710,6 +725,9 @@ public class TransferService {
         // 所以 A 的 activationCodeId 搬给 B：B 归 A 的代理（A 是总后台开的则 B 归总代理）。
         // 移机前 A 的归属由调用方 getUserAgentId(userA) 先取好落 transfer_logs.user_a_agent_id，链条可追。
         userB.setActivationCodeId(oldActivationCodeIdA);
+        // 账号所属人备注记的是会员归谁，跟会员一起走（A 没填过就是空，不留 B 以前那份）；普通备注记的是账号谁在用，不动
+        String ownerRemark = userA.getMemberOwnerRemark();
+        userB.setMemberOwnerRemark(ownerRemark);
         // 原画质 / SRT全码 和普通码一个口径：跟着会员一起搬到 B（到期跟 B 的会员），A 清掉；
         // 流量余额按调用方选项跟随。必须放在 B 的会员字段写好之后。
         // 「已转移」只算 A 原来有全码、B 确实拿到的情况（B 自己本来就有全码不算）
@@ -727,6 +745,7 @@ public class TransferService {
         userA.setActivated(0);
         userA.setActivationTime(null);
         userA.setActivationCodeId(null);
+        userA.setMemberOwnerRemark(null);
         // 不再给试用期，直接变成普通未激活状态
         userRepository.save(userA);
         
@@ -757,6 +776,7 @@ public class TransferService {
         result.put("userBNewMembershipType", oldMembershipTypeA.name());
         result.put("userBNewActivationLevel", oldActivationLevelA);
         result.put("srtFullMoved", srtFullMoved);
+        result.put("ownerRemark", ownerRemark);
         result.put("trafficMovedMb", movedTrafficMb);
         result.put("message", String.format("移机成功: %s(会员等级%s->普通用户), %s(普通用户->%s)%s%s",
                 nicknameA, oldMembershipTypeA.getDescription(),
@@ -871,6 +891,8 @@ public class TransferService {
             hop.put("fromName", log.getUserAUsername());
             hop.put("toUserId", log.getUserBId());
             hop.put("toName", log.getUserBUsername());
+            hop.put("fromPlatform", platformAt(log.getDeviceAId(), log.getUserAId()));   // 移机当时的类型
+            hop.put("toPlatform", platformAt(log.getDeviceBId(), log.getUserBId()));
             hop.put("operatorType", log.getOperatorType());   // AGENT / ADMIN
             hop.put("operatorName", log.getOperatorType() != null && log.getOperatorType().equals("ADMIN")
                     ? (log.getOperatorName() != null ? log.getOperatorName() : "总后台")
@@ -879,6 +901,7 @@ public class TransferService {
             hop.put("fromAgentName", log.getUserAAgentName() != null ? log.getUserAAgentName() : "总后台/无代理");
             hop.put("transferCode", log.getTransferCode());
             hop.put("remark", log.getRemark());   // §109 移机备注
+            hop.put("ownerRemark", log.getOwnerRemark());
             hop.put("ipAddress", log.getIpAddress());
             hop.put("createdAt", log.getCreatedAt());
             hop.put("isTarget", userId.equals(log.getUserAId()) || userId.equals(log.getUserBId()));

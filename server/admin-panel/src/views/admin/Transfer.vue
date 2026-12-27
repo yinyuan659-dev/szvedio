@@ -152,7 +152,7 @@ const describe = (info) => {
   if (!info || !info.found) return ''
   const level = info.member ? (info.activationLevelName || '会员') : '普通用户'
   const expire = info.member ? (info.activationExpireAt ? new Date(info.activationExpireAt).toLocaleString('zh-CN', { hour12: false }) : '永久') : '-'
-  return `（${[info.platform, info.deviceModel].filter(Boolean).join(' · ') || '-'}，${level}，到期 ${expire}${info.remark ? '，备注 ' + info.remark : ''}）`
+  return `（${[info.platform, info.deviceModel].filter(Boolean).join(' · ') || '-'}，${level}，到期 ${expire}${info.ownerRemark ? '，账号所属人 ' + info.ownerRemark : ''}${info.remark ? '，备注 ' + info.remark : ''}）`
 }
 
 const handleTransfer = async () => {

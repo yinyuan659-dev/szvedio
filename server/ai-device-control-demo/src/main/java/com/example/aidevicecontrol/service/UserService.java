@@ -669,7 +669,7 @@ public class UserService {
         }
         
         // 检查设备是否已注册
-        if (userRepository.existsByDeviceId(deviceId)) {
+        if (isDeviceRegistered(deviceId)) {
             throw new RuntimeException("该设备已注册过，每个设备只能注册一次");
         }
         
@@ -840,7 +840,7 @@ public class UserService {
         }
         
         // 检查设备是否已注册
-        if (userRepository.existsByDeviceId(deviceId)) {
+        if (isDeviceRegistered(deviceId)) {
             throw new RuntimeException("该设备已注册过，每个设备只能注册一次");
         }
         
@@ -1210,7 +1210,19 @@ public class UserService {
      * 根据设备ID获取用户列表
      */
     public List<User> getUsersByDeviceId(String deviceId) {
-        return userRepository.findByDeviceId(deviceId);
+        List<User> users = userRepository.findByDeviceId(deviceId);
+        // 计算器新旧两个设备号是同一台手机，老号还没换过来的也算
+        String twin = com.example.aidevicecontrol.util.DevicePlatform.jfqTwin(deviceId);
+        if (twin == null) return users;
+        List<User> all = new java.util.ArrayList<>(users);
+        all.addAll(userRepository.findByDeviceId(twin));
+        return all;
+    }
+
+    /** 这台手机注册过没有；计算器新旧两个设备号都查，免得换个前缀又能注册一个 */
+    private boolean isDeviceRegistered(String deviceId) {
+        String twin = com.example.aidevicecontrol.util.DevicePlatform.jfqTwin(deviceId);
+        return userRepository.existsByDeviceId(deviceId) || (twin != null && userRepository.existsByDeviceId(twin));
     }
 
     /**
@@ -1220,7 +1232,7 @@ public class UserService {
         if (deviceId == null || deviceId.isEmpty()) {
             return Optional.empty();
         }
-        List<User> users = userRepository.findByDeviceId(deviceId);
+        List<User> users = getUsersByDeviceId(deviceId);
         for (User u : users) {
             if (excludeUserId != null && excludeUserId.equals(u.getId())) {
                 continue;

@@ -82,7 +82,7 @@ struct PcView: View {
             }
         }
         .sheet(isPresented: $filtering) {
-            FilterSheet(items: [.keywordField, .pcLevel,
+            FilterSheet(items: [.pcKeywordField, .pcLevel,
                                 FilterItem("status", "状态", [FilterOption("valid", "有效期内"), FilterOption("expired", "已过期"), FilterOption("original", "已开原画质")]),
                                 .banned],
                         timeFields: FilterItem.timeFields, value: filter) { value in

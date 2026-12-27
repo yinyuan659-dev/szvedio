@@ -140,6 +140,11 @@ export function changeMemberLevel(userId, data) {
   return request.post(`/agent/members/${userId}/change-level`, data)
 }
 
+// 设置账号所属人备注（跟着会员走，移机搬给接收方）
+export function setMemberOwnerRemark(userId, data) {
+  return request.post(`/agent/members/${userId}/set-owner-remark`, data)
+}
+
 // 设置会员备注
 export function setMemberRemark(userId, data) {
   return request.post(`/agent/members/${userId}/set-remark`, data)

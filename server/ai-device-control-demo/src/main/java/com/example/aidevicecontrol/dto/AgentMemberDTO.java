@@ -24,7 +24,8 @@ public class AgentMemberDTO {
     private String userType;           // 用户类型: VIP_VIEW=iOS, VIP_CONTROL=PC
     private String passwordPlain;      // 登录密码明文（§56.32 代理无「查看会员密码」权限时后端置 null）
     private String secondaryPasswordPlain; // 管理密码明文（仅iOS，同上）
-    private String remark;             // 备注
+    private String remark;             // 备注（账号现在谁在用，不跟着会员走）
+    private String ownerRemark;        // 账号所属人备注（跟着会员走）
     private Long dailyTrialCount = 0L; // §56.32 累计使用的日试用码次数（「日使用次数」列，控制器回填）
     private Boolean canViewPassword = false; // §127 本行密码是否对当前代理可见（控制器回填；false 时代理端不显示「密码」按钮）
     private Boolean canDeviceOps = false;    // 本行能不能「重置设备覆盖 / 重置芯片 / 退出程序」（总后台下放的 permResetOverride 范围，控制器回填）
@@ -68,6 +69,7 @@ public class AgentMemberDTO {
         dto.setPasswordPlain(user.getPasswordPlain());
         dto.setSecondaryPasswordPlain(user.getSecondaryPasswordPlain());
         dto.setRemark(user.getRemark());
+        dto.ownerRemark = user.getMemberOwnerRemark();
         dto.setPoints(user.getPoints() + user.srtGiftValidMb());
         boolean srtCode = com.example.aidevicecontrol.service.SrtPointsService.isSrtCodeActive(user);
         dto.setSrtFullActivated(srtCode ? 1 : 0);
@@ -126,6 +128,9 @@ public class AgentMemberDTO {
     public String getSecondaryPasswordPlain() { return secondaryPasswordPlain; }
     public void setSecondaryPasswordPlain(String secondaryPasswordPlain) { this.secondaryPasswordPlain = secondaryPasswordPlain; }
     
+    public String getOwnerRemark() { return ownerRemark; }
+    public void hideOwnerRemark() { this.ownerRemark = null; }
+
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
     

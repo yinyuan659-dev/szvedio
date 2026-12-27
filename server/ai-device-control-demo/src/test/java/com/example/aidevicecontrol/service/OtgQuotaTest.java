@@ -148,7 +148,7 @@ class OtgQuotaTest {
         User u = user(1L, "otguser", OTG_DEVICE, null);
         agent.addOtgQuotaByLevel(2, 3);
 
-        Map<String, Object> res = members.activateByAgentWithLevel(5L, 1L, 2, 1, null, "1.1.1.1");
+        Map<String, Object> res = members.activateByAgentWithLevel(5L, 1L, 2, 1, null, "张三", "1.1.1.1");
 
         assertEquals(2, agent.getOtgQuotaByLevel(2), "扣 OTG-2 配额");
         assertEquals(5, agent.getQuotaHd(), "主版超清配额不动");
@@ -173,7 +173,7 @@ class OtgQuotaTest {
         user(1L, "otguser", OTG_DEVICE, null);
 
         RuntimeException e = assertThrows(RuntimeException.class,
-                () -> members.activateByAgentWithLevel(5L, 1L, 2, 1, null, "1.1.1.1"));
+                () -> members.activateByAgentWithLevel(5L, 1L, 2, 1, null, "张三", "1.1.1.1"));
 
         assertTrue(e.getMessage().contains("OTG-2配额不足"), e.getMessage());
         assertEquals(5, agent.getQuotaHd());
@@ -187,7 +187,7 @@ class OtgQuotaTest {
         agent.setQuotaLv5(3);
 
         RuntimeException e = assertThrows(RuntimeException.class,
-                () -> members.activateByAgentWithLevel(5L, 1L, 5, 1, null, "1.1.1.1"));
+                () -> members.activateByAgentWithLevel(5L, 1L, 5, 1, null, "张三", "1.1.1.1"));
 
         assertTrue(e.getMessage().contains("OTG 专版只有 OTG-1~OTG-4"), e.getMessage());
         assertEquals(3, agent.getQuotaLv5());
@@ -198,7 +198,7 @@ class OtgQuotaTest {
         User u = user(2L, "iosuser", IOS_DEVICE, null);
         agent.addOtgQuotaByLevel(2, 3);
 
-        members.activateByAgentWithLevel(5L, 2L, 2, 1, "备注", "1.1.1.1");
+        members.activateByAgentWithLevel(5L, 2L, 2, 1, "备注", "张三", "1.1.1.1");
 
         assertEquals(4, agent.getQuotaHd(), "扣主版超清配额");
         assertEquals(3, agent.getOtgQuotaByLevel(2), "OTG 配额不动");
@@ -215,7 +215,7 @@ class OtgQuotaTest {
         user(1L, "otguser", OTG_DEVICE, null);
         agent.addOtgQuotaByLevel(4, 3);
 
-        members.activateByAgentWithLevel(5L, 1L, 4, 3, null, "1.1.1.1");
+        members.activateByAgentWithLevel(5L, 1L, 4, 3, null, "张三", "1.1.1.1");
 
         assertEquals(4, agent.getQuotaDailyTrial());
         assertEquals(3, agent.getOtgQuotaByLevel(4));

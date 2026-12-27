@@ -4,8 +4,8 @@ package com.example.aidevicecontrol.util;
  * 按设备号前缀判断设备端来自哪个 App（不看 UserType 枚举）：
  *   - 无 android 前缀 = iOS；
  *   - androidsrt 前缀 = srtapp（健康养生，Android-srt）；
- *   - androidcs 前缀 = jfhcs（金凤凰 cs 版，Android-cs）；jfh2 老安装也还是这个前缀；
- *   - androidjfq 前缀 = jfh2 新装（计算器，Android-jfq）；
+ *   - androidcs 前缀 = jfhcs（金凤凰 cs 版，Android-cs）；jfh2 老版本也是这个前缀；
+ *   - androidjfq 前缀 = jfh2（计算器，Android-jfq）；老版本的账号登录新版时换成这个，见 JfqDeviceIdMigration；
  *   - android 前缀 + otg 后缀 = OTG 专版；
  *   - 其余 android 前缀 = 金凤凰主版。
  * 金凤凰主版 10-28 ~ 11-02 不支持 SRT全码，11-02 起和 jfhcs 一样支持（同一套代码，只是包名不同）。
@@ -37,6 +37,22 @@ public final class DevicePlatform {
 
     public static boolean isJfq(String deviceId) {
         return lower(deviceId).startsWith(JFQ_PREFIX);
+    }
+
+    /**
+     * 计算器同一台手机的另一个设备号：老版本 androidcs + 哈希，新版 androidjfq + 同一哈希。不是这两种前缀返回 null。
+     * 哈希里带包名，jfhcs 的号换过来不会撞到计算器的号上。
+     */
+    public static String jfqTwin(String deviceId) {
+        if (isJfq(deviceId)) return CS_PREFIX + deviceId.trim().substring(JFQ_PREFIX.length());
+        if (isCs(deviceId)) return JFQ_PREFIX + deviceId.trim().substring(CS_PREFIX.length());
+        return null;
+    }
+
+    /** 是不是同一台手机：设备号一样，或者是计算器的新旧两个号 */
+    public static boolean sameDevice(String a, String b) {
+        if (a == null || b == null || a.isBlank() || b.isBlank()) return false;
+        return a.trim().equals(b.trim()) || b.trim().equals(jfqTwin(a));
     }
 
     public static boolean isOtg(String deviceId) {

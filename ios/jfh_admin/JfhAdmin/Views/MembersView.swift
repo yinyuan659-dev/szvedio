@@ -89,7 +89,7 @@ struct MemberRow: View {
                 Tag(text: member.levelText, color: member.activated ? .orange : .gray)
             }
             HStack {
-                Text(member.platform)
+                PlatformTag(name: member.platform)
                 Spacer()
                 Text(member.activated ? (member.openText ?? "") : "注册 " + Format.time(member.createdAt))
             }
@@ -102,6 +102,7 @@ struct MemberRow: View {
             if let name = member.openedBy {
                 Text("谁开通的：" + name).font(.footnote).foregroundColor(.secondary).lineLimit(1)
             }
+            Text("账号所属人备注：" + (member.ownerRemark ?? "-")).font(.footnote).foregroundColor(.secondary).lineLimit(2)
             Text("备注：" + (member.remark ?? "-")).font(.footnote).foregroundColor(.secondary).lineLimit(2)
         }
         .padding(.vertical, 3)
@@ -126,7 +127,7 @@ struct MemberDetailView: View {
             Section {
                 InfoRow("昵称", member.nickname)
                 InfoRow("ID", "\(member.id)")
-                InfoRow("类型", member.platform)
+                PlatformRow(name: member.platform)
                 InfoRow("等级", member.levelText)
                 InfoRow("开通时间", member.activated ? Format.time(member.openedAt) : "-")
                 InfoRow("到期时间", member.activated ? Format.time(member.expireAt) : "-")
@@ -137,6 +138,7 @@ struct MemberDetailView: View {
                 InfoRow("流量", Format.gb(member.points))
                 InfoRow("日试用次数", "\(member.dailyTrialCount)")
                 InfoRow("状态", member.banned ? "已封禁" : "正常")
+                InfoRow("账号所属人备注", member.ownerRemark)
                 InfoRow("备注", member.remark)
                 InfoRow("最近登录", Format.time(member.lastLoginAt))
                 InfoRow("登录IP", member.lastLoginIp)
@@ -194,6 +196,7 @@ struct MemberDetailView: View {
         if member.canRemark || member.canResetPassword || member.canBan || member.canViewTransferLog {
             Section("管理") {
                 if member.canRemark {
+                    Button("修改账号所属人备注") { editOwnerRemark() }
                     Button("修改备注") { editRemark() }
                 }
                 if member.canResetPassword {
@@ -223,6 +226,15 @@ struct MemberDetailView: View {
             } footer: {
                 Text(DeviceOpButtons.hint)
             }
+        }
+    }
+
+    private func editOwnerRemark() {
+        let id = member.id
+        editor = TextEditorSheet.Content(title: "账号所属人备注", placeholder: "会员是谁的，最多 200 字", text: member.ownerRemark ?? "", limit: 200, multiline: true,
+                                         allowEmpty: !member.activated, note: "记会员归谁，移机时跟着会员走。账号现在谁在用，写在「备注」里。") { text in
+            _ = try await APIClient.shared.post("/agent/members/\(id)/set-owner-remark", ["ownerRemark": text])
+            changed()
         }
     }
 
@@ -403,6 +415,13 @@ struct TransferChainView: View {
         let json: JSON
     }
 
+    /// 昵称（移机当时的类型）；老记录没存设备号的只有昵称
+    private static func account(_ name: JSON, _ platform: JSON) -> String? {
+        guard let name = name.string else { return nil }
+        guard let platform = platform.string, platform != "-" else { return name }
+        return "\(name)（\(platform)）"
+    }
+
     private var hops: [Hop] {
         return (chain?["hops"].array ?? []).enumerated().map { Hop(id: $0.offset, json: $0.element) }
     }
@@ -420,10 +439,11 @@ struct TransferChainView: View {
                 }
                 ForEach(hops) { hop in
                     Section("第 \(hop.id + 1) 次") {
-                        InfoRow("从", hop.json["fromName"].string)
-                        InfoRow("到", hop.json["toName"].string)
+                        InfoRow("从", TransferChainView.account(hop.json["fromName"], hop.json["fromPlatform"]))
+                        InfoRow("到", TransferChainView.account(hop.json["toName"], hop.json["toPlatform"]))
                         InfoRow("操作人", hop.json["operatorName"].string)
                         InfoRow("时间", Format.time(hop.json["createdAt"].string))
+                        if let owner = hop.json["ownerRemark"].string { InfoRow("账号所属人备注", owner) }
                         if let remark = hop.json["remark"].string { InfoRow("备注", remark) }
                     }
                 }

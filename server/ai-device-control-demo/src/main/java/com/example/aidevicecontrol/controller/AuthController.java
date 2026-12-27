@@ -175,6 +175,9 @@ public class AuthController {
     @Autowired
     private com.example.aidevicecontrol.service.SrtDeviceIdMigration srtDeviceIdMigration;
 
+    @Autowired
+    private com.example.aidevicecontrol.service.JfqDeviceIdMigration jfqDeviceIdMigration;
+
     /**
      * ⭐ §76 领取一次性安全挑战值（登录前调用，无需 JWT）。
      * 客户端把它拼进硬件密钥签名 payload，服务端验签通过后立即焚毁——抓包拿到的 hwSign 再送来也验不过，
@@ -955,6 +958,7 @@ public class AuthController {
 
             // ⭐ §72 硬件密钥（Secure Enclave / TEE）：账号密码通过后再校验，账号单独开关 hwkeyMode 优先于总开关
             //   hwLevel（§75）：客户端自报私钥实际存放位置（se/software），供总后台「芯片密钥」列展示
+            jfqDeviceIdMigration.prepareKeys(user, clientDeviceId);
             String hwErr = deviceKeyService.verifyLogin(clientDeviceId, reqInstallId,
                     requestBody.get("hwPub"), requestBody.get("hwSign"), requestBody.get("hwTs"),
                     requestBody.get("hwLevel"), requestBody.get("hwChal"), user.getHwkeyMode());
@@ -967,6 +971,9 @@ public class AuthController {
                 return ResponseEntity.badRequest().body(error);
             }
             
+            // 计算器新旧两个设备号是同一台手机：新版登录把老号换成新号，老版本沿用账号绑的号
+            clientDeviceId = jfqDeviceIdMigration.settle(user, clientDeviceId);
+
             // ===== ⭐ §57.9（2026-08-13）OTG 登录不再硬拒，对齐主版「每日免费试用」口径 =====
             //   历史：§57.4 曾在此处对 clientVariant=otg 且 OTG 未开通/已过期的账号直接 403
             //   （§57.8 又给日试用期内放行）。现改为**登录一律放行**——与主版 SRS 登录一致；

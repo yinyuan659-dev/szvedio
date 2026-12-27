@@ -15,7 +15,7 @@ import java.util.Set;
  * 二级代理后台（网页 + 记事本）各个列表共用的搜索条件，直接从请求参数里取，没传 / 传空 = 不限。所有条件是「并且」。
  *
  *   keyword       关键词
- *   keywordField  关键词搜哪一项：nickname 昵称 / deviceId 设备号 / remark 备注，不传 = 都搜
+ *   keywordField  关键词搜哪一项：nickname 昵称 / deviceId 设备号 / remark 备注 / ownerRemark 账号所属人备注，不传 = 都搜
  *   userId        只看这一个账号
  *   platform      会员类型（和总后台用户管理同一套）：VIP_VIEW=iOS、ANDROID_VIEW、ANDROID_OTG_VIEW、ANDROID_SRT_VIEW、ANDROID_CS_VIEW、ANDROID_JFQ_VIEW
  *   level         等级，0 = 未开通 / 试用
@@ -36,7 +36,7 @@ public record AgentSearchQuery(String keyword, String keywordField, Long userId,
 
     private static final Set<String> PLATFORMS = Set.of("VIP_VIEW", "ANDROID_VIEW", "ANDROID_OTG_VIEW", "ANDROID_SRT_VIEW",
             "ANDROID_CS_VIEW", "ANDROID_JFQ_VIEW");
-    private static final Set<String> KEYWORD_FIELDS = Set.of("nickname", "deviceId", "remark");
+    private static final Set<String> KEYWORD_FIELDS = Set.of("nickname", "deviceId", "remark", "ownerRemark");
     private static final Set<String> OPEN_TYPES = Set.of("normal", "trial", "otg", "srt", "upgraded");
     private static final Set<String> TIME_FIELDS = Set.of("created", "activated", "expire", "login");
     private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");

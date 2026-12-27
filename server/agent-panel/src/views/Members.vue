@@ -48,7 +48,7 @@
         <!-- §104 平台类型（Android / iOS / OTG，按 deviceId 判定） -->
         <el-table-column label="类型" width="110">
           <template #default="{ row }">
-            <el-tag :type="getPlatformType(row)" size="small" effect="plain">{{ getPlatform(row) }}</el-tag>
+            <PlatformTag :name="getPlatform(row)" />
           </template>
         </el-table-column>
         <el-table-column prop="activationLevel" label="等级" width="70">
@@ -57,6 +57,9 @@
               {{ getLevelName(row.activationLevel) }}
             </el-tag>
           </template>
+        </el-table-column>
+        <el-table-column label="账号所属人备注" width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.ownerRemark || '-' }}</template>
         </el-table-column>
         <el-table-column label="备注" width="170" show-overflow-tooltip>
           <template #default="{ row }">{{ row.remark || '-' }}</template>
@@ -223,8 +226,10 @@
             >
               <div class="hop-main">
                 <span>{{ hop.fromName }}</span>
+                <PlatformTag v-if="hop.fromPlatform" :name="hop.fromPlatform" />
                 <span class="hop-arrow">→</span>
                 <span class="hop-to">{{ hop.toName }}</span>
+                <PlatformTag v-if="hop.toPlatform" :name="hop.toPlatform" />
               </div>
               <div class="hop-sub">
                 操作人：
@@ -234,6 +239,7 @@
                 {{ hop.operatorName || '-' }}
                 <span style="margin-left: 6px;">｜转出方所属代理：{{ hop.fromAgentName }}</span>
               </div>
+              <div class="hop-sub" v-if="hop.ownerRemark">账号所属人：{{ hop.ownerRemark }}</div>
               <div class="hop-sub" v-if="hop.remark" style="color: #e6a23c;">备注：{{ hop.remark }}</div>
             </el-timeline-item>
           </el-timeline>
@@ -264,7 +270,7 @@
           <el-descriptions :column="1" border size="small">
             <el-descriptions-item label="昵称">{{ foundUser.nickname || '-' }}</el-descriptions-item>
             <el-descriptions-item label="类型">
-              <el-tag :type="getPlatformType(foundUser)" size="small" effect="plain">{{ getPlatform(foundUser) }}</el-tag>
+              <PlatformTag :name="getPlatform(foundUser)" />
             </el-descriptions-item>
             <el-descriptions-item label="状态">
               <el-tag v-if="foundUser.activated === 1" type="success" size="small">已激活</el-tag>
@@ -324,6 +330,10 @@
           {{ foundUser.dailyTrialBlock || '该用户已激活' }}。如需修改等级请使用"改等级"功能
         </el-alert>
 
+        <el-form-item label="所属人备注" required v-if="canActivateFound">
+          <el-input v-model="activateForm.ownerRemark" maxlength="200" show-word-limit placeholder="会员是谁的，例如：张三" />
+          <div class="form-tip">账号所属人备注：记会员归谁，移机时跟着会员走。下面的「备注」记账号现在谁在用，不跟着走。</div>
+        </el-form-item>
         <el-form-item label="备注" v-if="canActivateFound">
           <el-input v-model="activateForm.remark" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="可选，开通备注（会显示在操作日志）" />
         </el-form-item>
@@ -334,7 +344,7 @@
           type="primary" 
           @click="handleActivateUser" 
           :loading="activating"
-          :disabled="!canActivateFound || !activateForm.level"
+          :disabled="!canActivateFound || !activateForm.level || !activateForm.ownerRemark.trim()"
         >
           确认激活
         </el-button>
@@ -426,10 +436,14 @@
     </el-dialog>
     
     <!-- 备注对话框 -->
-    <el-dialog v-model="remarkDialogVisible" title="设置备注" width="400px">
-      <el-form :model="remarkForm" label-width="80px">
+    <el-dialog v-model="remarkDialogVisible" title="设置备注" width="460px">
+      <el-form :model="remarkForm" label-width="90px">
         <el-form-item label="用户">
           <span>{{ currentMember?.nickname || '-' }}</span>
+        </el-form-item>
+        <el-form-item label="所属人备注">
+          <el-input v-model="remarkForm.ownerRemark" maxlength="200" show-word-limit placeholder="会员是谁的，例如：张三" />
+          <div class="form-tip">账号所属人备注：记会员归谁，移机时跟着会员走。下面的「备注」记账号现在谁在用，不跟着走。</div>
         </el-form-item>
         <el-form-item label="备注">
           <el-input 
@@ -471,7 +485,7 @@
           <el-descriptions :column="1" border size="small">
             <el-descriptions-item label="昵称">{{ foundUpgradeUser.nickname || '-' }}</el-descriptions-item>
             <el-descriptions-item label="类型">
-              <el-tag :type="getPlatformType(foundUpgradeUser)" size="small" effect="plain">{{ getPlatform(foundUpgradeUser) }}</el-tag>
+              <PlatformTag :name="getPlatform(foundUpgradeUser)" />
             </el-descriptions-item>
             <el-descriptions-item label="状态">
               <el-tag v-if="foundUpgradeUser.activated === 1" type="success">已激活</el-tag>
@@ -485,6 +499,7 @@
             <el-descriptions-item label="到期时间">
               {{ foundUpgradeUser.activationExpireAt ? formatDate(foundUpgradeUser.activationExpireAt) : '-' }}
             </el-descriptions-item>
+            <el-descriptions-item label="账号所属人备注" v-if="foundUpgradeUser.ownerRemark">{{ foundUpgradeUser.ownerRemark }}</el-descriptions-item>
             <el-descriptions-item label="日使用次数">
               <span :style="{ color: (foundUpgradeUser.dailyTrialCount || 0) > 0 ? '#F56C6C' : '#909399' }">
                 {{ foundUpgradeUser.dailyTrialCount || 0 }}
@@ -543,11 +558,12 @@
 <script setup>
 import { LEVEL_NAMES } from '@/utils/levels'
 import { ref, reactive, computed, onMounted } from 'vue'
-import { getMyMembers, changeMemberLevel, searchUser, activateUser, toggleBan, resetMemberPassword, getMyInfo, upgradeWithCode, upgradeUser, setMemberRemark, getMemberTransferChain } from '@/api/agent'
+import { getMyMembers, changeMemberLevel, searchUser, activateUser, toggleBan, resetMemberPassword, getMyInfo, upgradeWithCode, upgradeUser, setMemberOwnerRemark, setMemberRemark, getMemberTransferChain } from '@/api/agent'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import DetailDialog from '@/components/DetailDialog.vue'
 import SearchBar from '@/components/SearchBar.vue'
+import PlatformTag from '@/components/PlatformTag.vue'
 import { MEMBER_TIME_FIELDS, codeTypeName } from '@/utils/search'
 import { resetOverride, resetChip, exitApp } from '@/utils/deviceOps'
 
@@ -623,6 +639,7 @@ const showDetail = (row, column) => {
     ['到期时间', row.activationExpireAt && formatDate(row.activationExpireAt)],
     ...(row.trialCardExpireAt ? [['日试用', formatDate(row.trialCardExpireAt) + ' 到期（到期后回到原等级）']] : []),
     ['谁开通的', row.openedBy],
+    ['账号所属人备注', row.ownerRemark],
     ['备注', row.remark],
     ['设备号', row.deviceId],
     // 以前单独开的 SRT码，到期自动没；没有就不显示
@@ -642,6 +659,7 @@ const activateForm = reactive({
   searchKeyword: '',
   level: null,  // 激活等级
   codeType: 1,  // 码类型: 1=普通激活码(1年), 3=日试用码(1天)
+  ownerRemark: '',  // 账号所属人备注，必填，跟着会员走
   remark: ''    // §109 开通备注
 })
 
@@ -681,6 +699,7 @@ const upgradeForm = reactive({
 const remarkDialogVisible = ref(false)
 const settingRemark = ref(false)
 const remarkForm = reactive({
+  ownerRemark: '',
   remark: ''
 })
 
@@ -745,6 +764,7 @@ const showActivateDialog = () => {
   activateForm.level = null
   activateForm.codeType = 1  // 默认普通激活码
   activateForm.remark = ''
+  activateForm.ownerRemark = ''
   foundUser.value = null
   activateVisible.value = true
   loadQuota()  // 加载配额信息
@@ -761,6 +781,7 @@ const handleSearchUser = async () => {
     const res = await searchUser(activateForm.searchKeyword.trim())
     if (res.found) {
       foundUser.value = res
+      activateForm.ownerRemark = res.ownerRemark || ''   // 以前填过的先带出来
       // 会员只能开日试用；换了人要把上一个人选的还原
       activateForm.codeType = res.activated === 1 ? 3 : 1
       activateForm.level = res.activated === 1 ? 4 : null
@@ -779,6 +800,10 @@ const handleSearchUser = async () => {
 const handleActivateUser = async () => {
   if (!foundUser.value || !activateForm.level) {
     ElMessage.warning('请选择激活等级')
+    return
+  }
+  if (!activateForm.ownerRemark.trim()) {
+    ElMessage.warning('请填写账号所属人备注')
     return
   }
   
@@ -821,6 +846,7 @@ const handleActivateUser = async () => {
   
   try {
     await ElMessageBox.confirm(
+      `会员：${foundUser.value.nickname || '-'}（${getPlatform(foundUser.value)}）\n账号所属人：${activateForm.ownerRemark.trim()}\n` +
       (foundIsMember.value ? `确定给该会员开 1 天日试用吗？原来的等级和到期时间不变。\n` : `确定使用【${codeTypeName}】激活该用户为【${levelName}】吗？\n`) +
       `将消耗1个${quotaName}配额（当前: ${currentQuota}）`,
       '确认激活',
@@ -836,6 +862,7 @@ const handleActivateUser = async () => {
       userId: foundUser.value.id,
       level: activateForm.level,
       codeType: activateForm.codeType,
+      ownerRemark: activateForm.ownerRemark.trim(),
       remark: activateForm.remark
     })
     ElMessage.success(res.message || '激活成功')
@@ -971,7 +998,7 @@ const handleChangeLevel = async () => {
   
   try {
     await ElMessageBox.confirm(
-      `确定要将用户 ${currentMember.value.nickname || '该用户'} 的等级修改为 ${levelName} 吗？`,
+      `确定要将用户 ${currentMember.value.nickname || '该用户'}（${getPlatform(currentMember.value)}）的等级修改为 ${levelName} 吗？`,
       '确认修改',
       { type: 'warning' }
     )
@@ -1013,7 +1040,7 @@ const handleUpgradeWithCode = async () => {
   
   try {
     await ElMessageBox.confirm(
-      `确定要使用升级码升级用户 ${currentMember.value.nickname || '该用户'} 吗？`,
+      `确定要使用升级码升级用户 ${currentMember.value.nickname || '该用户'}（${getPlatform(currentMember.value)}）吗？`,
       '确认升级',
       { type: 'warning' }
     )
@@ -1109,7 +1136,7 @@ const handleUpgradeUser = async () => {
   
   try {
     await ElMessageBox.confirm(
-      `确定要将用户 ${foundUpgradeUser.value.nickname || '该用户'} 升级为 ${targetLevel} 吗？${skipText}\n\n` +
+      `确定要将用户 ${foundUpgradeUser.value.nickname || '该用户'}（${getPlatform(foundUpgradeUser.value)}）升级为 ${targetLevel} 吗？${skipText}\n\n` +
       `• 如果有已生成的${targetQuota.name}，将优先使用\n` +
       `• 如果没有，将自动生成并消耗1个配额\n` +
       `• 当前${targetQuota.name}配额: ${targetQuota.quota}`,
@@ -1151,6 +1178,7 @@ const handleUpgradeUser = async () => {
 // 显示备注对话框
 const showRemarkDialog = (member) => {
   currentMember.value = member
+  remarkForm.ownerRemark = member.ownerRemark || ''
   remarkForm.remark = member.remark || ''
   remarkDialogVisible.value = true
 }
@@ -1159,6 +1187,12 @@ const showRemarkDialog = (member) => {
 const handleSetRemark = async () => {
   settingRemark.value = true
   try {
+    // 账号所属人备注是单独的接口，改过才存
+    const owner = remarkForm.ownerRemark.trim()
+    if (owner !== (currentMember.value.ownerRemark || '')) {
+      await setMemberOwnerRemark(currentMember.value.id, { ownerRemark: owner })
+      currentMember.value.ownerRemark = owner
+    }
     const res = await setMemberRemark(currentMember.value.id, {
       remark: remarkForm.remark || ''
     })
@@ -1168,6 +1202,7 @@ const handleSetRemark = async () => {
     const member = members.value.find(m => m.id === currentMember.value.id)
     if (member) {
       member.remark = remarkForm.remark || ''
+      member.ownerRemark = owner
     }
   } catch (e) {
     console.error(e)
@@ -1218,10 +1253,6 @@ const getPlatform = (row) => {
   if (id.startsWith('androidjfq')) return 'Android-jfq'
   if (id.startsWith('androidcs')) return 'Android-cs'
   return 'Android'
-}
-const getPlatformType = (row) => {
-  const p = getPlatform(row)
-  return p === 'iOS' ? '' : p === 'Android-otg' ? 'warning' : p === 'Android-srt' ? 'danger' : p === 'Android' ? 'success' : (p === 'Android-cs' || p === 'Android-jfq') ? 'primary' : 'info'
 }
 
 const isExpired = (dateStr) => {

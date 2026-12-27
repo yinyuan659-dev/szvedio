@@ -24,7 +24,7 @@ struct TransferView: View {
                 TextField("用户B 昵称（普通用户，转入）", text: $to).plainInput()
                 Button("核对两个账号") { check() }.disabled(from.trimmed.isEmpty || to.trimmed.isEmpty)
             } footer: {
-                Text("会员从 A 转到 B：A 变成普通用户，B 得到 A 的等级和到期时间。")
+                Text("会员从 A 转到 B：A 变成普通用户，B 得到 A 的等级、到期时间和账号所属人备注。")
             }
             .onChange(of: from) { _ in preview = nil }
             .onChange(of: to) { _ in preview = nil }
@@ -52,9 +52,9 @@ struct TransferView: View {
                         TextField("新备注，留空不改", text: $remarkB).multilineTextAlignment(.trailing)
                     }
                 } header: {
-                    Text("重新备注账号所有人")
+                    Text("修改备注（账号现在谁在用）")
                 } footer: {
-                    Text("移机后可顺便修改两个账号的备注，方便标记账号所有人。留空则不修改。")
+                    Text("可不填，留空不改。账号所属人备注会自动跟着会员移到用户B，不用在这里填。")
                 }
                 Section {
                     SubmitButton(title: "执行移机", disabled: !canSubmit) { confirm() }
@@ -71,11 +71,13 @@ struct TransferView: View {
         Section(title) {
             if info["found"].bool {
                 InfoRow("昵称", info["nickname"].string)
-                InfoRow("机型", [info["platform"].string, info["deviceModel"].string].compactMap { $0 }.joined(separator: " · "))
+                PlatformRow(name: info["platform"].string)
+                if let model = info["deviceModel"].string { InfoRow("机型", model) }
                 InfoRow("等级", info["member"].bool ? (info["activationLevelName"].string ?? "会员") : "普通用户")
                 if info["member"].bool { InfoRow("到期", Format.time(info["activationExpireAt"].string)) }
                 InfoRow("原画质", info["srtFull"].bool ? "有" : "无")
                 InfoRow("归属", info["ownerAgent"].string)
+                InfoRow("账号所属人备注", info["ownerRemark"].string)
                 InfoRow("备注", info["remark"].string)
             } else {
                 Text(info["message"].string ?? "没有找到").foregroundColor(.red)
@@ -96,8 +98,10 @@ struct TransferView: View {
     }
 
     private func confirm() {
+        let typeA = preview?["a"]["platform"].string ?? "-"
+        let typeB = preview?["b"]["platform"].string ?? "-"
         runner.ask("把 \(from.trimmed) 的会员移到 \(to.trimmed)？",
-                   message: "会扣 1 个移机配额。流量\(carryTraffic ? "一起移走" : "留在用户A")。",
+                   message: "类型：\(typeA) → \(typeB)。账号所属人：\(preview?["a"]["ownerRemark"].string ?? "没填")，跟着会员走。会扣 1 个移机配额。流量\(carryTraffic ? "一起移走" : "留在用户A")。",
                    button: "确认移机", destructive: true) { submit() }
     }
 

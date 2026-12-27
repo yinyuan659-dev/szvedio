@@ -134,7 +134,7 @@
           <!-- 没写关键词 = 自己开通 / 操作过的；写了 = 昵称 / 账号搜全网，备注、设备号只在名下搜 -->
           <SearchBar
             style="margin-top: 16px"
-            :fields="['keyword', 'keywordField', 'level', 'status', 'banned', 'sub', 'time']"
+            :no-owner-remark="true" :fields="['keyword', 'keywordField', 'level', 'status', 'banned', 'sub', 'time']"
             keyword-placeholder="昵称 / 账号搜全网，设备号 / 备注搜名下"
             :levels="PC_LEVELS"
             :statuses="PC_STATUSES"
@@ -245,7 +245,7 @@
       <!-- 激活日志 -->
       <el-tab-pane label="激活日志" name="logs">
         <SearchBar
-          :fields="['keyword', 'keywordField', 'level', 'type', 'banned', 'sub', 'time']"
+          :no-owner-remark="true" :fields="['keyword', 'keywordField', 'level', 'type', 'banned', 'sub', 'time']"
           :levels="PC_LEVELS"
           :types="PC_OP_TYPES"
           type-label="操作类型"

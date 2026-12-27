@@ -408,6 +408,7 @@ public class MemberService {
         detail.put("id", user.getId());
         detail.put("username", user.getUsername());
         detail.put("nickname", user.getNickname());
+        detail.put("ownerRemark", user.getMemberOwnerRemark());
         detail.put("deviceId", user.getDeviceId());
         detail.put("userType", user.getUserType());
         detail.put("banned", user.isBanned());
@@ -725,6 +726,37 @@ public class MemberService {
         return old + " | " + add;
     }
 
+    static final int OWNER_REMARK_MAX = 200;
+
+    /** 开通时的账号所属人备注：必填。没传 = 旧版记事本 / 没刷新的网页，账号上已经有就沿用，没有就提示更新 */
+    static String requireOwnerRemark(User user, String ownerRemark) {
+        if (ownerRemark == null) {
+            String old = user.getMemberOwnerRemark();
+            if (old != null && !old.isBlank()) return old;
+            throw new RuntimeException("请填写账号所属人备注（看不到这一栏，请更新记事本或刷新网页）");
+        }
+        String v = ownerRemark.trim();
+        if (v.isEmpty()) throw new RuntimeException("请填写账号所属人备注");
+        if (v.length() > OWNER_REMARK_MAX) throw new RuntimeException("账号所属人备注最多 " + OWNER_REMARK_MAX + " 字");
+        return v;
+    }
+
+    /** 单独改账号所属人备注（二级代理 / 总后台共用，权限由调用方查）；会员没到期时不能清空 */
+    @Transactional
+    public Map<String, Object> setOwnerRemark(User user, String ownerRemark) {
+        String v = ownerRemark == null ? "" : ownerRemark.trim();
+        if (v.isEmpty() && user.isActivationValid()) throw new RuntimeException("会员的账号所属人备注不能为空");
+        if (v.length() > OWNER_REMARK_MAX) throw new RuntimeException("账号所属人备注最多 " + OWNER_REMARK_MAX + " 字");
+        user.setMemberOwnerRemark(v.isEmpty() ? null : v);
+        userRepository.save(user);
+        Map<String, Object> result = new HashMap<>();
+        result.put("success", true);
+        result.put("userId", user.getId());
+        result.put("ownerRemark", user.getMemberOwnerRemark());
+        result.put("message", "账号所属人备注已保存");
+        return result;
+    }
+
     /**
      * 这个代理能不能给该账号开日试用：能 = null，不能 = 原因（开通时校验、页面上按钮和提示都用这个）。
      * 别的代理名下的会员不能动（和升级 / 改等级同口径，开了「升级」全网权限的可以）；没开通的、没归属的、自己名下的都可以。
@@ -946,10 +978,12 @@ public class MemberService {
      * @param userId 用户ID
      * @param level 激活等级 1=高清, 2=超清, 3=超高清, 4=超高帧
      * @param codeType 码类型 1=普通激活码(1年), 3=日试用码(1天)
+     * @param remark 备注（账号现在谁在用），可空
+     * @param ownerRemark 账号所属人备注（会员是谁的，移机跟着会员走），必填，见 requireOwnerRemark
      * @param ipAddress IP地址
      */
     @Transactional
-    public Map<String, Object> activateByAgentWithLevel(Long agentId, Long userId, Integer level, Integer codeType, String remark, String ipAddress) {
+    public Map<String, Object> activateByAgentWithLevel(Long agentId, Long userId, Integer level, Integer codeType, String remark, String ownerRemark, String ipAddress) {
         Agent agent = agentRepository.findById(agentId)
                 .orElseThrow(() -> new RuntimeException("代理不存在"));
         
@@ -976,6 +1010,8 @@ public class MemberService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("用户不存在"));
         boolean wasLevel5 = srtPointsService.isPaidLevel5(user);
+
+        String owner = requireOwnerRemark(user, ownerRemark);
 
         // 11-11：OTG 专版账号正式开通 = 扣 OTG-N 配额、生成 OTG码（code_type=4），和 App 输 OTG码 同口径、单独统计。
         //   之前这里不分设备，OTG 账号后台激活扣的是主版 高清 / 超清 / 超高清 / 超高帧 配额、记成普通激活码。
@@ -1107,6 +1143,7 @@ public class MemberService {
             user.setActivationExpireAt(expireAt);
             user.setActivationCodeId(activationCode.getId());  // 关联激活码
         }
+        user.setMemberOwnerRemark(owner);
         // §109 开通备注同步到用户资料备注字段（总后台用户管理可搜）：已有备注则追加，否则直接写
         if (remark != null && !remark.trim().isEmpty()) {
             user.setRemark(appendRemark(user.getRemark(), remark.trim()));
@@ -1189,6 +1226,7 @@ public class MemberService {
         } else {
             remarkStr = "代理后台直接激活（消耗" + quotaName + "配额，有效期1年）";
         }
+        remarkStr = remarkStr + " | 所属人: " + owner;
         if (remark != null && !remark.trim().isEmpty()) remarkStr = remarkStr + " | 备注: " + remark.trim();
         log.setRemark(remarkStr.length() > 200 ? remarkStr.substring(0, 200) : remarkStr);   // 这一列最多 200 字，备注长了以前会整个开通失败
         memberChangeLogRepository.save(log);
