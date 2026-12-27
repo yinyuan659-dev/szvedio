@@ -41,6 +41,7 @@ public final class SubAccountPerms {
             sw("canTransfer", 0),
             sw("canTransferGlobal", 0),
             sw("canTransferCrossPlatform", 0),
+            sw("permOwnerTransfer", 0),
             sw(SRT_POINTS, 0),
             sw("canRechargeAllMembers", 0),
             new Spec("permSrtFullScope", 1, 2, 1),
@@ -99,6 +100,7 @@ public final class SubAccountPerms {
         m.put("canTransfer", b(a.getCanTransfer()));
         m.put("canTransferGlobal", b(a.getCanTransferGlobal()));
         m.put("canTransferCrossPlatform", b(a.getCanTransferCrossPlatform()));
+        m.put("permOwnerTransfer", b(a.getPermOwnerTransfer()));
         m.put(SRT_POINTS, b(SubAccountContext.allowed(SRT_POINTS)));
         m.put("canRechargeAllMembers", b(a.getCanRechargeAllMembers()));
         m.put("permSrtFullScope", a.getPermSrtFullScope());

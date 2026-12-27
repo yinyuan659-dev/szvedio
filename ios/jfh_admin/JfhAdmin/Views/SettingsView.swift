@@ -95,6 +95,8 @@ struct ChangePasswordView: View {
 struct SubAccount: Identifiable {
     let id: Int
     let username: String
+    /// 登录密码；以前开的没记过 = nil，对方下次用密码登录后才有
+    let password: String?
     let nickname: String?
     let remark: String?
     let status: Int
@@ -105,6 +107,7 @@ struct SubAccount: Identifiable {
     init(_ j: JSON) {
         id = j["id"].int
         username = j["username"].text
+        password = j["passwordPlain"].string
         nickname = j["nickname"].string
         remark = j["remark"].string
         status = j["status"].int
@@ -151,7 +154,8 @@ enum SubPermSpec {
             SubPerm(key: "canResetMembers", label: "重置密码", kind: .toggle),
             SubPerm(key: "canResetAllMembers", label: "重置密码·全网", kind: .toggle),
             SubPerm(key: "canViewMemberPassword", label: "查看密码", kind: .toggle),
-            SubPerm(key: "canViewAllMemberPassword", label: "查看密码·全网", kind: .toggle)
+            SubPerm(key: "canViewAllMemberPassword", label: "查看密码·全网", kind: .toggle),
+            SubPerm(key: "permOwnerTransfer", label: "过户", kind: .toggle)
         ]),
         SubPermGroup(title: "移机", items: [
             SubPerm(key: "canTransfer", label: "执行移机", kind: .toggle),
@@ -220,6 +224,13 @@ struct SubAccountsView: View {
                 Button { sheet = .edit(row) } label: { SubAccountRow(row: row) }
                     .buttonStyle(.plain)
             }
+            if !rows.isEmpty {
+                Text("共 \(rows.count) 个子帐户")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+            }
         }
         .listStyle(.plain)
         .overlay { if loading && rows.isEmpty { ProgressView() } }
@@ -282,6 +293,7 @@ struct SubAccountRow: View {
                 Text(row.lastLoginAt == nil ? "未登录过" : "登录 " + Format.time(row.lastLoginAt))
             }
             .font(.footnote).foregroundColor(.secondary)
+            Text("登录密码：" + (row.password ?? "未记录")).font(.footnote).foregroundColor(.secondary)
             if let remark = row.remark {
                 Text(remark).font(.footnote).foregroundColor(.secondary).lineLimit(1)
             }
@@ -305,6 +317,8 @@ struct SubAccountEditView: View {
     @State private var remark: String
     @State private var enabled: Bool
     @State private var perm: [String: Int]
+    /// 编辑时显示的登录密码，重置后跟着变
+    @State private var savedPassword: String?
     @State private var editor: TextEditorSheet.Content?
 
     /// 初始值在这里给，不放 onAppear：从选择页返回时 onAppear 会再触发，会把没保存的修改冲掉
@@ -316,6 +330,7 @@ struct SubAccountEditView: View {
         _remark = State(initialValue: existing?.remark ?? "")
         _enabled = State(initialValue: existing?.enabled ?? true)
         _perm = State(initialValue: permissions)
+        _savedPassword = State(initialValue: existing?.password)
     }
 
     private var isEdit: Bool { return existing != nil }
@@ -326,6 +341,7 @@ struct SubAccountEditView: View {
                 Section {
                     if isEdit {
                         InfoRow("账号", username)
+                        InfoRow("登录密码", savedPassword ?? "未记录，对方下次登录后显示")
                     } else {
                         TextField("账号 4-32 位字母、数字或下划线", text: $username).plainInput()
                         SecureField("密码 6-20 位", text: $password)
@@ -433,6 +449,8 @@ struct SubAccountEditView: View {
                                          note: "重置后对方手机上要用新密码重新登录。") { text in
             guard text.count >= 6 else { throw APIError(status: 0, message: "密码需 6-20 位") }
             _ = try await APIClient.shared.post("/agent/sub-accounts/\(s.id)/reset-password", ["newPassword": text])
+            savedPassword = text
+            onChanged()
         }
     }
 

@@ -278,7 +278,7 @@ public class AgentDeviceUserController {
 
     private static boolean isOwn(Agent a, User u, Map<Long, Long> codeAgent) {
         Long codeId = u.getActivationCodeId();
-        return codeId != null && a.getId().equals(codeAgent.get(codeId));
+        return a.getId().equals(com.example.aidevicecontrol.service.MemberOwnership.effectiveAgentId(u, codeId == null ? null : codeAgent.get(codeId)));
     }
 
     private Map<Long, Long> codeAgentIds(List<User> users) {

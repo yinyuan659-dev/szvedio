@@ -376,6 +376,7 @@ public class ActivationService {
                 expireAt = now.plusHours(dailyTrialHours);
                 user.setActivationExpireAt(expireAt);
                 user.setActivationCodeId(activationCode.getId());
+                MemberOwnership.codeApplied(user, activationCode.getAgentId());
                 message = "日试用激活成功！等级: " + activationCode.getLevelName() + 
                           "，有效期至: " + expireAt + "（" + dailyTrialHours + "小时）";
                 long dailyGiftMb = srtPointsService.onDailyTrialOpened(user, "日卡 " + code);
@@ -419,6 +420,7 @@ public class ActivationService {
                 expireAt = now.plusDays(userExpireDays);
                 user.setActivationExpireAt(expireAt);
                 user.setActivationCodeId(activationCode.getId());
+                MemberOwnership.codeApplied(user, activationCode.getAgentId());
                 message = (codeType == ActivationCode.CODE_TYPE_OTG ? "OTG开通成功！等级: " : "激活成功！等级: ")
                           + activationCode.getLevelName() + "，有效期至: " + expireAt.toLocalDate();
                 break;

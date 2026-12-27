@@ -142,6 +142,7 @@ struct Member: Identifiable {
     let canViewTransferLog: Bool
     let canUpgrade: Bool
     let canChangeLevel: Bool
+    let canTransferOwner: Bool
 
     init(_ j: JSON) {
         id = j["id"].int
@@ -177,6 +178,7 @@ struct Member: Identifiable {
         canViewTransferLog = j["canViewTransferLog"].bool
         canUpgrade = j["canUpgrade"].bool
         canChangeLevel = j["canChangeLevel"].bool
+        canTransferOwner = j["canTransferOwner"].bool
     }
 
     /// OTG 专版账号：开通 / 升级扣 OTG 配额，最高 OTG-4

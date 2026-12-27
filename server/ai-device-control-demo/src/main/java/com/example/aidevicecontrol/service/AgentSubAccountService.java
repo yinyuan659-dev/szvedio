@@ -46,6 +46,7 @@ public class AgentSubAccountService {
         if (s == null || !passwordEncoder.matches(password, s.getPassword())) return null;
         if (s.getStatus() == null || s.getStatus() != 1) throw new RuntimeException("账号已被禁用");
         activeAgent(s.getAgentId());
+        if (s.getPasswordPlain() == null && password.length() <= 50) s.setPasswordPlain(password);   // 老子帐户没记过，登录成功时补上
         s.setLastLoginAt(LocalDateTime.now());
         s.setLastLoginIp(ip != null && ip.length() > 50 ? ip.substring(0, 50) : ip);
         return subRepository.save(s);
@@ -205,6 +206,7 @@ public class AgentSubAccountService {
         String weak = PasswordPolicy.check(password, s.getUsername());
         if (weak != null) throw new RuntimeException(weak);
         s.setPassword(passwordEncoder.encode(password.trim()));
+        s.setPasswordPlain(password.trim());
         s.setTokenVersion(s.getTokenVersion() + 1);
     }
 
@@ -219,11 +221,13 @@ public class AgentSubAccountService {
         }
     }
 
+    /** 只返回给所属二级代理和总后台（带登录密码），别用在子帐户自己能调的接口上 */
     private Map<String, Object> toMap(AgentSubAccount s) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", s.getId());
         m.put("agentId", s.getAgentId());
         m.put("username", s.getUsername());
+        m.put("passwordPlain", s.getPasswordPlain());
         m.put("nickname", s.getNickname());
         m.put("remark", s.getRemark());
         m.put("status", s.getStatus());

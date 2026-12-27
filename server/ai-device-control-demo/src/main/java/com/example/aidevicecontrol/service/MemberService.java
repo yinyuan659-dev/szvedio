@@ -356,6 +356,7 @@ public class MemberService {
             user.setActivationExpireAt(now.plusDays(userExpireDays));
         }
         user.setActivationCodeId(code.getId());  // 更新为新的激活码
+        MemberOwnership.codeApplied(user, agentId);
         srtPointsService.afterPaidLevelChange(user, wasLevel5, "代理改等级 " + agent.getUsername());
         userRepository.save(user);
         
@@ -830,6 +831,7 @@ public class MemberService {
         user.setActivationTime(LocalDateTime.now());
         user.setActivationExpireAt(expireAt);
         user.setActivationCodeId(code.getId());
+        MemberOwnership.codeApplied(user, agentId);
         srtPointsService.afterPaidLevelChange(user, wasLevel5, "代理激活 " + activationCode);
         userRepository.save(user);
         
@@ -931,6 +933,7 @@ public class MemberService {
         user.setActivationTime(LocalDateTime.now());
         user.setActivationExpireAt(expireAt);
         user.setActivationCodeId(code.getId());
+        MemberOwnership.codeApplied(user, agentId);
         srtPointsService.afterPaidLevelChange(user, wasLevel5, "代理激活 " + activationCode);
         userRepository.save(user);
         
@@ -1142,6 +1145,7 @@ public class MemberService {
             user.setActivationTime(now);
             user.setActivationExpireAt(expireAt);
             user.setActivationCodeId(activationCode.getId());  // 关联激活码
+            MemberOwnership.codeApplied(user, agentId);
         }
         user.setMemberOwnerRemark(owner);
         // §109 开通备注同步到用户资料备注字段（总后台用户管理可搜）：已有备注则追加，否则直接写

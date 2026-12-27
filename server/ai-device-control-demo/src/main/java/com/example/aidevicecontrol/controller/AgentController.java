@@ -75,6 +75,9 @@ public class AgentController {
     private com.example.aidevicecontrol.service.MemberOwnership memberOwnership;
 
     @Autowired
+    private com.example.aidevicecontrol.service.AgentTransferService agentTransferService;
+
+    @Autowired
     private com.example.aidevicecontrol.service.AgentSubAccountService subAccountService;
 
     @Autowired
@@ -658,7 +661,8 @@ public class AgentController {
             if ((canViewPwd && !canViewAllPwd) || deviceOpsOwnOnly) {
                 for (User u : members.getContent()) {
                     ActivationCode c = u.getActivationCodeId() == null ? null : codesById.get(u.getActivationCodeId());
-                    if (c != null && agentId.equals(c.getAgentId())) ownMemberIds.add(u.getId());
+                    // 过户出去的不算自己的（原来开通它的代理不能再看密码），过户进来的算
+                    if (agentId.equals(com.example.aidevicecontrol.service.MemberOwnership.effectiveAgentId(u, c == null ? null : c.getAgentId()))) ownMemberIds.add(u.getId());
                 }
             }
             
@@ -697,11 +701,12 @@ public class AgentController {
                 boolean upGlobal = agent.getCanUpgradeAllMembers() || own;
                 dto.setCanUpgrade(agent.getCanUpgradeMembers() && upGlobal);
                 dto.setCanChangeLevel(agent.getCanChangeMemberLevel() && upGlobal);
+                dto.setCanTransferOwner(agent.getPermOwnerTransfer() && memberOwnership.isOwn(agentId, usersById.get(dto.getId())));
                 dto.setDailyTrialCount(trialCounts.getOrDefault(dto.getId(), 0L));
                 // 怎么开通的 / 谁开通的：只有用本代理的码开通的才给看
                 User u = usersById.get(dto.getId());
                 // 昵称搜的是全网：别的代理名下的会员，账号所属人不给看（开了备注 / 升级全网权限的可以）
-                if (!own && u.getActivationCodeId() != null && !agent.getCanRemarkAllMembers() && !agent.getCanUpgradeAllMembers()) {
+                if (!own && (u.getActivationCodeId() != null || u.getOwnerAgentId() != null) && !agent.getCanRemarkAllMembers() && !agent.getCanUpgradeAllMembers()) {
                     dto.hideOwnerRemark();
                 }
                 // 日试用：没开通的、会员都能开；正在日试用 / 已是原画质 / 别的代理名下的会员不能（MemberService 里还会再校验）
@@ -987,6 +992,43 @@ public class AgentController {
         }
     }
     
+    /**
+     * 过户前核对：把输入的二级代理帐户查出来给操作人确认，不会改任何东西
+     * GET /api/agent/members/{userId}/owner-transfer?account=对方帐户
+     */
+    @GetMapping("/members/{userId}/owner-transfer")
+    public ResponseEntity<?> previewOwnerTransfer(@PathVariable Long userId, @RequestParam String account,
+                                                  @RequestHeader("Authorization") String authHeader) {
+        try {
+            Agent target = agentTransferService.checkByAgent(getAgentIdFromToken(authHeader), userId, account);
+            Map<String, Object> result = new HashMap<>();
+            result.put("success", true);
+            result.put("username", target.getUsername());
+            result.put("nickname", target.getNickname());
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /**
+     * 过户：把自己名下的会员转给另一个二级代理
+     * POST /api/agent/members/{userId}/owner-transfer
+     * Body: { "account": "对方二级代理帐户", "remark": "可不填" }
+     */
+    @PostMapping("/members/{userId}/owner-transfer")
+    public ResponseEntity<?> ownerTransfer(@PathVariable Long userId, @RequestBody Map<String, String> request,
+                                           @RequestHeader("Authorization") String authHeader,
+                                           HttpServletRequest httpRequest) {
+        try {
+            com.example.aidevicecontrol.entity.AgentTransferLog log = agentTransferService.transferByAgent(
+                    getAgentIdFromToken(authHeader), userId, request.get("account"), getClientIp(httpRequest), request.get("remark"));
+            return ResponseEntity.ok(Map.of("success", true, "message", "已过户给「" + log.getToAgentName() + "」"));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
     /**
      * 使用升级码升级用户
      * 

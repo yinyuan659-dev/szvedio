@@ -36,6 +36,7 @@ public class AgentMemberDTO {
     private Boolean canViewTransferLog = false;
     private Boolean canUpgrade = false;       // 本行能不能「升级」（升级码升级）：基础开关 +（升级全网开关 或 名下）
     private Boolean canChangeLevel = false;   // 本行能不能「改等级」：同上
+    private Boolean canTransferOwner = false; // 本行能不能「过户」：有过户权限 且 会员在本代理名下（没有全网）
     private Long points = 0L;          // 流量余额（MB）= 充值 + 没到期的日卡赠送，不含每日赠送
     private Integer srtFullActivated = 0; // 以前单独开的 SRT码还没到期（1=是）；原画质 / 日试用自带的不算
     private LocalDateTime srtFullExpireAt;   // 上面那个的到期时间，空 = 永久
@@ -160,6 +161,9 @@ public class AgentMemberDTO {
 
     public Boolean getCanChangeLevel() { return canChangeLevel; }
     public void setCanChangeLevel(Boolean v) { this.canChangeLevel = v; }
+
+    public Boolean getCanTransferOwner() { return canTransferOwner; }
+    public void setCanTransferOwner(Boolean v) { this.canTransferOwner = v; }
 
     public Long getPoints() { return points; }
     public void setPoints(Long points) { this.points = points; }

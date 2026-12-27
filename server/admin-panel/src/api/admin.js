@@ -695,7 +695,7 @@ export const downloadNetDiag = (date, name) =>
 
 export const deleteNetDiag = (date, name) => request.delete('/admin/netdiag', { params: { date, name } })
 
-// 12-06 用户归属转让（只有总后台有）
+// 12-06 用户归属转让（二级代理那边叫「过户」，走 /agent/members/{id}/owner-transfer）
 export const getMemberOwnerAgent = (userId) => request.get(`/admin/members/${userId}/owner-agent`)
 export const transferMemberAgent = (userId, data) => request.post(`/admin/members/${userId}/transfer-agent`, data)
 export const getMemberAgentTransferHistory = (userId) => request.get(`/admin/members/${userId}/agent-transfer-history`)

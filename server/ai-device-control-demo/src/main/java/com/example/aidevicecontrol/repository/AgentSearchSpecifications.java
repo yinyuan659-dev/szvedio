@@ -1,6 +1,7 @@
 package com.example.aidevicecontrol.repository;
 
 import com.example.aidevicecontrol.dto.AgentSearchQuery;
+import com.example.aidevicecontrol.security.SubAccountContext;
 import com.example.aidevicecontrol.entity.*;
 import com.example.aidevicecontrol.enums.UserType;
 import jakarta.persistence.criteria.*;
@@ -268,9 +269,12 @@ public final class AgentSearchSpecifications {
 
     // ==================== 公用 ====================
 
+    /** 五种日志共用：本代理的；子帐户登录的只能看自己操作的，看不到二级代理本人和别的子帐户的 */
     private static List<Predicate> logBase(Long agentId, Root<?> root, CriteriaBuilder cb, AgentSearchQuery q) {
         List<Predicate> and = new ArrayList<>();
         and.add(cb.equal(root.get("agentId"), agentId));
+        SubAccountContext.Current self = SubAccountContext.get();
+        if (self != null) and.add(cb.equal(root.get("subAccountId"), self.subId()));
         if (q.sub() != null) and.add(sub(root, cb, q));
         addTime(and, cb, root.get("createdAt"), q);
         return and;

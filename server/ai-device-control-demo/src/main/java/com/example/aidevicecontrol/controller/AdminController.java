@@ -1291,6 +1291,7 @@ public class AdminController {
             if (request.containsKey("permLoginMode")) agent.setPermLoginMode(Boolean.parseBoolean(String.valueOf(request.get("permLoginMode"))));
             if (request.containsKey("canManageSubAccounts")) agent.setCanManageSubAccounts(Boolean.parseBoolean(String.valueOf(request.get("canManageSubAccounts"))));
             if (request.containsKey("permPcRename")) agent.setPermPcRename(Boolean.parseBoolean(String.valueOf(request.get("permPcRename"))));
+            if (request.containsKey("permOwnerTransfer")) agent.setPermOwnerTransfer(Boolean.parseBoolean(String.valueOf(request.get("permOwnerTransfer"))));
             // 重置密码 / 备注 / 封禁 / 移机记录 的全网范围（默认关 = 只能操作自己名下的会员），每项单独开
             if (request.containsKey("canResetAllMembers")) agent.setCanResetAllMembers(Boolean.parseBoolean(String.valueOf(request.get("canResetAllMembers"))));
             if (request.containsKey("canRemarkAllMembers")) agent.setCanRemarkAllMembers(Boolean.parseBoolean(String.valueOf(request.get("canRemarkAllMembers"))));
@@ -1700,7 +1701,7 @@ public class AdminController {
                 m.put("id", log.getId());
                 m.put("fromAgentName", log.getFromAgentName() != null ? log.getFromAgentName() : "无归属");
                 m.put("toAgentName", log.getToAgentName());
-                m.put("adminName", log.getAdminName());
+                m.put("adminName", com.example.aidevicecontrol.service.AgentTransferService.operatorText(log));
                 m.put("remark", log.getRemark());
                 m.put("ipAddress", log.getIpAddress());
                 m.put("createdAt", log.getCreatedAt() != null ? log.getCreatedAt().toString() : null);

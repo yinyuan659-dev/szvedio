@@ -57,7 +57,7 @@ public class SrtPointsAgentController {
         return ResponseEntity.badRequest().body(Map.of("error", SrtPointsService.SRT_CODE_OFF));
     }
 
-    /** 代理自己的流量流水（amount / balanceAfter 单位 MB）。 */
+    /** 代理自己的流量流水（amount / balanceAfter 单位 MB）；子帐户登录的只有自己充的 */
     @GetMapping("/my-logs")
     public ResponseEntity<?> myLogs(@RequestHeader("Authorization") String authHeader,
                                     @RequestParam(defaultValue = "0") int page,

@@ -12,6 +12,14 @@
 
     <el-table :data="rows" v-loading="loading" stripe>
       <el-table-column prop="username" label="账号" min-width="120" />
+      <el-table-column label="登录密码" min-width="120">
+        <template #default="{ row }">
+          <span v-if="row.passwordPlain">{{ row.passwordPlain }}</span>
+          <el-tooltip v-else content="以前开的没有记录：对方下次用密码登录后会显示，也可以直接重置密码" placement="top">
+            <span class="tip">未记录</span>
+          </el-tooltip>
+        </template>
+      </el-table-column>
       <el-table-column label="昵称" min-width="100">
         <template #default="{ row }">{{ row.nickname || '-' }}</template>
       </el-table-column>
@@ -109,7 +117,8 @@ const GROUPS = [
     { key: 'canResetMembers', label: '重置密码' },
     { key: 'canResetAllMembers', label: '重置密码·全网' },
     { key: 'canViewMemberPassword', label: '查看密码' },
-    { key: 'canViewAllMemberPassword', label: '查看密码·全网' }
+    { key: 'canViewAllMemberPassword', label: '查看密码·全网' },
+    { key: 'permOwnerTransfer', label: '过户', hint: '把名下会员转给别的二级代理，过完就不归你了' }
   ] },
   { title: '移机', items: [
     { key: 'canTransfer', label: '执行移机', hint: '扣二级代理的移机配额' },
@@ -133,7 +142,7 @@ const GROUPS = [
     { key: 'permResetOverride', label: '设备重置', options: [{ value: 0, label: '无' }, ...SCOPE_01], hint: '重置设备覆盖 / 重置芯片 / 退出程序' },
     { key: 'permStreamNode', label: '推流节点', options: [{ value: 0, label: '无' }, { value: 1, label: '名下 + 未激活' }, { value: 2, label: '全网' }] },
     { key: 'permMessages', label: '留言管理' },
-    { key: 'canViewOperationLogs', label: '操作日志', hint: '能看二级代理名下的全部日志' }
+    { key: 'canViewOperationLogs', label: '操作日志', hint: '只能看自己操作的，看不到二级代理和其他子帐户的' }
   ] }
 ]
 
@@ -213,6 +222,7 @@ const resetPassword = async (row) => {
   try {
     await props.api.resetPassword(row.id, { newPassword: value.trim() })
     ElMessage.success('密码已重置，手机上要重新登录')
+    load()
   } catch (e) { /* 已提示 */ }
 }
 

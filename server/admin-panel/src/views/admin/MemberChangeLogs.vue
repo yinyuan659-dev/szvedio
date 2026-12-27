@@ -174,6 +174,8 @@ const getChangeTypeName = (changeType) => {
     'TO_TRIAL': '改为试用',
     'TRANSFER_OUT': '移机转出',
     'TRANSFER_IN': '移机转入',
+    'OWNER_OUT': '过户转出',
+    'OWNER_IN': '过户转入',
     'BACKEND_ACTIVATE': '后台激活',
     'ACTIVATE': '激活'
   }
@@ -188,6 +190,8 @@ const getChangeTypeTagType = (changeType) => {
     'TO_TRIAL': 'danger',
     'TRANSFER_OUT': '',
     'TRANSFER_IN': 'success',
+    'OWNER_OUT': 'warning',
+    'OWNER_IN': 'success',
     'BACKEND_ACTIVATE': 'success',
     'ACTIVATE': 'success'
   }

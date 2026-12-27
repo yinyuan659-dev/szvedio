@@ -145,6 +145,14 @@ export function setMemberOwnerRemark(userId, data) {
   return request.post(`/agent/members/${userId}/set-owner-remark`, data)
 }
 
+// 过户：先核对输入的二级代理帐户（返回对方昵称），再提交
+export function checkOwnerTransfer(userId, account) {
+  return request.get(`/agent/members/${userId}/owner-transfer`, { params: { account } })
+}
+export function submitOwnerTransfer(userId, data) {
+  return request.post(`/agent/members/${userId}/owner-transfer`, data)
+}
+
 // 设置会员备注
 export function setMemberRemark(userId, data) {
   return request.post(`/agent/members/${userId}/set-remark`, data)

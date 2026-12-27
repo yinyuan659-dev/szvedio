@@ -972,7 +972,9 @@ const getChangeTypeTag = (type) => {
     'INFO_CHANGE': 'info',
     'TO_TRIAL': 'danger',
     'TRANSFER_OUT': '',
-    'TRANSFER_IN': 'success'
+    'TRANSFER_IN': 'success',
+    'OWNER_OUT': 'warning',
+    'OWNER_IN': 'success'
   }
   return types[type] || 'info'
 }

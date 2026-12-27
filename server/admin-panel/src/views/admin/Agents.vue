@@ -368,6 +368,10 @@
           </el-radio-group>
           <div style="font-size: 12px; color: #909399; margin-top: 5px;">默认无。PC 账号的登录密码、二级密码（用户开启了才有）；名下 = 该代理开通 / 操作过的 PC 账号，全网 = 搜得到的都能看</div>
         </el-form-item>
+        <el-form-item label="过户">
+          <el-switch v-model="permissionForm.permOwnerTransfer" active-text="开启" inactive-text="关闭" />
+          <div style="font-size: 12px; color: #909399; margin-top: 5px;">默认关闭。开启后该代理可把自己名下的会员转给别的二级代理（和用户管理里的「转让」一样，只改归属）。对方帐户要手动输入，看不到其他代理；它的子帐户也能用，由该代理再分配</div>
+        </el-form-item>
         <el-form-item label="SRT 节点管理">
           <el-switch v-model="permissionForm.permSrtNodes" active-text="开启" inactive-text="关闭" />
         </el-form-item>
@@ -703,6 +707,7 @@ const permissionForm = reactive({
   permSrsNodes: false,
   permLoginMode: false,
   permPcRename: false,
+  permOwnerTransfer: false,      // 过户：把名下会员转给别的二级代理
   permPcPassword: 0,             // 查看 PC 账号密码：0 无 / 1 名下 / 2 全网
   canManageSubAccounts: true,    // 子帐户管理（默认开启）
   // 重置密码 / 备注 / 封禁 / 移机记录 的全网范围（默认关 = 只能操作自己名下的会员，每项单独开）
@@ -1027,7 +1032,7 @@ watch(() => permissionForm.canTransferCrossPlatform, async (newVal) => {
 })
 
 // 总后台功能下放：切换即自动保存（打开弹框回填时不保存）
-const EXTRA_PERM_KEYS = ['permResetOverride', 'permStreamNode', 'permLv5Scope', 'permMessages', 'permAppOps', 'permSrtNodes', 'permSrtParams', 'permSrsNodes', 'permLoginMode', 'permPcRename', 'permPcPassword', 'canManageSubAccounts',
+const EXTRA_PERM_KEYS = ['permResetOverride', 'permStreamNode', 'permLv5Scope', 'permMessages', 'permAppOps', 'permSrtNodes', 'permSrtParams', 'permSrsNodes', 'permLoginMode', 'permPcRename', 'permPcPassword', 'permOwnerTransfer', 'canManageSubAccounts',
   'canResetAllMembers', 'canRemarkAllMembers', 'canBanAllMembers', 'canViewAllTransferLog', 'canUpgradeAllMembers', 'canRechargeAllMembers']
 let extraPermLoading = false
 for (const key of EXTRA_PERM_KEYS) {

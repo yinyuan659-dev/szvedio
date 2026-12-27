@@ -254,6 +254,24 @@ public class MemberChangeLog extends SubAccountStamped {
         return log;
     }
     
+    /**
+     * 过户日志：out = 转出方那条（原代理看得到），否则是转入方那条（接手的代理看得到）
+     * @param agentId 这条日志给哪个代理看
+     */
+    public static MemberChangeLog ownerTransfer(Long userId, String username, boolean out, Long agentId,
+                                                 String operatorName, String text, String ipAddress) {
+        MemberChangeLog log = new MemberChangeLog();
+        log.userId = userId;
+        log.username = username;
+        log.changeType = out ? "OWNER_OUT" : "OWNER_IN";
+        log.agentId = agentId;
+        log.operatorName = operatorName;
+        log.operatorType = "AGENT";
+        log.ipAddress = ipAddress;
+        log.remark = text.length() > 200 ? text.substring(0, 200) : text;
+        return log;
+    }
+
     // 与 PC 端 / 代理后台档位名一致：0=试用 1=高清 2=超清 3=超高清 4=超高帧 5=超超高帧（名字总后台可改）
     private static String getLevelName(Integer level) {
         if (level == null || level == 0) return "试用";
@@ -321,6 +339,8 @@ public class MemberChangeLog extends SubAccountStamped {
             case "TO_TRIAL": return "改为试用";
             case "TRANSFER_OUT": return "移机转出";
             case "TRANSFER_IN": return "移机转入";
+            case "OWNER_OUT": return "过户转出";
+            case "OWNER_IN": return "过户转入";
             default: return changeType;
         }
     }

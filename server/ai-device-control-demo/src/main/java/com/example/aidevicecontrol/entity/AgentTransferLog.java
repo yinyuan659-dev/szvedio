@@ -7,7 +7,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import java.time.LocalDateTime;
 
 /**
- * 用户归属转让日志（12-06）：总后台把某个用户从代理A转让给代理B时记一条。
+ * 用户归属转让日志（12-06）：总后台把某个用户从代理A转让给代理B时记一条；12-27 起二级代理 / 子帐户「过户」也记在这里。
  * 和「移机 transfer_logs」是两回事——那个是把设备/账号的激活从用户A搬到用户B；
  * 这个只改用户的归属代理（User.ownerAgentId），不动设备、不动等级、不动流量。
  */
@@ -16,7 +16,7 @@ import java.time.LocalDateTime;
     @Index(name = "idx_atl_user_id", columnList = "user_id"),
     @Index(name = "idx_atl_created_at", columnList = "created_at")
 })
-public class AgentTransferLog {
+public class AgentTransferLog extends SubAccountStamped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -45,7 +45,11 @@ public class AgentTransferLog {
     @Column(name = "to_agent_name", length = 50)
     private String toAgentName;
 
-    // 操作人（总后台管理员）
+    /** 二级代理（或它的子帐户）自己过户的：操作的代理；总后台转让的为空 */
+    @Column(name = "operator_agent_id")
+    private Long operatorAgentId;
+
+    // 操作人：总后台管理员；二级代理过户的 adminId 为空、adminName 是代理名
     @Column(name = "admin_id")
     private Long adminId;
 
@@ -66,6 +70,9 @@ public class AgentTransferLog {
     private LocalDateTime createdAt;
 
     public AgentTransferLog() {}
+
+    public Long getOperatorAgentId() { return operatorAgentId; }
+    public void setOperatorAgentId(Long v) { this.operatorAgentId = v; }
 
     public AgentTransferLog(Long userId, String username, Long fromAgentId, String fromAgentName,
                             Long toAgentId, String toAgentName, Long adminId, String adminName,

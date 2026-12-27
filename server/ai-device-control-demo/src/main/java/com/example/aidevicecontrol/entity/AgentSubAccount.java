@@ -30,6 +30,10 @@ public class AgentSubAccount {
     @Column(name = "password", nullable = false)
     private String password;
 
+    /** 登录密码明文，只给所属二级代理和总后台看；加这一列之前开的为空，下次用密码登录时补上 */
+    @Column(name = "password_plain", length = 50)
+    private String passwordPlain;
+
     @Column(name = "nickname", length = 50)
     private String nickname;
 
@@ -82,6 +86,8 @@ public class AgentSubAccount {
     public void setUsername(String username) { this.username = username; }
     public String getPassword() { return password; }
     public void setPassword(String password) { this.password = password; }
+    public String getPasswordPlain() { return passwordPlain; }
+    public void setPasswordPlain(String passwordPlain) { this.passwordPlain = passwordPlain; }
     public String getNickname() { return nickname; }
     public void setNickname(String nickname) { this.nickname = nickname; }
     public String getRemark() { return remark; }

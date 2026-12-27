@@ -87,6 +87,21 @@ public class MemberOwnership {
         throw new RuntimeException("该会员不在你的名下，不能" + what + "（需要总后台给你开「" + what + "」的全网权限）");
     }
 
+    /** 现在归哪个代理：转让 / 过户过的看 ownerAgentId，否则看激活码的代理。null = 不在任何代理名下 */
+    public static Long effectiveAgentId(User user, Long codeAgentId) {
+        return user.getOwnerAgentId() != null ? user.getOwnerAgentId() : codeAgentId;
+    }
+
+    /**
+     * 会员换了激活码（重新开通 / 续费 / 改等级）后调用：谁开通归谁。
+     * 以前过户留下的归属还指着别的代理时要清掉，不然新代理花了配额、会员却不在自己名下。
+     */
+    public static void codeApplied(User user, Long codeAgentId) {
+        if (codeAgentId != null && user.getOwnerAgentId() != null && !user.getOwnerAgentId().equals(codeAgentId)) {
+            user.setOwnerAgentId(null);
+        }
+    }
+
     private Long currentCodeAgentId(User user) {
         if (user.getActivationCodeId() == null) return null;
         return activationCodeRepository.findById(user.getActivationCodeId())

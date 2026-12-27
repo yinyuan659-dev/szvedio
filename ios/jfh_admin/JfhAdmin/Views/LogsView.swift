@@ -37,7 +37,8 @@ enum LogKind: String, CaseIterable, Identifiable {
     static let changeTypes = [
         FilterOption("BACKEND_ACTIVATE", "后台开通"), FilterOption("ACTIVATE", "激活"), FilterOption("LEVEL_CHANGE", "等级变更"),
         FilterOption("EXPIRE_CHANGE", "到期变更"), FilterOption("INFO_CHANGE", "信息变更"), FilterOption("TO_TRIAL", "改为试用"),
-        FilterOption("TRANSFER_OUT", "移机转出"), FilterOption("TRANSFER_IN", "移机转入"), FilterOption("BAN", "封禁"), FilterOption("UNBAN", "解封")
+        FilterOption("TRANSFER_OUT", "移机转出"), FilterOption("TRANSFER_IN", "移机转入"),
+        FilterOption("OWNER_OUT", "过户转出"), FilterOption("OWNER_IN", "过户转入"), FilterOption("BAN", "封禁"), FilterOption("UNBAN", "解封")
     ]
 
     var filters: [FilterItem] {

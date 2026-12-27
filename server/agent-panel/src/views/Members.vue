@@ -131,7 +131,7 @@
           </template>
         </el-table-column>
         <!-- §58 操作按钮逐个挂权限（总后台按代理开关，默认全开） -->
-        <el-table-column label="操作" width="590" fixed="right">
+        <el-table-column label="操作" :width="userStore.hasPerm('permOwnerTransfer') ? 654 : 590" fixed="right">
           <template #default="{ row }">
             <!-- 主版最高第 5 级（原来这里写 >= 4，4 级升原画质点不了）；OTG 专版最高 OTG-4 -->
             <!-- 升级 / 改等级：row.canUpgrade / canChangeLevel=false = 不在自己名下、总后台也没给「升级」全网权限（老后端没这字段 = 照旧显示） -->
@@ -164,6 +164,10 @@
             <!-- §59 移机记录（追踪账本）：受总后台「移机记录」权限开关控制 -->
             <el-button size="small" type="success" v-if="userStore.canViewTransferLog && row.canViewTransferLog !== false" @click="showTransferChainDialog(row)">
               移机记录
+            </el-button>
+            <!-- 过户：只能过自己名下的（后端逐行回填 canTransferOwner） -->
+            <el-button size="small" type="warning" plain v-if="row.canTransferOwner === true" @click="showOwnerTransferDialog(row)">
+              过户
             </el-button>
             <!-- 总后台下放「重置设备覆盖」权限（名下 / 全网）：重置设备覆盖 / 重置芯片 / 退出程序。
                  row.canDeviceOps 由后端按范围逐行回填（老后端没有这个字段 = 不显示） -->
@@ -462,6 +466,33 @@
       </template>
     </el-dialog>
     
+    <!-- 过户对话框：对方帐户只能手动输入，不列出其他代理 -->
+    <el-dialog v-model="ownerTransferVisible" title="过户" width="480px">
+      <el-form label-width="100px" @submit.prevent>
+        <el-form-item label="会员">
+          <span>{{ currentMember?.nickname || '-' }}</span>
+          <PlatformTag v-if="currentMember" :name="getPlatform(currentMember)" style="margin-left: 8px" />
+        </el-form-item>
+        <el-form-item label="账号所属人">
+          <span>{{ currentMember?.ownerRemark || '-' }}</span>
+        </el-form-item>
+        <el-form-item label="过户给" required>
+          <el-input v-model="ownerTransferForm.account" maxlength="50" placeholder="输入对方的二级代理帐户" @keyup.enter="handleOwnerTransfer" />
+          <div class="form-tip">填对方登录后台用的帐户，不是昵称，也不是子帐户</div>
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="ownerTransferForm.remark" type="textarea" :rows="2" maxlength="200" show-word-limit placeholder="可不填，记在过户记录里" />
+        </el-form-item>
+      </el-form>
+      <el-alert type="warning" :closable="false" show-icon>
+        过户后该会员归对方，不再在你名下，你自己不能撤回。等级、到期时间、流量和备注都不变。
+      </el-alert>
+      <template #footer>
+        <el-button @click="ownerTransferVisible = false">取消</el-button>
+        <el-button type="warning" :loading="ownerTransferring" :disabled="!ownerTransferForm.account.trim()" @click="handleOwnerTransfer">下一步</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 后台升级对话框（搜索用户并直接升级） -->
     <el-dialog v-model="upgradeVisible" title="后台升级" width="500px">
       <el-alert type="info" :closable="false" class="mb-15">
@@ -558,7 +589,7 @@
 <script setup>
 import { LEVEL_NAMES } from '@/utils/levels'
 import { ref, reactive, computed, onMounted } from 'vue'
-import { getMyMembers, changeMemberLevel, searchUser, activateUser, toggleBan, resetMemberPassword, getMyInfo, upgradeWithCode, upgradeUser, setMemberOwnerRemark, setMemberRemark, getMemberTransferChain } from '@/api/agent'
+import { getMyMembers, changeMemberLevel, searchUser, activateUser, toggleBan, resetMemberPassword, getMyInfo, upgradeWithCode, upgradeUser, setMemberOwnerRemark, setMemberRemark, getMemberTransferChain, checkOwnerTransfer, submitOwnerTransfer } from '@/api/agent'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import DetailDialog from '@/components/DetailDialog.vue'
@@ -1208,6 +1239,48 @@ const handleSetRemark = async () => {
     console.error(e)
   } finally {
     settingRemark.value = false
+  }
+}
+
+// ==================== 过户 ====================
+
+const ownerTransferVisible = ref(false)
+const ownerTransferring = ref(false)
+const ownerTransferForm = reactive({ account: '', remark: '' })
+
+const showOwnerTransferDialog = (member) => {
+  currentMember.value = member
+  ownerTransferForm.account = ''
+  ownerTransferForm.remark = ''
+  ownerTransferVisible.value = true
+}
+
+// 先让后端核对帐户，把对方昵称亮出来确认，防止输错一个字过给别人
+const handleOwnerTransfer = async () => {
+  const account = ownerTransferForm.account.trim()
+  if (!account || ownerTransferring.value) return
+  const member = currentMember.value
+  ownerTransferring.value = true
+  try {
+    const target = await checkOwnerTransfer(member.id, account)
+    const targetName = target.nickname && target.nickname !== target.username ? `${target.nickname}（${target.username}）` : target.username
+    try {
+      await ElMessageBox.confirm(
+        `确定把会员 ${member.nickname || '该用户'} 过户给 ${targetName} 吗？过户后就不在你名下了，你自己不能撤回。`,
+        '确认过户',
+        { type: 'warning', confirmButtonText: '确认过户', cancelButtonText: '取消' }
+      )
+    } catch {
+      return
+    }
+    const res = await submitOwnerTransfer(member.id, { account: target.username, remark: ownerTransferForm.remark.trim() })
+    ElMessage.success(res.message || '过户成功')
+    ownerTransferVisible.value = false
+    loadMembers()
+  } catch (e) {
+    console.error(e)
+  } finally {
+    ownerTransferring.value = false
   }
 }
 

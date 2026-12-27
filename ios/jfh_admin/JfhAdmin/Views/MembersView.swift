@@ -193,7 +193,7 @@ struct MemberDetailView: View {
 
     @ViewBuilder
     private var manageSection: some View {
-        if member.canRemark || member.canResetPassword || member.canBan || member.canViewTransferLog {
+        if member.canRemark || member.canResetPassword || member.canBan || member.canViewTransferLog || member.canTransferOwner {
             Section("管理") {
                 if member.canRemark {
                     Button("修改账号所属人备注") { editOwnerRemark() }
@@ -204,6 +204,9 @@ struct MemberDetailView: View {
                 }
                 if member.canViewTransferLog {
                     NavigationLink("移机记录", destination: TransferChainView(userId: member.id))
+                }
+                if member.canTransferOwner {
+                    NavigationLink("过户", destination: OwnerTransferView(member: member, onDone: changed))
                 }
                 if member.canBan {
                     if member.banned {
@@ -400,6 +403,79 @@ struct TextEditorSheet: View {
             try await content.save(value)
             return nil
         } after: {
+            dismiss()
+        }
+    }
+}
+
+/// 过户：把自己名下的会员转给别的二级代理。对方帐户只能手动输入，不列出其他代理
+struct OwnerTransferView: View {
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var runner = ActionRunner()
+    @State private var account = ""
+    @State private var remark = ""
+    /// 后端按输入的帐户查到的对方
+    @State private var target: JSON?
+    let member: Member
+    let onDone: () -> Void
+
+    var body: some View {
+        Form {
+            Section("会员") {
+                InfoRow("昵称", member.nickname)
+                PlatformRow(name: member.platform)
+                InfoRow("等级", member.levelText)
+                InfoRow("账号所属人备注", member.ownerRemark)
+            }
+            Section {
+                TextField("对方的二级代理帐户", text: $account).plainInput()
+                TextField("备注，可不填", text: $remark)
+            } header: {
+                Text("过户给")
+            } footer: {
+                Text("填对方登录用的帐户，不是昵称，也不是子帐户。过户后该会员归对方，不再在你名下，你自己不能撤回。等级、到期时间、流量和备注都不变。")
+            }
+            Section {
+                SubmitButton(title: "下一步", disabled: account.trimmed.isEmpty) { check() }
+            }
+        }
+        .navigationTitle("过户")
+        .navigationBarTitleDisplayMode(.inline)
+        .feedback(runner)
+    }
+
+    /// 先让后端核对帐户，把对方昵称亮出来确认，防止输错一个字过给别人
+    private func check() {
+        guard remark.trimmed.count <= 200 else {
+            runner.warn("备注最多 200 个字")
+            return
+        }
+        let query = ["account": account.trimmed]
+        runner.run {
+            target = try await APIClient.shared.get("/agent/members/\(member.id)/owner-transfer", query)
+            return nil
+        } after: {
+            confirm()
+        }
+    }
+
+    private func confirm() {
+        guard let username = target?["username"].string else { return }
+        let nickname = target?["nickname"].string ?? username
+        let name = nickname == username ? username : "\(nickname)（\(username)）"
+        runner.ask("把 \(member.nickname) 过户给 \(name)？",
+                   message: "过户后就不在你名下了，你自己不能撤回。",
+                   button: "确认过户", destructive: true) { submit(username) }
+    }
+
+    private func submit(_ username: String) {
+        let body: [String: Any] = ["account": username, "remark": remark.trimmed]
+        runner.run {
+            let json = try await APIClient.shared.post("/agent/members/\(member.id)/owner-transfer", body)
+            return json["message"].string ?? "过户成功"
+        } after: {
+            // 等用户看完提示再通知上一页刷新：刷新后「过户」入口就没了，会把这页直接弹回去
+            onDone()
             dismiss()
         }
     }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 分页列表：空态、出错重试、滚到底加载更多、下拉刷新
+/// 分页列表：空态、出错重试、滚到底加载更多、下拉刷新，底部固定显示总条数 / 页数 / 本页条数
 struct PagedList<Item: Identifiable, Row: View>: View {
     @ObservedObject private var pager: Pager<Item>
     private let emptyText: String
@@ -15,12 +15,34 @@ struct PagedList<Item: Identifiable, Row: View>: View {
     var body: some View {
         List {
             ForEach(pager.items) { item in
-                row(item).onAppear { pager.loadMoreIfNeeded(item) }
+                row(item)
+                    .onAppear { pager.rowAppeared(item) }
+                    .onDisappear { pager.rowDisappeared(item) }
             }
             footer
         }
         .listStyle(.plain)
         .refreshable { await pager.reload() }
+        .safeAreaInset(edge: .bottom, spacing: 0) { pageBar }
+    }
+
+    @ViewBuilder
+    private var pageBar: some View {
+        if !pager.items.isEmpty {
+            HStack {
+                Text("共 \(pager.total) 条")
+                Spacer()
+                Text("第 \(pager.currentPage) / \(pager.pageCount) 页")
+                Spacer()
+                Text("本页 \(pager.currentPageCount) 条")
+            }
+            .font(.footnote.monospacedDigit())
+            .foregroundColor(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.bar)
+            .overlay(alignment: .top) { Divider() }
+        }
     }
 
     @ViewBuilder
@@ -42,8 +64,8 @@ struct PagedList<Item: Identifiable, Row: View>: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 40)
                 .listRowSeparator(.hidden)
-        } else {
-            Text("共 \(pager.total) 条")
+        } else if pager.finished {
+            Text("没有更多了")
                 .font(.footnote)
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity)

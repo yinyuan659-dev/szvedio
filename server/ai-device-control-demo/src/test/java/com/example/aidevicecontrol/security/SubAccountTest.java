@@ -175,6 +175,30 @@ class SubAccountTest {
     }
 
     @Test
+    void 登录密码给管理的人看_老子帐户登录时补上() {
+        AgentSubAccount sub = create(Map.of());
+        assertEquals("abc889900", sub.getPasswordPlain());
+        assertEquals("abc889900", listed(sub).get("passwordPlain"));
+        service.resetPassword(3L, 7L, " new889900 ", "dl001");
+        assertEquals("new889900", listed(sub).get("passwordPlain"), "重置后跟着变");
+        service.changeOwnPassword(3L, "new889900", "own889900");
+        assertEquals("own889900", listed(sub).get("passwordPlain"), "子帐户自己改的也跟着变");
+        sub.setPasswordPlain(null);
+        assertNull(service.login("zhang01", "wrong889900", "1.1.1.1"));
+        assertNull(sub.getPasswordPlain(), "密码不对不能记");
+        assertNotNull(service.login("zhang01", "own889900", "1.1.1.1"));
+        assertEquals("own889900", sub.getPasswordPlain());
+        enter(sub);
+        assertFalse(service.describeSelf(SubAccountContext.get(), agent).containsKey("passwordPlain"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> listed(AgentSubAccount sub) {
+        when(subRepo.findByAgentIdOrderByCreatedAtDesc(7L)).thenReturn(java.util.List.of(sub));
+        return ((java.util.List<Map<String, Object>>) service.list(7L).get("list")).get(0);
+    }
+
+    @Test
     void 二级代理只能动自己的子帐户() {
         create(Map.of());
         assertThrows(RuntimeException.class, () -> service.update(3L, 99L, Map.of("nickname", "x"), "dl999"));

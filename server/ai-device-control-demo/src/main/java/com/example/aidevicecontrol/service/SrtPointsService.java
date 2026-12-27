@@ -864,6 +864,9 @@ public class SrtPointsService {
     public org.springframework.data.domain.Page<PointsLog> listLogs(String ownerType, Long ownerId,
                                                                     org.springframework.data.domain.Pageable pageable) {
         if (ownerType != null && ownerId != null) {
+            // 子帐户登录的只看自己操作的，和 AgentSearchSpecifications.logBase 同一口径
+            var self = com.example.aidevicecontrol.security.SubAccountContext.get();
+            if (self != null) return pointsLogRepository.findByOwnerTypeAndOwnerIdAndSubAccountIdOrderByCreatedAtDesc(ownerType, ownerId, self.subId(), pageable);
             return pointsLogRepository.findByOwnerTypeAndOwnerIdOrderByCreatedAtDesc(ownerType, ownerId, pageable);
         }
         if (ownerType != null) {

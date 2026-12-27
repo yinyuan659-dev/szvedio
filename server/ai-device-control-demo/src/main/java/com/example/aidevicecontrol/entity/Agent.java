@@ -343,6 +343,10 @@ public class Agent {
     @Column(name = "perm_pc_password")
     private Integer permPcPassword = 0;
 
+    /** 过户：把自己名下的会员转给另一个二级代理（目标靠输入帐户，不给看代理列表）。NULL = 没有 */
+    @Column(name = "perm_owner_transfer")
+    private Boolean permOwnerTransfer = false;
+
     // ========== 子帐户管理（iOS 管理端的登录账号） ==========
     // 二级代理能不能自己开 / 改子帐户。NULL 兜底 true = 默认能开，总后台「客户管理→权限」可单独关掉某个代理。
     @Column(name = "can_manage_sub_accounts")
@@ -758,6 +762,9 @@ public class Agent {
     public int getPermPcPassword() { return SubAccountContext.limitScope(id, "permPcPassword", permPcPassword == null ? 0 : permPcPassword, 0); }
     public void setPermPcPassword(Integer v) { this.permPcPassword = v; }
 
+    public boolean getPermOwnerTransfer() { return SubAccountContext.limit(id, "permOwnerTransfer", Boolean.TRUE.equals(permOwnerTransfer)); }
+    public void setPermOwnerTransfer(Boolean v) { this.permOwnerTransfer = v; }
+
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
 
@@ -777,6 +784,7 @@ public class Agent {
         m.put("permLoginMode", getPermLoginMode());
         m.put("permPcRename", getPermPcRename());
         m.put("permPcPassword", getPermPcPassword());
+        m.put("permOwnerTransfer", getPermOwnerTransfer());
         m.put("canResetAllMembers", getCanResetAllMembers());
         m.put("canRemarkAllMembers", getCanRemarkAllMembers());
         m.put("canBanAllMembers", getCanBanAllMembers());

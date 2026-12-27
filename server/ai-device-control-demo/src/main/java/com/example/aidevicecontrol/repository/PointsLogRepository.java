@@ -11,6 +11,9 @@ public interface PointsLogRepository extends JpaRepository<PointsLog, Long> {
 
     Page<PointsLog> findByOwnerTypeAndOwnerIdOrderByCreatedAtDesc(String ownerType, Long ownerId, Pageable pageable);
 
+    /** 某个子帐户操作的 */
+    Page<PointsLog> findByOwnerTypeAndOwnerIdAndSubAccountIdOrderByCreatedAtDesc(String ownerType, Long ownerId, Long subAccountId, Pageable pageable);
+
     Page<PointsLog> findByOwnerTypeOrderByCreatedAtDesc(String ownerType, Pageable pageable);
 
     Page<PointsLog> findAllByOrderByCreatedAtDesc(Pageable pageable);

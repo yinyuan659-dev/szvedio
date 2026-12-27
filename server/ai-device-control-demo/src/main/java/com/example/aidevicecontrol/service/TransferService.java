@@ -93,10 +93,11 @@ public class TransferService {
     private static final String PLATFORM_SRT = "Android-SRT";
     
     /**
-     * 检查用户是否属于指定代理（通过激活码关联）或无代理
+     * 用户现在归哪个代理：过户 / 总后台转让过的以转让后的为准，否则通过激活码关联
      * 返回: null=无代理, agentId=属于该代理
      */
     private Long getUserAgentId(User user) {
+        if (user.getOwnerAgentId() != null) return user.getOwnerAgentId();
         if (user.getActivationCodeId() != null) {
             var codeOpt = activationCodeRepository.findById(user.getActivationCodeId());
             if (codeOpt.isPresent()) {
@@ -725,6 +726,8 @@ public class TransferService {
         // 所以 A 的 activationCodeId 搬给 B：B 归 A 的代理（A 是总后台开的则 B 归总代理）。
         // 移机前 A 的归属由调用方 getUserAgentId(userA) 先取好落 transfer_logs.user_a_agent_id，链条可追。
         userB.setActivationCodeId(oldActivationCodeIdA);
+        // 过户过的会员归属记在 ownerAgentId 上，也要跟着走，不然移一次机就跑回开通它的代理名下
+        userB.setOwnerAgentId(userA.getOwnerAgentId());
         // 账号所属人备注记的是会员归谁，跟会员一起走（A 没填过就是空，不留 B 以前那份）；普通备注记的是账号谁在用，不动
         String ownerRemark = userA.getMemberOwnerRemark();
         userB.setMemberOwnerRemark(ownerRemark);
@@ -745,6 +748,7 @@ public class TransferService {
         userA.setActivated(0);
         userA.setActivationTime(null);
         userA.setActivationCodeId(null);
+        userA.setOwnerAgentId(null);
         userA.setMemberOwnerRemark(null);
         // 不再给试用期，直接变成普通未激活状态
         userRepository.save(userA);
