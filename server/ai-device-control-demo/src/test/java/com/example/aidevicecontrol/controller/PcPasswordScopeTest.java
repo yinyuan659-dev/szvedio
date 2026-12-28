@@ -59,6 +59,7 @@ class PcPasswordScopeTest {
         when(agents.findById(7L)).thenReturn(Optional.of(agent));
         when(users.findAll(any(Specification.class), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(opened, operated, other)));
         when(logs.findOperatedUserIds(anyLong(), any())).thenReturn(List.of(2L));
+        when(logs.findOperatedUserIdsBySub(eq(7L), eq(3L), any())).thenReturn(List.of(3L));
         PcActivationCode code = new PcActivationCode();
         code.setId(50L);
         code.setAgentId(7L);
@@ -74,7 +75,7 @@ class PcPasswordScopeTest {
     void tearDown() { SubAccountContext.clear(); }
 
     private void sub(int scope) {
-        SubAccountContext.set(new SubAccountContext.Current(3L, 7L, "张三", "李四", Map.of("permPcPassword", scope)));
+        SubAccountContext.set(new SubAccountContext.Current(3L, 7L, "张三", "李四", Map.of("permPcPassword", scope > 0 ? 1 : 0, "scopeAllStaff", scope >= 1 ? 1 : 0, "scopeGlobal", scope == 2 ? 1 : 0)));
     }
 
     @SuppressWarnings("unchecked")
@@ -123,6 +124,12 @@ class PcPasswordScopeTest {
         assertTrue(SubAccountAccess.allowed("GET", "/api/agent/pc-codes/users", agent));
         assertFalse(SubAccountAccess.allowed("POST", "/api/agent/pc-codes/upgrade-user", agent));
         assertFalse(SubAccountAccess.allowed("POST", "/api/agent/pc-accounts/1/rename", agent));
+        agent.setPermPcPassword(2);
+        assertVisible(true, true, true);
+        sub(1);
+        assertVisible(true, true, false);
+        SubAccountContext.set(new SubAccountContext.Current(3L, 7L, "张三", "李四", Map.of("permPcPassword", 1)));
+        assertVisible(false, false, true);   // 两个范围都关：只有自己操作过的（mock 里是 3 号）
         sub(0);
         assertVisible(false, false, false);
         assertFalse(SubAccountAccess.allowed("GET", "/api/agent/pc-codes/users", agent));

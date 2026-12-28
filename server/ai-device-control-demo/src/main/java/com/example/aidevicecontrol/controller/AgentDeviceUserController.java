@@ -59,7 +59,7 @@ public class AgentDeviceUserController {
             if (kw.length() < 2) return ResponseEntity.badRequest().body(Map.of("error", "关键词至少 2 个字"));
 
             List<User> found = userRepository.findDeviceUsersByKeywordOrderByCreatedAtDesc(kw, PageRequest.of(0, SEARCH_SCAN)).getContent();
-            Map<Long, Long> codeAgent = codeAgentIds(found);
+            Map<Long, ActivationCode> codeAgent = codesOf(found);
             Map<String, Map<String, Object>> srtAssign = new HashMap<>();
             for (Map<String, Object> a : srtNodeService.listAssignments()) {
                 if (a.get("username") != null && a.get("nodeId") instanceof Number) srtAssign.put(String.valueOf(a.get("username")), a);
@@ -147,7 +147,7 @@ public class AgentDeviceUserController {
         try {
             Agent agent = currentAgent();
             User u = userRepository.findById(id).orElseThrow(() -> new RuntimeException("用户不存在"));
-            if (!canReset(agent, u, isOwn(agent, u, codeAgentIds(List.of(u))))) return forbidden();
+            if (!canReset(agent, u, isOwn(agent, u, codesOf(List.of(u))))) return forbidden();
             if (u.getUserType() != UserType.VIP_VIEW) return ResponseEntity.badRequest().body(Map.of("error", "该账号不支持重置设备覆盖"));
             u.setDeviceOverride(0);
             u.setDeviceId(null);
@@ -168,7 +168,7 @@ public class AgentDeviceUserController {
         try {
             Agent agent = currentAgent();
             User u = userRepository.findById(id).orElseThrow(() -> new RuntimeException("用户不存在"));
-            if (!canReset(agent, u, isOwn(agent, u, codeAgentIds(List.of(u))))) return forbidden();
+            if (!canReset(agent, u, isOwn(agent, u, codesOf(List.of(u))))) return forbidden();
             if (u.getUserType() == null || !u.getUserType().isDeviceType()) {
                 return ResponseEntity.badRequest().body(Map.of("error", "只有手机端账号有芯片验证"));
             }
@@ -197,7 +197,7 @@ public class AgentDeviceUserController {
         try {
             Agent agent = currentAgent();
             User u = userRepository.findById(id).orElseThrow(() -> new RuntimeException("用户不存在"));
-            if (!canReset(agent, u, isOwn(agent, u, codeAgentIds(List.of(u))))) return forbidden();
+            if (!canReset(agent, u, isOwn(agent, u, codesOf(List.of(u))))) return forbidden();
             if (u.getUserType() == null || !u.getUserType().isDeviceType()) {
                 return ResponseEntity.badRequest().body(Map.of("error", "只有手机端账号能退出程序"));
             }
@@ -230,7 +230,7 @@ public class AgentDeviceUserController {
         try {
             Agent agent = currentAgent();
             User u = userRepository.findById(id).orElseThrow(() -> new RuntimeException("用户不存在"));
-            if (!canNode(agent, u, isOwn(agent, u, codeAgentIds(List.of(u))))) return forbidden();
+            if (!canNode(agent, u, isOwn(agent, u, codesOf(List.of(u))))) return forbidden();
             if (!u.getUserType().isDeviceType()) return ResponseEntity.badRequest().body(Map.of("error", "只能为设备端用户设置推流节点"));
 
             Long srsId = toLong(body.get("streamIpId"));
@@ -276,16 +276,16 @@ public class AgentDeviceUserController {
         return false;
     }
 
-    private static boolean isOwn(Agent a, User u, Map<Long, Long> codeAgent) {
+    private static boolean isOwn(Agent a, User u, Map<Long, ActivationCode> codes) {
         Long codeId = u.getActivationCodeId();
-        return a.getId().equals(com.example.aidevicecontrol.service.MemberOwnership.effectiveAgentId(u, codeId == null ? null : codeAgent.get(codeId)));
+        return com.example.aidevicecontrol.service.MemberOwnership.ownedBy(a.getId(), u, codeId == null ? null : codes.get(codeId));
     }
 
-    private Map<Long, Long> codeAgentIds(List<User> users) {
+    private Map<Long, ActivationCode> codesOf(List<User> users) {
         List<Long> ids = users.stream().map(User::getActivationCodeId).filter(Objects::nonNull).distinct().toList();
-        Map<Long, Long> m = new HashMap<>();
+        Map<Long, ActivationCode> m = new HashMap<>();
         if (!ids.isEmpty()) {
-            for (ActivationCode c : activationCodeRepository.findAllById(ids)) m.put(c.getId(), c.getAgentId());
+            for (ActivationCode c : activationCodeRepository.findAllById(ids)) m.put(c.getId(), c);
         }
         return m;
     }

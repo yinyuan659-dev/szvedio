@@ -547,6 +547,7 @@ public class AgentController {
             String remark = str(request.get("remark"));
             String remarkA = str(request.get("remarkA"));
             String remarkB = str(request.get("remarkB"));
+            String ownerRemark = str(request.get("ownerRemark"));   // 变更账号所属人；不传 / 空 = 跟着会员原样移过去
             boolean carryTraffic = carryTraffic(request);
             
             if (usernameA == null || usernameB == null) {
@@ -557,7 +558,7 @@ public class AgentController {
             String ipAddress = getClientIp(httpRequest);
             
             Map<String, Object> result = transferService.transferDirectByAgent(
-                    agentId, usernameA, usernameB, remark, ipAddress, carryTraffic, remarkA, remarkB);
+                    agentId, usernameA, usernameB, remark, ipAddress, carryTraffic, remarkA, remarkB, ownerRemark);
             return ResponseEntity.ok(result);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
@@ -662,7 +663,7 @@ public class AgentController {
                 for (User u : members.getContent()) {
                     ActivationCode c = u.getActivationCodeId() == null ? null : codesById.get(u.getActivationCodeId());
                     // 过户出去的不算自己的（原来开通它的代理不能再看密码），过户进来的算
-                    if (agentId.equals(com.example.aidevicecontrol.service.MemberOwnership.effectiveAgentId(u, c == null ? null : c.getAgentId()))) ownMemberIds.add(u.getId());
+                    if (com.example.aidevicecontrol.service.MemberOwnership.ownedBy(agentId, u, c)) ownMemberIds.add(u.getId());
                 }
             }
             
@@ -1412,8 +1413,11 @@ public class AgentController {
                     AgentLogService.newest(page, size));
             java.util.Set<Long> own = new java.util.HashSet<>();
             if (!users.isEmpty()) {
-                own.addAll(pcActivationLogRepository.findOperatedUserIds(agentId, users.getContent().stream().map(User::getId).toList()));
-                List<Long> codeIds = users.getContent().stream().map(User::getPcActivationCodeId).filter(java.util.Objects::nonNull).distinct().toList();
+                List<Long> ids = users.getContent().stream().map(User::getId).toList();
+                Long self = com.example.aidevicecontrol.security.SubAccountContext.ownOnlySubId(agentId);
+                own.addAll(self != null ? pcActivationLogRepository.findOperatedUserIdsBySub(agentId, self, ids)
+                        : pcActivationLogRepository.findOperatedUserIds(agentId, ids));
+                List<Long> codeIds = self != null ? List.of() : users.getContent().stream().map(User::getPcActivationCodeId).filter(java.util.Objects::nonNull).distinct().toList();
                 java.util.Set<Long> ownCodes = new java.util.HashSet<>();
                 if (!codeIds.isEmpty()) pcActivationCodeRepository.findAllById(codeIds).stream()
                         .filter(c -> agentId.equals(c.getAgentId())).forEach(c -> ownCodes.add(c.getId()));
@@ -1489,6 +1493,7 @@ public class AgentController {
             if (!agent.getPermPcRename()) {
                 return ResponseEntity.status(403).body(Map.of("error", "您没有修改 PC 账号的权限，请联系总后台开通"));
             }
+            pcActivationService.checkStaffScope(agentId, userId, false);
             Map<String, Object> r = new HashMap<>(pcAccountRenameService.rename(userId, body.get("newUsername"),
                     body.get("newNickname"), body.get("newPassword"), null, agentId, agent.getUsername(), getClientIp(httpRequest)));
             r.put("success", true);
@@ -1523,6 +1528,7 @@ public class AgentController {
             
             Long agentId = getAgentIdFromToken(authHeader);
             
+            pcActivationService.checkStaffScope(agentId, userId, true);
             Map<String, Object> result = pcActivationService.agentUpgradePcUser(agentId, userId, durationMonths);
             return ResponseEntity.ok(result);
         } catch (Exception e) {
@@ -1560,6 +1566,7 @@ public class AgentController {
                 return ResponseEntity.badRequest().body(Map.of("error", "等级必须是1(豪华版)或2(至尊版)"));
             }
             
+            pcActivationService.checkStaffScope(agentId, userId, false);
             String operator = "代理:" + (agent.getNickname() != null && !agent.getNickname().isEmpty()
                     ? agent.getNickname() + "(" + agent.getUsername() + ")" : agent.getUsername());
             Map<String, Object> result = pcActivationService.adminChangeLevel(userId, level, durationMonths, operator, remark);
@@ -1598,6 +1605,7 @@ public class AgentController {
             }
             
             java.time.LocalDateTime expireAt = java.time.LocalDateTime.parse(expireAtStr);
+            pcActivationService.checkStaffScope(agentId, userId, false);
             String operator = "代理:" + (agent.getNickname() != null && !agent.getNickname().isEmpty()
                     ? agent.getNickname() + "(" + agent.getUsername() + ")" : agent.getUsername());
             Map<String, Object> result = pcActivationService.adminChangeExpire(userId, expireAt, operator, remark);

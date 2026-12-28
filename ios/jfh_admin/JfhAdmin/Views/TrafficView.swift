@@ -39,7 +39,7 @@ struct TrafficView: View {
             Section {
                 TextField("用户ID / 账号 / 昵称", text: $user).plainInput()
             } footer: {
-                Text(auth.can("canRechargeAllMembers") ? "充值：全网会员都能充，不改变归属。" : (auth.isAgent ? "充值：只能充自己名下的会员。" : "充值：只能充所属二级代理名下的会员。"))
+                Text(auth.can("canRechargeAllMembers") ? "充值：全网会员都能充，不改变归属。" : (auth.isAgent ? "充值：只能充自己名下的会员。" : "充值范围：\(auth.scopeText)。"))
             }
             Section("充值流量") {
                 TextField("流量（GB）", text: $amount).keyboardType(.decimalPad)

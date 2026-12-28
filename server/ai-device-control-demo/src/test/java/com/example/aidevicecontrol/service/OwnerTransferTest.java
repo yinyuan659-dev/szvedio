@@ -154,6 +154,8 @@ class OwnerTransferTest {
         a.setPermOwnerTransfer(false);
         assertFalse(SubAccountAccess.allowed("POST", path, a), "二级代理没有，子帐户也没有");
         a.setPermOwnerTransfer(true);
+        assertTrue(rejected("agentB").contains("不是你开通的"), "没开「全部员工」，不是它开通的不能过户");
+        SubAccountContext.set(new SubAccountContext.Current(9L, A, "小张", "agentA", Map.of("permOwnerTransfer", 1, "scopeAllStaff", 1)));
         service.transferByAgent(A, 11L, "agentB", "ip", null);
         assertEquals(B, member.getOwnerAgentId());
     }
@@ -199,9 +201,9 @@ class OwnerTransferTest {
         service.transferByAgent(A, 11L, "agentB", "ip", null);
         TransferService t = transferService();
         String msg = assertThrows(RuntimeException.class,
-                () -> t.transferDirectByAgent(A, "会员", "新手机", null, "ip", false, null, null)).getMessage();
+                () -> t.transferDirectByAgent(A, "会员", "新手机", null, "ip", false, null, null, null)).getMessage();
         assertTrue(msg.contains("属于其他代理"), "过户出去的，原代理不能再移机：" + msg);
-        t.transferDirectByAgent(B, "会员", "新手机", null, "ip", false, null, null);
+        t.transferDirectByAgent(B, "会员", "新手机", null, "ip", false, null, null, null);
         assertTrue(ownership.isOwn(B, target), "移机后还归接手的代理");
         assertFalse(ownership.isOwn(A, target));
         assertTrue(ownership.isUnowned(member), "移出去的老账号没有归属");

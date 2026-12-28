@@ -24,7 +24,17 @@
               <el-checkbox v-model="transferForm.carryTraffic">流量一起移走</el-checkbox>
               <div class="tip">不勾：流量余额留在用户A。原画质始终跟会员一起转到用户B。</div>
             </el-form-item>
-            <el-form-item label="备注">
+            <el-form-item label="账号所属人">
+              <el-input v-model="transferForm.ownerRemark" maxlength="200" placeholder="留空 = 不变，跟着会员一起移过去" />
+              <div class="tip">要变更所属人就改这里，移机后写到用户B 的账号所属人备注。</div>
+            </el-form-item>
+            <el-form-item label="用户A备注">
+              <el-input v-model="transferForm.remarkA" maxlength="500" placeholder="留空不改" />
+            </el-form-item>
+            <el-form-item label="用户B备注">
+              <el-input v-model="transferForm.remarkB" maxlength="500" placeholder="留空不改" />
+            </el-form-item>
+            <el-form-item label="移机备注">
               <el-input v-model="transferForm.remark" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="可选，移机备注（会显示在移机记录、移机追踪、操作日志）" />
             </el-form-item>
             <el-form-item>
@@ -42,7 +52,7 @@
             <p>移机操作会将会员等级从账号A转移到账号B：</p>
             <p>• 账号A（会员）→ 普通用户</p>
             <p>• 账号B（普通用户）→ 获得账号A的会员等级</p>
-            <p>• 账号所属人备注跟着会员一起移到账号B；普通备注留在各自账号上不变</p>
+            <p>• 账号所属人备注跟着会员一起移到账号B，要换人可以在上面改；普通备注留在各自账号上</p>
             <p style="color: #67c23a; margin-top: 8px;">✅ 系统将自动判断移机配额并扣减，无需手动输入移机码</p>
             <p style="color: #e6a23c; margin-top: 4px;">⚠️ 账号A必须是没过期的会员，账号B必须是普通用户（还有没过期的会员会被拦下）</p>
           </el-alert>
@@ -104,6 +114,9 @@ const transferForm = reactive({
   usernameA: '',
   usernameB: '',
   remark: '',
+  ownerRemark: '',     // 变更账号所属人；三个备注都预填现在的，留空不改
+  remarkA: '',
+  remarkB: '',
   carryTraffic: true   // 流量跟随，默认跟着会员一起移走
 })
 
@@ -130,13 +143,22 @@ const loadPreview = async () => {
     preview.a = a ? res.a : null
     preview.b = b ? res.b : null
     preview.blockReason = a && b ? (res.blockReason || null) : null
+    // 预填现在的备注，方便在原有基础上改；已经填了的不覆盖
+    if (!transferForm.ownerRemark) transferForm.ownerRemark = preview.a?.ownerRemark || ''
+    if (!transferForm.remarkA) transferForm.remarkA = preview.a?.remark || ''
+    if (!transferForm.remarkB) transferForm.remarkB = preview.b?.remark || ''
   } catch (e) {
     console.error(e)
   } finally {
     if (seq === previewSeq) previewLoading.value = false
   }
 }
+// 换了账号，上一个账号的备注马上清掉，不能带到新账号上
+watch(() => transferForm.usernameA, () => { transferForm.ownerRemark = ''; transferForm.remarkA = '' })
+watch(() => transferForm.usernameB, () => { transferForm.remarkB = '' })
 watch(() => [transferForm.usernameA, transferForm.usernameB], () => {
+  previewSeq++   // 还没回来的旧查询作废，不能把上一个账号的备注填进来
+  previewLoading.value = false
   clearTimeout(previewTimer)
   previewTimer = setTimeout(loadPreview, 600)
 })
@@ -148,13 +170,19 @@ const describe = (info) => {
   return `（类型 ${info.platform || '-'}${info.deviceModel ? '，机型 ' + info.deviceModel : ''}，${level}，到期 ${expire}${info.ownerRemark ? '，账号所属人 ' + info.ownerRemark : ''}${info.remark ? '，备注 ' + info.remark : ''}）`
 }
 
+const ownerText = () => {
+  const from = preview.a?.ownerRemark || '没填'
+  const to = transferForm.ownerRemark.trim()
+  return to && to !== from ? `${from} → ${to}` : from
+}
+
 const handleTransfer = async () => {
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
   
   try {
     await ElMessageBox.confirm(
-      `确定要执行移机吗？\n\n用户A: ${transferForm.usernameA}${describe(preview.a)}（会员 → 普通用户）\n用户B: ${transferForm.usernameB}${describe(preview.b)}（普通用户 → 获得会员）\n流量: ${transferForm.carryTraffic ? '一起移走' : '留在用户A'}\n\n系统将自动扣减1个移机配额`,
+      `确定要执行移机吗？\n\n用户A: ${transferForm.usernameA}${describe(preview.a)}（会员 → 普通用户）\n用户B: ${transferForm.usernameB}${describe(preview.b)}（普通用户 → 获得会员）\n流量: ${transferForm.carryTraffic ? '一起移走' : '留在用户A'}\n账号所属人: ${ownerText()}\n\n系统将自动扣减1个移机配额`,
       '确认移机',
       { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' }
     )
@@ -170,6 +198,9 @@ const handleTransfer = async () => {
     // 清空表单（流量跟随保持默认勾选）
     transferForm.usernameA = ''
     transferForm.usernameB = ''
+    transferForm.ownerRemark = ''
+    transferForm.remarkA = ''
+    transferForm.remarkB = ''
     transferForm.remark = ''
     transferForm.carryTraffic = true
     preview.a = null

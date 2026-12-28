@@ -1802,7 +1802,8 @@ public class AdminController {
             String ipAddress = getClientIp(httpRequest);
             
             Map<String, Object> result = transferService.transferByAdmin(
-                    adminId, adminName, usernameA, usernameB, ipAddress, carryTraffic);
+                    adminId, adminName, usernameA, usernameB, ipAddress, carryTraffic,
+                    str(request.get("remarkA")), str(request.get("remarkB")), str(request.get("ownerRemark")));
             return ResponseEntity.ok(result);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

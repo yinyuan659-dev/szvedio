@@ -75,7 +75,7 @@
                 {{ o.label }}
               </el-radio-button>
             </el-radio-group>
-            <el-switch v-else v-model="form.permissions[p.key]" :active-value="1" :inactive-value="0" :disabled="limitOf(p) < 1" />
+            <el-switch v-else v-model="form.permissions[p.key]" :active-value="1" :inactive-value="0" :disabled="limitOf(p) < 1" @change="onSwitch(p.key)" />
             <span class="hint">{{ limitOf(p) < 1 ? '二级代理没有这项权限' : (p.hint || '') }}</span>
           </el-form-item>
         </template>
@@ -100,47 +100,42 @@ const props = defineProps({
   agentId: { type: [Number, String], default: null }
 })
 
-const SCOPE_01 = [{ value: 1, label: '名下' }, { value: 2, label: '全网' }]
 const GROUPS = [
+  { title: '操作范围（两个都关 = 只能操作自己开通的会员）', items: [
+    { key: 'scopeAllStaff', label: '全部员工', hint: '能操作二级代理名下所有会员，不管是哪个子帐户开通的' },
+    { key: 'scopeGlobal', label: '全网', hint: '能操作所有代理的会员；二级代理自己哪几项有全网权限，这里就是哪几项' }
+  ] },
   { title: '会员', items: [
     { key: 'canManageMembers', label: '会员管理', hint: '关了看不到会员页' },
     { key: 'canViewMemberList', label: '会员列表', hint: '关了只能搜索，不能浏览全部名下会员' },
     { key: 'canActivateMembers', label: '开通会员', hint: '扣二级代理的激活 / 日试用配额' },
     { key: 'canUpgradeMembers', label: '升级会员', hint: '扣二级代理的升级码配额' },
-    { key: 'canUpgradeAllMembers', label: '升级·全网', hint: '可升级不在名下的会员' },
-    { key: 'permLv5Scope', label: '开通' + LEVEL_NAMES[5], options: SCOPE_01 },
+    { key: 'permLv5Scope', label: '开通' + LEVEL_NAMES[5], options: [{ value: 1, label: '名下' }, { value: 2, label: '名下 + 新账号' }], hint: '新账号 = 还没归任何代理的' },
     { key: 'canChangeMemberLevel', label: '改等级' },
     { key: 'canRemarkMembers', label: '备注会员' },
-    { key: 'canRemarkAllMembers', label: '备注·全网' },
     { key: 'canBanMembers', label: '封禁会员' },
-    { key: 'canBanAllMembers', label: '封禁·全网' },
     { key: 'canResetMembers', label: '重置密码' },
-    { key: 'canResetAllMembers', label: '重置密码·全网' },
     { key: 'canViewMemberPassword', label: '查看密码' },
-    { key: 'canViewAllMemberPassword', label: '查看密码·全网' },
     { key: 'permOwnerTransfer', label: '过户', hint: '把名下会员转给别的二级代理，过完就不归你了' }
   ] },
   { title: '移机', items: [
     { key: 'canTransfer', label: '执行移机', hint: '扣二级代理的移机配额' },
-    { key: 'canTransferGlobal', label: '全网移机' },
     { key: 'canTransferCrossPlatform', label: '三端移机' },
-    { key: 'canViewTransferLog', label: '移机记录' },
-    { key: 'canViewAllTransferLog', label: '移机记录·全网' }
+    { key: 'canViewTransferLog', label: '移机记录' }
   ] },
   { title: '流量', items: [
-    { key: 'canUseSrtPoints', label: '充值流量', hint: '扣二级代理的流量余额' },
-    { key: 'canRechargeAllMembers', label: '充值·全网' }
+    { key: 'canUseSrtPoints', label: '充值流量', hint: '扣二级代理的流量余额' }
   ] },
   { title: 'PC 端', items: [
     { key: 'canUsePc', label: 'PC 升级', hint: '升至尊版、开 PC原画质，扣二级代理的配额' },
     { key: 'canChangePcLevel', label: '改PC等级' },
     { key: 'canChangePcExpire', label: '改PC到期时间' },
     { key: 'permPcRename', label: '修改PC账号' },
-    { key: 'permPcPassword', label: '查看PC密码', options: [{ value: 0, label: '无' }, ...SCOPE_01], hint: '名下 = 自己开通 / 操作过的 PC 账号' }
+    { key: 'permPcPassword', label: '查看PC密码', hint: '开通 / 操作过的 PC 账号' }
   ] },
   { title: '设备 / 留言 / 日志', items: [
-    { key: 'permResetOverride', label: '设备重置', options: [{ value: 0, label: '无' }, ...SCOPE_01], hint: '重置设备覆盖 / 重置芯片 / 退出程序' },
-    { key: 'permStreamNode', label: '推流节点', options: [{ value: 0, label: '无' }, { value: 1, label: '名下 + 未激活' }, { value: 2, label: '全网' }] },
+    { key: 'permResetOverride', label: '设备重置', hint: '重置设备覆盖 / 重置芯片 / 退出程序' },
+    { key: 'permStreamNode', label: '推流节点', hint: '还没激活的账号也能调' },
     { key: 'permMessages', label: '留言管理' },
     { key: 'canViewOperationLogs', label: '操作日志', hint: '只能看自己操作的，看不到二级代理和其他子帐户的' }
   ] }
@@ -156,6 +151,13 @@ const editing = ref(null)
 const form = reactive({ username: '', password: '', nickname: '', remark: '', permissions: {} })
 
 const limitOf = (p) => limits.value[p.key] ?? 0
+
+// 全网包含全部员工：开全网时全部员工一起开，关全部员工时全网一起关
+const onSwitch = (key) => {
+  const p = form.permissions
+  if (key === 'scopeGlobal' && p.scopeGlobal) p.scopeAllStaff = 1
+  if (key === 'scopeAllStaff' && !p.scopeAllStaff) p.scopeGlobal = 0
+}
 
 const load = async () => {
   loading.value = true

@@ -25,6 +25,7 @@ import java.util.Map;
 public class PcOriginalController {
 
     @Autowired private PcOriginalService pcOriginalService;
+    @Autowired private com.example.aidevicecontrol.service.PcActivationService pcActivationService;
     @Autowired private UserRepository userRepository;
     @Autowired private AgentRepository agentRepository;
     @Autowired private JwtUtil jwtUtil;
@@ -75,6 +76,7 @@ public class PcOriginalController {
             String username = tokenUser(authHeader);
             Agent agent = agentRepository.findByUsername(username)
                     .orElseThrow(() -> new RuntimeException("代理不存在"));
+            pcActivationService.checkStaffScope(agent.getId(), userId, true);
             User u = pcOriginalService.agentOpen(agent.getId(), userId, months(body));
             Map<String, Object> res = PcOriginalService.status(u);
             res.put("message", "PC原画质已开通");

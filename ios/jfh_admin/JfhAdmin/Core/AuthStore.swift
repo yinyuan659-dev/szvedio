@@ -57,6 +57,12 @@ final class AuthStore: ObservableObject {
 
     var agentName: String { return profile?["agentName"].text ?? "" }
 
+    /// 子帐户能操作哪些会员（二级代理在子帐户里设的）
+    var scopeText: String {
+        if can("scopeGlobal") { return "全网的会员" }
+        return can("scopeAllStaff") ? "全部员工开通的会员" : "只有自己开通的会员"
+    }
+
     /// 二级代理本人登录（而不是它名下的子帐户）
     var isAgent: Bool { return profile?["accountKind"].string == "agent" }
 

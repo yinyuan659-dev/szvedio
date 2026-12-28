@@ -80,7 +80,7 @@ class TransferGuardTest {
     }
 
     private Map<String, Object> direct() {
-        return service.transferDirectByAgent(5L, "YYDS1112", "zj943102", null, "127.0.0.1", false, null, null);
+        return service.transferDirectByAgent(5L, "YYDS1112", "zj943102", null, "127.0.0.1", false, null, null, null);
     }
 
     /** 被拦下时两个账号、配额、日志都不能动 */
@@ -120,7 +120,7 @@ class TransferGuardTest {
     void 总后台入口同样拦() {
         member(a, 2104L, now.plusHours(5));
         member(b, 1252L, now.plusDays(280));
-        assertBlocked(() -> service.transferByAdmin(1L, "admin", "YYDS1112", "zj943102", "127.0.0.1", false));
+        assertBlocked(() -> service.transferByAdmin(1L, "admin", "YYDS1112", "zj943102", "127.0.0.1", false, null, null, null));
     }
 
     @Test
@@ -147,12 +147,66 @@ class TransferGuardTest {
         assertTrue(in.getRemark().contains("zj943102(试用) -> zj943102(超高帧)"), in.getRemark());
     }
 
+    private TransferLog transferLog() {
+        org.mockito.ArgumentCaptor<TransferLog> c = org.mockito.ArgumentCaptor.forClass(TransferLog.class);
+        verify(transferLogs, atLeastOnce()).save(c.capture());
+        return c.getValue();
+    }
+
+    @Test
+    void 移机时变更账号所属人_写到B并记进日志() {
+        member(a, 1252L, now.plusDays(200));
+        a.setMemberOwnerRemark("王老板");
+        service.transferDirectByAgent(5L, "YYDS1112", "zj943102", "换新手机", "127.0.0.1", false, null, null, " 李老板 ");
+        assertEquals("李老板", b.getMemberOwnerRemark());
+        assertEquals("李老板", transferLog().getOwnerRemark());
+        assertTrue(transferLog().getRemark().contains("账号所属人 王老板 → 李老板"), transferLog().getRemark());
+        assertTrue(inLog().getRemark().contains("王老板 → 李老板"), inLog().getRemark());
+    }
+
+    @Test
+    void 所属人留空或没改_跟着会员原样走_日志不提() {
+        member(a, 1252L, now.plusDays(200));
+        a.setMemberOwnerRemark("王老板");
+        service.transferDirectByAgent(5L, "YYDS1112", "zj943102", null, "127.0.0.1", false, null, null, "王老板");
+        assertEquals("王老板", b.getMemberOwnerRemark());
+        assertFalse(transferLog().getRemark().contains("→"), transferLog().getRemark());
+    }
+
+    @Test
+    void 总后台移机也能改备注和所属人() {
+        member(a, 1252L, now.plusDays(200));
+        a.setMemberOwnerRemark("王老板");
+        service.transferByAdmin(1L, "admin", "YYDS1112", "zj943102", "127.0.0.1", false, "旧机", "新机", "李老板");
+        assertEquals("旧机", a.getRemark());
+        assertEquals("新机", b.getRemark());
+        assertEquals("李老板", b.getMemberOwnerRemark());
+        assertEquals("李老板", transferLog().getOwnerRemark());
+    }
+
+    @Test
+    void 备注超长_移机前就拦住() {
+        member(a, 2104L, now.plusHours(5));
+        assertTrue(assertBlocked(() -> service.transferDirectByAgent(5L, "YYDS1112", "zj943102", null, "ip", false, null, null, "长".repeat(201))).contains("200"));
+        assertTrue(assertBlocked(() -> service.transferByAdmin(1L, "admin", "YYDS1112", "zj943102", "ip", false, "长".repeat(501), null, null)).contains("500"));
+    }
+
+    @Test
+    void 备注再长_日志也不超过列长() {
+        member(a, 1252L, now.plusDays(200));
+        a.setMemberOwnerRemark("甲".repeat(200));
+        service.transferDirectByAgent(5L, "YYDS1112", "zj943102", "注".repeat(500), "ip", false, null, null, "乙".repeat(200));
+        assertTrue(transferLog().getRemark().length() <= 500);
+        assertTrue(inLog().getRemark().length() <= 200);
+        assertEquals("乙".repeat(200), b.getMemberOwnerRemark());
+    }
+
     @Test
     void 移机时重新备注两个账号_留空不改() {
         member(a, 1252L, now.plusDays(200));
         a.setRemark("张三");
         b.setRemark("旧备注");
-        service.transferDirectByAgent(5L, "YYDS1112", "zj943102", null, "127.0.0.1", false, "  ", " 李四 ");
+        service.transferDirectByAgent(5L, "YYDS1112", "zj943102", null, "127.0.0.1", false, "  ", " 李四 ", null);
         assertEquals("张三", a.getRemark());
         assertEquals("李四", b.getRemark());
     }

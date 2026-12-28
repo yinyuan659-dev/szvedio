@@ -135,8 +135,14 @@ struct SubPermGroup: Identifiable {
 }
 
 enum SubPermSpec {
-    static let 名下全网: [Int: String] = [1: "名下", 2: "全网"]
-    static let 无名下全网: [Int: String] = [0: "无", 1: "名下", 2: "全网"]
+    static let allStaff = "scopeAllStaff"
+    static let global = "scopeGlobal"
+
+    /// 操作范围：两个都关 = 只能操作自己开通的会员；全网包含全部员工
+    static let scopes = [
+        SubPerm(key: allStaff, label: "全部员工的会员", kind: .toggle),
+        SubPerm(key: global, label: "全网的会员", kind: .toggle)
+    ]
 
     static let groups: [SubPermGroup] = [
         SubPermGroup(title: "会员", items: [
@@ -144,40 +150,32 @@ enum SubPermSpec {
             SubPerm(key: "canViewMemberList", label: "会员列表", kind: .toggle),
             SubPerm(key: "canActivateMembers", label: "开通会员", kind: .toggle),
             SubPerm(key: "canUpgradeMembers", label: "升级会员", kind: .toggle),
-            SubPerm(key: "canUpgradeAllMembers", label: "升级·全网", kind: .toggle),
-            SubPerm(key: "permLv5Scope", label: "开通\(Level.five)", kind: .scope(min: 1, labels: 名下全网)),
+            SubPerm(key: "permLv5Scope", label: "开通\(Level.five)", kind: .scope(min: 1, labels: [1: "名下", 2: "名下 + 新账号"])),
             SubPerm(key: "canChangeMemberLevel", label: "改等级", kind: .toggle),
             SubPerm(key: "canRemarkMembers", label: "备注会员", kind: .toggle),
-            SubPerm(key: "canRemarkAllMembers", label: "备注·全网", kind: .toggle),
             SubPerm(key: "canBanMembers", label: "封禁会员", kind: .toggle),
-            SubPerm(key: "canBanAllMembers", label: "封禁·全网", kind: .toggle),
             SubPerm(key: "canResetMembers", label: "重置密码", kind: .toggle),
-            SubPerm(key: "canResetAllMembers", label: "重置密码·全网", kind: .toggle),
             SubPerm(key: "canViewMemberPassword", label: "查看密码", kind: .toggle),
-            SubPerm(key: "canViewAllMemberPassword", label: "查看密码·全网", kind: .toggle),
             SubPerm(key: "permOwnerTransfer", label: "过户", kind: .toggle)
         ]),
         SubPermGroup(title: "移机", items: [
             SubPerm(key: "canTransfer", label: "执行移机", kind: .toggle),
-            SubPerm(key: "canTransferGlobal", label: "全网移机", kind: .toggle),
             SubPerm(key: "canTransferCrossPlatform", label: "三端移机", kind: .toggle),
-            SubPerm(key: "canViewTransferLog", label: "移机记录", kind: .toggle),
-            SubPerm(key: "canViewAllTransferLog", label: "移机记录·全网", kind: .toggle)
+            SubPerm(key: "canViewTransferLog", label: "移机记录", kind: .toggle)
         ]),
         SubPermGroup(title: "PC 端", items: [
             SubPerm(key: "canUsePc", label: "操作 PC 端", kind: .toggle),
             SubPerm(key: "canChangePcLevel", label: "改 PC 等级", kind: .toggle),
             SubPerm(key: "canChangePcExpire", label: "延长 PC 时间", kind: .toggle),
             SubPerm(key: "permPcRename", label: "PC 账号改名", kind: .toggle),
-            SubPerm(key: "permPcPassword", label: "查看 PC 密码", kind: .scope(min: 0, labels: 无名下全网))
+            SubPerm(key: "permPcPassword", label: "查看 PC 密码", kind: .toggle)
         ]),
         SubPermGroup(title: "流量", items: [
-            SubPerm(key: "canUseSrtPoints", label: "充值流量", kind: .toggle),
-            SubPerm(key: "canRechargeAllMembers", label: "充值·全网", kind: .toggle)
+            SubPerm(key: "canUseSrtPoints", label: "充值流量", kind: .toggle)
         ]),
         SubPermGroup(title: "其它", items: [
-            SubPerm(key: "permResetOverride", label: "设备重置", kind: .scope(min: 0, labels: 无名下全网)),
-            SubPerm(key: "permStreamNode", label: "节点调整", kind: .scope(min: 0, labels: 无名下全网)),
+            SubPerm(key: "permResetOverride", label: "设备重置", kind: .toggle),
+            SubPerm(key: "permStreamNode", label: "节点调整", kind: .toggle),
             SubPerm(key: "permMessages", label: "留言管理", kind: .toggle),
             SubPerm(key: "canViewOperationLogs", label: "操作日志", kind: .toggle)
         ])
@@ -353,6 +351,14 @@ struct SubAccountEditView: View {
                     }
                 }
 
+                Section {
+                    ForEach(SubPermSpec.scopes) { item in permRow(item) }
+                } header: {
+                    Text("操作范围")
+                } footer: {
+                    Text("两个都关：只能操作自己开通的会员。全部员工：你名下所有会员，不管是哪个子帐户开通的。全网：所有代理的会员，你自己哪几项有全网权限，对方就是哪几项。")
+                }
+
                 ForEach(SubPermSpec.groups, id: \.title) { group in
                     Section(group.title) {
                         ForEach(group.items) { item in
@@ -394,7 +400,7 @@ struct SubAccountEditView: View {
             } else {
                 Toggle(item.label, isOn: Binding(
                     get: { (perm[item.key] ?? 0) > 0 },
-                    set: { perm[item.key] = $0 ? 1 : 0 }))
+                    set: { set(item.key, $0) }))
             }
         case .scope(let min, let labels):
             let limit = cap(item.key)
@@ -409,6 +415,12 @@ struct SubAccountEditView: View {
                 }
             }
         }
+    }
+
+    private func set(_ key: String, _ on: Bool) {
+        perm[key] = on ? 1 : 0
+        if key == SubPermSpec.global && on { perm[SubPermSpec.allStaff] = 1 }
+        if key == SubPermSpec.allStaff && !on { perm[SubPermSpec.global] = 0 }
     }
 
     private var canSave: Bool {

@@ -3,6 +3,8 @@ package com.example.aidevicecontrol.service;
 import com.example.aidevicecontrol.entity.ActivationCode;
 import com.example.aidevicecontrol.entity.User;
 import com.example.aidevicecontrol.repository.ActivationCodeRepository;
+import com.example.aidevicecontrol.security.SubAccountContext;
+import com.example.aidevicecontrol.security.SubAccountPerms;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -24,8 +26,22 @@ public class MemberOwnership {
 
     @Autowired private ActivationCodeRepository activationCodeRepository;
 
+    /**
+     * 会员在不在名下。「只能操作自己开通的」子帐户请求里，名下 = 当前激活码是它自己开通的（12-28）；
+     * 会员移机、升级不换激活码，还是原来开通的那个子帐户的；谁重新开通 / 续费归谁。
+     */
     public boolean isOwn(Long agentId, User user) {
         if (agentId == null || user == null) return false;
+        if (SubAccountContext.ownOnlySubId(agentId) != null) {
+            ActivationCode code = user.getActivationCodeId() == null ? null
+                    : activationCodeRepository.findById(user.getActivationCodeId()).orElse(null);
+            return ownedBy(agentId, user, code);
+        }
+        return ownedByAgent(agentId, user);
+    }
+
+    /** 在不在这个代理名下，不管是哪个子帐户开通的 */
+    private boolean ownedByAgent(Long agentId, User user) {
         // 12-06 总后台转让过的（ownerAgentId 非空）：以转让后的归属为准，忽略激活码 / SRT码推导
         if (user.getOwnerAgentId() != null) return user.getOwnerAgentId().equals(agentId);
         Long codeAgent = currentCodeAgentId(user);
@@ -37,6 +53,9 @@ public class MemberOwnership {
     /** 不在任何代理名下：当前激活码不是代理的（没有 / 总后台码），也没用过任何代理的 SRT码 */
     public boolean isUnowned(User user) {
         if (user == null) return false;
+        // 「只能操作自己开通的」子帐户：总后台开的、还没到期的会员也不是它的，不能动；没开通 / 已到期的谁都能开
+        SubAccountContext.Current c = SubAccountContext.get();
+        if (c != null && SubAccountContext.ownOnlySubId(c.agentId()) != null && user.isActivationValid()) return false;
         // 12-06 转让过的一定归某个代理，不是无归属
         if (user.getOwnerAgentId() != null) return false;
         if (currentCodeAgentId(user) != null) return false;
@@ -55,17 +74,20 @@ public class MemberOwnership {
      */
     public boolean check(Long agentId, User user, int scope, String what) {
         if (isOwn(agentId, user)) return false;
+        // 同事开通的会员到期了，「只能操作自己开通的」子帐户也能重新开（开完就是它的）
+        if (SubAccountContext.ownOnlySubId(agentId) != null && !user.isActivationValid() && ownedByAgent(agentId, user)) return false;
         if (scope >= SCOPE_GLOBAL) {
             if (isUnowned(user)) return true;
-            throw new RuntimeException("该用户在其他代理名下，不能" + what);
+            throw new RuntimeException(notMine(agentId, "该用户在其他代理名下") + "，不能" + what);
         }
+        denyStaff(agentId, what);
         throw new RuntimeException("该用户不在你的名下，不能" + what
                 + (isUnowned(user) ? "（不在任何代理名下的账号，需要总后台给你开「" + what + "」全网权限）" : ""));
     }
 
     /** 真全网口径（开通 SRT全码）：全网 = 不限归属；搜人时过滤用，不抛异常 */
     public boolean allowedAnyone(Long agentId, User user, int scope) {
-        return scope >= SCOPE_GLOBAL || isOwn(agentId, user);
+        return isOwn(agentId, user) || (scope >= SCOPE_GLOBAL && (reachesOthers() || isUnowned(user)));
     }
 
     /**
@@ -74,8 +96,12 @@ public class MemberOwnership {
      */
     public boolean checkAnyone(Long agentId, User user, int scope, String what) {
         if (isOwn(agentId, user)) return false;
-        if (scope >= SCOPE_GLOBAL) return isUnowned(user);
-        throw new RuntimeException("该用户不在你的名下，不能" + what + "（需要总后台给你开「" + what + "」全网权限）");
+        if (scope >= SCOPE_GLOBAL) {
+            boolean unowned = isUnowned(user);
+            if (unowned || reachesOthers()) return unowned;
+        }
+        denyStaff(agentId, what);
+        throw new RuntimeException("该用户不在你的名下，不能" + what + globalHint("「" + what + "」全网权限"));
     }
 
     /**
@@ -84,7 +110,39 @@ public class MemberOwnership {
      */
     public void checkMemberOp(Long agentId, User user, boolean global, String what) {
         if (global || isOwn(agentId, user)) return;
-        throw new RuntimeException("该会员不在你的名下，不能" + what + "（需要总后台给你开「" + what + "」的全网权限）");
+        denyStaff(agentId, what);
+        throw new RuntimeException("该会员不在你的名下，不能" + what + globalHint("「" + what + "」的全网权限"));
+    }
+
+    /** 能不能动别的代理名下的：子帐户要二级代理打开「全网」；不是子帐户 → 看各功能自己的全网权限，这里不拦 */
+    private static boolean reachesOthers() {
+        return SubAccountContext.allowed(SubAccountPerms.GLOBAL);
+    }
+
+    private static String globalHint(String perm) {
+        return reachesOthers() ? "（需要总后台给你开" + perm + "）" : "（需要二级代理给你打开「全网的会员」）";
+    }
+
+    /** 「只能操作自己开通的」子帐户被拦时，说清楚是范围没开，不是代理归属的问题 */
+    private static void denyStaff(Long agentId, String what) {
+        if (SubAccountContext.ownOnlySubId(agentId) != null) {
+            throw new RuntimeException(notMine(agentId, "") + "，不能" + what + "（需要二级代理给你打开「全部员工的会员」）");
+        }
+    }
+
+    /** 提示语：「只能操作自己开通的」子帐户用「该会员不是你开通的」，其余用传进来的 */
+    static String notMine(Long agentId, String otherwise) {
+        return SubAccountContext.ownOnlySubId(agentId) != null ? "该会员不是你开通的" : otherwise;
+    }
+
+    /**
+     * 列表里批量判断用（激活码已经查好）：归这个代理、并且在当前子帐户的范围内。
+     * 和 isOwn 的差别：二级代理不算「用过本代理 SRT码」的。
+     */
+    public static boolean ownedBy(Long agentId, User user, ActivationCode code) {
+        if (!agentId.equals(effectiveAgentId(user, code == null ? null : code.getAgentId()))) return false;
+        Long sub = SubAccountContext.ownOnlySubId(agentId);
+        return sub == null || (code != null && sub.equals(code.getSubAccountId()));
     }
 
     /** 现在归哪个代理：转让 / 过户过的看 ownerAgentId，否则看激活码的代理。null = 不在任何代理名下 */

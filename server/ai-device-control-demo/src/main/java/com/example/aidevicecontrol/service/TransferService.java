@@ -5,6 +5,7 @@ import com.example.aidevicecontrol.enums.MembershipType;
 
 import com.example.aidevicecontrol.repository.*;
 import com.example.aidevicecontrol.util.ActivationCodeUtil;
+import com.example.aidevicecontrol.security.SubAccountContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -68,6 +69,9 @@ public class TransferService {
     @Autowired
     private MembershipPushService membershipPushService;
 
+    @Autowired
+    private MemberOwnership memberOwnership;
+
     @Value("${activation.code-expire-days:30}")
     private int codeExpireDays;
 
@@ -118,10 +122,18 @@ public class TransferService {
      * §58：全网移机放开，移机路径不再调用；保留给其它调用方兜底。
      */
     private void validateAgentUserPermission(Long agentId, User user, String userLabel) {
-        Long userAgentId = getUserAgentId(user);
-        if (userAgentId != null && !userAgentId.equals(agentId)) {
-            throw new RuntimeException(userLabel + "(" + (user.getNickname() != null ? user.getNickname() : user.getUsername()) + ")属于其他代理，无权操作");
+        String block = operateBlockReason(agentId, user, userLabel + "(" + showName(user) + ")");
+        if (block != null) throw new RuntimeException(block);
+    }
+
+    /** 没开全网移机时能不能动这个账号：能 = null。「只能操作自己开通的」子帐户，还没到期的会员必须是它自己开通的 */
+    private String operateBlockReason(Long agentId, User user, String label) {
+        Long owner = getUserAgentId(user);
+        if (owner != null && !owner.equals(agentId)) return label + "属于其他代理，无权操作";
+        if (SubAccountContext.ownOnlySubId(agentId) != null && user.isActivationValid() && !memberOwnership.isOwn(agentId, user)) {
+            return label + "不是你开通的，不能移机（需要二级代理给你打开「全部员工的会员」）";
         }
+        return null;
     }
     
     /**
@@ -194,10 +206,10 @@ public class TransferService {
         }
         User u = found.get();
         if (agent != null && !agent.getCanTransferGlobal()) {
-            Long owner = getUserAgentId(u);
-            if (owner != null && !owner.equals(agent.getId())) {
+            String block = operateBlockReason(agent.getId(), u, label);
+            if (block != null) {
                 m.put("found", false);
-                m.put("message", label + "属于其他代理，无权操作");
+                m.put("message", block);
                 return m;
             }
         }
@@ -247,8 +259,43 @@ public class TransferService {
     private String transferNote(Map<String, Object> result) {
         long mb = result.get("trafficMovedMb") instanceof Long v ? v : 0L;
         String full = Boolean.TRUE.equals(result.get("srtFullMoved")) ? "原画质(SRT全码)已转移；" : "";
-        return full + (mb > 0 ? "流量跟随 " + SrtPointsService.gbText(mb) : "流量不跟随");
+        String owner = result.get("ownerRemarkFrom") == null ? ""
+                : "账号所属人 " + result.get("ownerRemarkFrom") + " → " + result.get("ownerRemark") + "；";
+        return owner + full + (mb > 0 ? "流量跟随 " + SrtPointsService.gbText(mb) : "流量不跟随");
     }
+
+    /** 移机时填的备注先查长度，免得移完才报错 */
+    private static void checkRemarks(String remarkA, String remarkB, String ownerRemark) {
+        if (clean(remarkA).length() > 500 || clean(remarkB).length() > 500) throw new RuntimeException("账号备注最多 500 字");
+        if (clean(ownerRemark).length() > MemberService.OWNER_REMARK_MAX) {
+            throw new RuntimeException("账号所属人备注最多 " + MemberService.OWNER_REMARK_MAX + " 字");
+        }
+    }
+
+    /**
+     * 移机后改备注，都是留空不改：remarkA / remarkB = 两个账号现在谁在用；ownerRemark = 变更账号所属人（跟会员到了 B 上）。
+     * 换了所属人的，原来是谁写进 result.ownerRemarkFrom，移机日志里带上。
+     */
+    private void applyRemarks(Map<String, Object> result, User userA, User userB, String remarkA, String remarkB, String ownerRemark) {
+        if (!clean(remarkA).isEmpty()) {
+            userA.setRemark(clean(remarkA));
+            userRepository.save(userA);
+        }
+        String owner = clean(ownerRemark), old = clean(userB.getMemberOwnerRemark());
+        boolean ownerChanged = !owner.isEmpty() && !owner.equals(old);
+        if (clean(remarkB).isEmpty() && !ownerChanged) return;
+        if (!clean(remarkB).isEmpty()) userB.setRemark(clean(remarkB));
+        if (ownerChanged) {
+            userB.setMemberOwnerRemark(owner);
+            result.put("ownerRemark", owner);
+            result.put("ownerRemarkFrom", old.isEmpty() ? "没填" : old);
+        }
+        userRepository.save(userB);
+    }
+
+    private static String clean(String s) { return s == null ? "" : s.trim(); }
+
+    private static String cut(String s, int max) { return s.length() > max ? s.substring(0, max) : s; }
 
     /**
      * §58 移机追踪：把账号A 移机时的归属代理（「从谁」）写进移机日志。
@@ -268,7 +315,7 @@ public class TransferService {
      */
     @Transactional
     public Map<String, Object> transferDirectByAgent(Long agentId, String usernameA, String usernameB, String remark, String ipAddress,
-                                                     boolean carryTraffic, String remarkA, String remarkB) {
+                                                     boolean carryTraffic, String remarkA, String remarkB, String ownerRemark) {
         Agent agent = agentRepository.findById(agentId)
                 .orElseThrow(() -> new RuntimeException("代理不存在"));
         
@@ -299,21 +346,11 @@ public class TransferService {
         }
         Long userAAgentId = getUserAgentId(userA);
         
+        checkRemarks(remarkA, remarkB, ownerRemark);
         // 执行移机（§94 三端移机改读该代理 canTransferCrossPlatform，不再读全局 agent 开关）
         Map<String, Object> result = doTransfer(usernameA, usernameB, agent.getCanTransferCrossPlatform(), carryTraffic);
         
-        // 移机后更新两个账号的备注（留空不改；库里这一列最多 500 字）
-        if ((remarkA != null && remarkA.trim().length() > 500) || (remarkB != null && remarkB.trim().length() > 500)) {
-            throw new RuntimeException("账号备注最多 500 字");
-        }
-        if (remarkA != null && !remarkA.trim().isEmpty()) {
-            userA.setRemark(remarkA.trim());
-            userRepository.save(userA);
-        }
-        if (remarkB != null && !remarkB.trim().isEmpty()) {
-            userB.setRemark(remarkB.trim());
-            userRepository.save(userB);
-        }
+        applyRemarks(result, userA, userB, remarkA, remarkB, ownerRemark);
         
         // 自动扣减配额
         agent.setQuotaTransfer(agent.getQuotaTransfer() - 1);
@@ -335,7 +372,7 @@ public class TransferService {
         // 记录移机日志
         String agentName = agent.getNickname() != null ? agent.getNickname() : agent.getUsername();
         String note = transferNote(result);
-        String trimmedRemark = (remark != null && !remark.trim().isEmpty()) ? remark.trim() + " | " + note : note;
+        String trimmedRemark = cut((remark != null && !remark.trim().isEmpty()) ? remark.trim() + " | " + note : note, 500);
         TransferLog log = TransferLog.agentTransfer(
                 null, "直接移机(自动消耗)", agentId, agentName,
                 (Long) result.get("userAId"), nicknameA, deviceIdOf(result.get("userAId")),
@@ -351,7 +388,7 @@ public class TransferService {
                 (Long) result.get("userAId"), nicknameA, oldLevelA,
                 nicknameB,
                 agentId, null, agentName, "AGENT", ipAddress);
-        if (trimmedRemark != null) logA.setRemark(logA.getRemark() + " | 备注: " + trimmedRemark);
+        logA.setRemark(cut(logA.getRemark() + " | 备注: " + trimmedRemark, 200));
         logA.setOldExpireAt((LocalDateTime) result.get("userAOldExpireAt"));
         memberChangeLogRepository.save(logA);
         
@@ -361,7 +398,7 @@ public class TransferService {
                 (Long) result.get("userBId"), nicknameB, (Integer) result.get("userBOldActivationLevel"), newLevelB,
                 nicknameA,
                 agentId, null, agentName, "AGENT", ipAddress);
-        if (trimmedRemark != null) logB.setRemark(logB.getRemark() + " | 备注: " + trimmedRemark);
+        logB.setRemark(cut(logB.getRemark() + " | 备注: " + trimmedRemark, 200));
         logB.setOldExpireAt((LocalDateTime) result.get("userBOldExpireAt"));
         logB.setNewExpireAt((LocalDateTime) result.get("userAOldExpireAt"));
         memberChangeLogRepository.save(logB);
@@ -521,7 +558,7 @@ public class TransferService {
                 transferCode.getId(), code, agentId, agentName,
                 (Long) result.get("userAId"), nicknameA, deviceIdOf(result.get("userAId")),
                 (Long) result.get("userBId"), nicknameB, deviceIdOf(result.get("userBId")),
-                ipAddress, transferNote(result));
+                ipAddress, cut(transferNote(result), 500));
         fillFromAgent(log, userAAgentId);  // §58 追踪：从谁（A 原归属代理）
         log.setOwnerRemark((String) result.get("ownerRemark"));
         transferLogRepository.save(log);
@@ -556,7 +593,9 @@ public class TransferService {
     @Transactional
     public Map<String, Object> transferByAdmin(Long adminId, String adminName,
                                                 String nicknameOrUsernameA, String nicknameOrUsernameB,
-                                                String ipAddress, boolean carryTraffic) {
+                                                String ipAddress, boolean carryTraffic,
+                                                String remarkA, String remarkB, String ownerRemark) {
+        checkRemarks(remarkA, remarkB, ownerRemark);
         // §58 追踪：取 A 的归属代理落日志快照
         Long userAAgentId = userRepository.findByNickname(nicknameOrUsernameA)
                 .or(() -> userRepository.findByUsername(nicknameOrUsernameA))
@@ -565,6 +604,10 @@ public class TransferService {
         // 执行移机（支持昵称或用户名查找；§91 总后台入口：跨设备开关取 transfer.cross.platform.admin，默认关）
         Map<String, Object> result = doTransfer(nicknameOrUsernameA, nicknameOrUsernameB,
                 systemConfigService.getBoolean(SystemConfigService.TRANSFER_CROSS_PLATFORM_ADMIN, false), carryTraffic);
+        if (!clean(remarkA).isEmpty() || !clean(remarkB).isEmpty() || !clean(ownerRemark).isEmpty()) {
+            applyRemarks(result, userRepository.findById((Long) result.get("userAId")).orElseThrow(),
+                    userRepository.findById((Long) result.get("userBId")).orElseThrow(), remarkA, remarkB, ownerRemark);
+        }
         
         // 获取用户昵称（用于日志）
         String nicknameA = (String) result.get("userANickname");
@@ -575,7 +618,7 @@ public class TransferService {
                 adminId, adminName,
                 (Long) result.get("userAId"), nicknameA, deviceIdOf(result.get("userAId")),
                 (Long) result.get("userBId"), nicknameB, deviceIdOf(result.get("userBId")),
-                ipAddress, transferNote(result));
+                ipAddress, cut(transferNote(result), 500));
         fillFromAgent(log, userAAgentId);  // §58 追踪：从谁（A 原归属代理）
         log.setOwnerRemark((String) result.get("ownerRemark"));
         transferLogRepository.save(log);

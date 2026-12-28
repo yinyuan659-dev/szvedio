@@ -212,9 +212,10 @@ public class AgentSubAccountService {
 
     private Map<String, Integer> permsOf(AgentSubAccount s) {
         // 库里没存的键（以后新加的权限）按没有算，不按默认值，避免升级后老子帐户平白多出权限
+        // 例外：「全部员工」是 12-28 加的，之前开的子帐户本来就能操作二级代理名下全部会员，没存过按开着算，要收窄由二级代理自己关
         try {
             Map<?, ?> raw = s.getPermissions() == null ? Map.of() : mapper.readValue(s.getPermissions(), Map.class);
-            return SubAccountPerms.normalize(raw, Map.of());
+            return SubAccountPerms.normalize(raw, Map.of(SubAccountPerms.ALL_STAFF, 1));
         } catch (Exception e) {
             logger.error("[子帐户] {} 的权限解析失败，按没有权限处理: {}", s.getUsername(), e.getMessage());
             return SubAccountPerms.normalize(null, Map.of());

@@ -58,6 +58,7 @@ struct HomeView: View {
                         .foregroundColor(.secondary)
                 }
                 .padding(.vertical, 4)
+                if !auth.isAgent { InfoRow("操作范围", auth.scopeText) }
             }
 
             actions

@@ -9,6 +9,7 @@ struct TransferView: View {
     @State private var remark = ""
     @State private var remarkA = ""
     @State private var remarkB = ""
+    @State private var ownerRemark = ""
     @State private var preview: JSON?
 
     private var canSubmit: Bool {
@@ -54,7 +55,14 @@ struct TransferView: View {
                 } header: {
                     Text("修改备注（账号现在谁在用）")
                 } footer: {
-                    Text("可不填，留空不改。账号所属人备注会自动跟着会员移到用户B，不用在这里填。")
+                    Text("可不填，留空不改。")
+                }
+                Section {
+                    TextField("留空不变", text: $ownerRemark)
+                } header: {
+                    Text("账号所属人备注")
+                } footer: {
+                    Text("跟着会员移到用户B。要变更所属人就改这里。")
                 }
                 Section {
                     SubmitButton(title: "执行移机", disabled: !canSubmit) { confirm() }
@@ -93,15 +101,22 @@ struct TransferView: View {
             // 预填当前备注，方便在原有基础上修改
             remarkA = p["a"]["remark"].string ?? ""
             remarkB = p["b"]["remark"].string ?? ""
+            ownerRemark = p["a"]["ownerRemark"].string ?? ""
             return nil
         }
+    }
+
+    private var ownerText: String {
+        let old = preview?["a"]["ownerRemark"].string ?? "没填"
+        let new = ownerRemark.trimmed
+        return new.isEmpty || new == old ? "\(old)，跟着会员走" : "\(old) 改成 \(new)"
     }
 
     private func confirm() {
         let typeA = preview?["a"]["platform"].string ?? "-"
         let typeB = preview?["b"]["platform"].string ?? "-"
         runner.ask("把 \(from.trimmed) 的会员移到 \(to.trimmed)？",
-                   message: "类型：\(typeA) → \(typeB)。账号所属人：\(preview?["a"]["ownerRemark"].string ?? "没填")，跟着会员走。会扣 1 个移机配额。流量\(carryTraffic ? "一起移走" : "留在用户A")。",
+                   message: "类型：\(typeA) → \(typeB)。账号所属人：\(ownerText)。会扣 1 个移机配额。流量\(carryTraffic ? "一起移走" : "留在用户A")。",
                    button: "确认移机", destructive: true) { submit() }
     }
 
@@ -110,6 +125,7 @@ struct TransferView: View {
                                    "remark": remark.trimmed, "carryTraffic": carryTraffic]
         if !remarkA.trimmed.isEmpty { body["remarkA"] = remarkA.trimmed }
         if !remarkB.trimmed.isEmpty { body["remarkB"] = remarkB.trimmed }
+        if !ownerRemark.trimmed.isEmpty { body["ownerRemark"] = ownerRemark.trimmed }
         let request = body
         runner.run {
             let json = try await APIClient.shared.post("/agent/transfer/direct", request)
@@ -121,6 +137,7 @@ struct TransferView: View {
             remark = ""
             remarkA = ""
             remarkB = ""
+            ownerRemark = ""
             carryTraffic = true
             preview = nil
         }

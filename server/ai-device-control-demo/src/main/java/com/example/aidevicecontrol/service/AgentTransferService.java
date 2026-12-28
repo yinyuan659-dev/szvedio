@@ -92,7 +92,7 @@ public class AgentTransferService {
         if (self.getStatus() == null || self.getStatus() != 1) throw new RuntimeException("代理已被禁用");
         if (!self.getPermOwnerTransfer()) throw new RuntimeException("没有过户权限，请联系总后台开通");
         User user = userRepository.findById(userId).orElseThrow(() -> new RuntimeException("用户不存在"));
-        if (!memberOwnership.isOwn(agentId, user)) throw new RuntimeException("该会员不在你的名下，不能过户");
+        if (!memberOwnership.isOwn(agentId, user)) throw new RuntimeException(MemberOwnership.notMine(agentId, "该会员不在你的名下") + "，不能过户");
         String account = targetAccount == null ? "" : targetAccount.trim();
         if (account.isEmpty()) throw new RuntimeException("请输入对方的二级代理帐户");
         Agent target = agentRepository.findByUsername(account)

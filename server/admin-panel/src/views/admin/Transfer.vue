@@ -25,6 +25,16 @@
               <el-checkbox v-model="transferForm.carryTraffic">流量一起移走</el-checkbox>
               <div class="tip">不勾：流量余额留在账号A。原画质始终跟会员一起转到账号B。</div>
             </el-form-item>
+            <el-form-item label="账号所属人">
+              <el-input v-model="transferForm.ownerRemark" maxlength="200" placeholder="留空 = 不变，跟着会员一起移过去" />
+              <div class="tip">要变更所属人就改这里，移机后写到账号B 的账号所属人备注。</div>
+            </el-form-item>
+            <el-form-item label="账号A备注">
+              <el-input v-model="transferForm.remarkA" maxlength="500" placeholder="留空不改" />
+            </el-form-item>
+            <el-form-item label="账号B备注">
+              <el-input v-model="transferForm.remarkB" maxlength="500" placeholder="留空不改" />
+            </el-form-item>
             <el-form-item>
               <el-button type="primary" @click="handleTransfer" :loading="loading" :disabled="!!preview.blockReason">
                 <el-icon><Sort /></el-icon>
@@ -111,6 +121,9 @@ const total = ref(0)
 const transferForm = reactive({
   usernameA: '',
   usernameB: '',
+  ownerRemark: '',     // 变更账号所属人；三个备注都预填现在的，留空不改
+  remarkA: '',
+  remarkB: '',
   carryTraffic: true   // 流量跟随，默认跟着会员一起移走
 })
 
@@ -137,13 +150,22 @@ const loadPreview = async () => {
     preview.a = a ? res.a : null
     preview.b = b ? res.b : null
     preview.blockReason = a && b ? (res.blockReason || null) : null
+    // 预填现在的备注，方便在原有基础上改；已经填了的不覆盖
+    if (!transferForm.ownerRemark) transferForm.ownerRemark = preview.a?.ownerRemark || ''
+    if (!transferForm.remarkA) transferForm.remarkA = preview.a?.remark || ''
+    if (!transferForm.remarkB) transferForm.remarkB = preview.b?.remark || ''
   } catch (e) {
     console.error(e)
   } finally {
     if (seq === previewSeq) previewLoading.value = false
   }
 }
+// 换了账号，上一个账号的备注马上清掉，不能带到新账号上
+watch(() => transferForm.usernameA, () => { transferForm.ownerRemark = ''; transferForm.remarkA = '' })
+watch(() => transferForm.usernameB, () => { transferForm.remarkB = '' })
 watch(() => [transferForm.usernameA, transferForm.usernameB], () => {
+  previewSeq++   // 还没回来的旧查询作废，不能把上一个账号的备注填进来
+  previewLoading.value = false
   clearTimeout(previewTimer)
   previewTimer = setTimeout(loadPreview, 600)
 })
@@ -155,13 +177,19 @@ const describe = (info) => {
   return `（${[info.platform, info.deviceModel].filter(Boolean).join(' · ') || '-'}，${level}，到期 ${expire}${info.ownerRemark ? '，账号所属人 ' + info.ownerRemark : ''}${info.remark ? '，备注 ' + info.remark : ''}）`
 }
 
+const ownerText = () => {
+  const from = preview.a?.ownerRemark || '没填'
+  const to = transferForm.ownerRemark.trim()
+  return to && to !== from ? `${from} → ${to}` : from
+}
+
 const handleTransfer = async () => {
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
   
   try {
     await ElMessageBox.confirm(
-      `确定要执行移机吗？\n\n账号A: ${transferForm.usernameA}${describe(preview.a)}\n账号B: ${transferForm.usernameB}${describe(preview.b)}\n流量: ${transferForm.carryTraffic ? '一起移走' : '留在账号A'}\n\n两个账号的设备将会互换`,
+      `确定要执行移机吗？\n\n账号A: ${transferForm.usernameA}${describe(preview.a)}\n账号B: ${transferForm.usernameB}${describe(preview.b)}\n流量: ${transferForm.carryTraffic ? '一起移走' : '留在账号A'}\n账号所属人: ${ownerText()}\n\n两个账号的设备将会互换`,
       '确认移机',
       { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' }
     )
@@ -175,6 +203,9 @@ const handleTransfer = async () => {
     // 清空表单（流量跟随保持默认勾选）
     transferForm.usernameA = ''
     transferForm.usernameB = ''
+    transferForm.ownerRemark = ''
+    transferForm.remarkA = ''
+    transferForm.remarkB = ''
     transferForm.carryTraffic = true
     preview.a = null
     preview.b = null

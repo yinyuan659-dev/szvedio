@@ -33,13 +33,17 @@ public final class SubAccountContext {
     public static boolean limit(Long agentId, String key, boolean base) {
         Current c = CUR.get();
         if (c == null || !c.agentId().equals(agentId)) return base;
-        return base && c.perms().getOrDefault(key, 0) > 0;
+        return base && c.perms().getOrDefault(SubAccountPerms.GLOBAL_KEYS.contains(key) ? SubAccountPerms.GLOBAL : key, 0) > 0;
     }
 
     /** 范围型权限：取两者较小的；min = 这个权限的最低档（重置设备 / 节点 0=无，SRT全码 / 第5级 1=名下） */
     public static int limitScope(Long agentId, String key, int base, int min) {
         Current c = CUR.get();
         if (c == null || !c.agentId().equals(agentId)) return base;
+        if (SubAccountPerms.SCOPED_KEYS.contains(key)) {
+            int mine = c.perms().getOrDefault(key, 0) <= 0 ? min : c.perms().getOrDefault(SubAccountPerms.GLOBAL, 0) > 0 ? 2 : 1;
+            return Math.min(base, mine);
+        }
         return Math.min(base, Math.max(min, c.perms().getOrDefault(key, min)));
     }
 
@@ -47,6 +51,13 @@ public final class SubAccountContext {
     public static boolean allowed(String key) {
         Current c = CUR.get();
         return c == null || c.perms().getOrDefault(key, 0) > 0;
+    }
+
+    /** 当前是「只能操作自己开通的」子帐户 → 它的 id；二级代理本人 / 总后台 / 开了「全部员工」或「全网」的子帐户 → null */
+    public static Long ownOnlySubId(Long agentId) {
+        Current c = CUR.get();
+        if (c == null || !c.agentId().equals(agentId) || c.perms().getOrDefault(SubAccountPerms.ALL_STAFF, 0) > 0) return null;
+        return c.subId();
     }
 
     /** 日志里的操作人：子帐户(xx)-二级代理(yy)；不是子帐户请求 → null */

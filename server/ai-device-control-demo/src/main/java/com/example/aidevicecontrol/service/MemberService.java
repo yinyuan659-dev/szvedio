@@ -5,6 +5,7 @@ import com.example.aidevicecontrol.enums.MembershipType;
 import com.example.aidevicecontrol.repository.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.example.aidevicecontrol.security.SubAccountContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -766,7 +767,8 @@ public class MemberService {
         String block = srtPointsService.dailyTrialBlockReason(user);
         if (block != null || !user.isActivationValid() || agent.getCanUpgradeAllMembers()) return block;
         if (memberOwnership.isOwn(agent.getId(), user) || memberOwnership.isUnowned(user)) return null;
-        return "该会员在别的代理名下，不能开日试用（需要总后台给你开「升级」的全网权限）";
+        return SubAccountContext.ownOnlySubId(agent.getId()) != null ? "该会员不是你开通的，不能开日试用（需要二级代理给你打开「全部员工的会员」）"
+                : "该会员在别的代理名下，不能开日试用（需要总后台给你开「升级」的全网权限）";
     }
 
     /**
@@ -1100,6 +1102,7 @@ public class MemberService {
         boolean isLevelChange = reopen && !isRenewal;
         // 再开会换激活码、归属跟着变，所以别的代理名下没到期的会员不能动（和改等级 / 日试用同口径，开了「升级」全网权限的可以）
         if (reopen && !agent.getCanUpgradeAllMembers() && !memberOwnership.isOwn(agentId, user) && !memberOwnership.isUnowned(user)) {
+            memberOwnership.checkMemberOp(agentId, user, SubAccountContext.ownOnlySubId(agentId) == null, "续费或改等级");
             throw new RuntimeException("该会员在别的代理名下、还没到期，不能续费或改等级（需要总后台给你开「升级」的全网权限）");
         }
         
@@ -1734,7 +1737,7 @@ public class MemberService {
         tokenRevocationService.revokeAll(user.getUsername());
         passwordAuditService.append(user.getUsername(), "登录密码+绑定码",
                 "代理重置 MemberService.resetMemberPasswordByAgent",
-                com.example.aidevicecontrol.security.SubAccountContext.operatorOr("代理:" + agent.getUsername()),
+                SubAccountContext.operatorOr("代理:" + agent.getUsername()),
                 oldLoginPlain + " / " + oldSecPlain, password);
     }
 }

@@ -35,6 +35,10 @@ public interface PcActivationLogRepository extends JpaRepository<PcActivationLog
     @Query("SELECT DISTINCT l.userId FROM PcActivationLog l WHERE l.agentId = :agentId AND l.userId IN :userIds")
     java.util.List<Long> findOperatedUserIds(@Param("agentId") Long agentId, @Param("userIds") java.util.Collection<Long> userIds);
 
+    /** 同上，只算某个子帐户开通 / 操作过的 */
+    @Query("SELECT DISTINCT l.userId FROM PcActivationLog l WHERE l.agentId = :agentId AND l.subAccountId = :subId AND l.userId IN :userIds")
+    java.util.List<Long> findOperatedUserIdsBySub(@Param("agentId") Long agentId, @Param("subId") Long subId, @Param("userIds") java.util.Collection<Long> userIds);
+
     // 统计代理激活次数
     long countByAgentId(Long agentId);
     

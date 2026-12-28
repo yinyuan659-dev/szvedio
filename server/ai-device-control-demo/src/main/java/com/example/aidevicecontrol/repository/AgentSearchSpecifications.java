@@ -83,6 +83,13 @@ public final class AgentSearchSpecifications {
     private static Predicate ownMember(Long agentId, Root<User> root, CriteriaQuery<?> query, CriteriaBuilder cb) {
         Subquery<Long> codes = query.subquery(Long.class);
         Root<ActivationCode> c = codes.from(ActivationCode.class);
+        // 「只能操作自己开通的」子帐户：名下 = 当前激活码是它自己开通的
+        Long self = SubAccountContext.ownOnlySubId(agentId);
+        if (self != null) {
+            codes.select(c.get("id")).where(cb.equal(c.get("agentId"), agentId), cb.equal(c.get("subAccountId"), self));
+            return cb.and(root.get("activationCodeId").in(codes),
+                    cb.or(cb.isNull(root.get("ownerAgentId")), cb.equal(root.get("ownerAgentId"), agentId)));
+        }
         codes.select(c.get("id")).where(cb.equal(c.get("agentId"), agentId));
         Subquery<Long> srtUsers = query.subquery(Long.class);
         Root<ActivationCode> s = srtUsers.from(ActivationCode.class);
@@ -164,6 +171,11 @@ public final class AgentSearchSpecifications {
         logs.select(l.get("userId"));
         if (bySub != null) {
             logs.where(cb.equal(l.get("agentId"), agentId), sub(l, cb, bySub));
+            return root.get("id").in(logs);
+        }
+        Long self = SubAccountContext.ownOnlySubId(agentId);
+        if (self != null) {     // 「只能操作自己开通的」子帐户
+            logs.where(cb.equal(l.get("agentId"), agentId), cb.equal(l.get("subAccountId"), self));
             return root.get("id").in(logs);
         }
         logs.where(cb.equal(l.get("agentId"), agentId));
