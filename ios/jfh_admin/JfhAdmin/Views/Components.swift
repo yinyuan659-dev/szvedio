@@ -4,16 +4,23 @@ import SwiftUI
 struct PagedList<Item: Identifiable, Row: View>: View {
     @ObservedObject private var pager: Pager<Item>
     private let emptyText: String
+    /// 列表最上面的一块，跟着列表一起滚
+    private let header: AnyView?
+    /// 下拉刷新时除了列表还要做的
+    private let onRefresh: () -> Void
     private let row: (Item) -> Row
 
-    init(pager: Pager<Item>, emptyText: String, @ViewBuilder row: @escaping (Item) -> Row) {
+    init(pager: Pager<Item>, emptyText: String, header: AnyView? = nil, onRefresh: @escaping () -> Void = {}, @ViewBuilder row: @escaping (Item) -> Row) {
         self.pager = pager
         self.emptyText = emptyText
+        self.header = header
+        self.onRefresh = onRefresh
         self.row = row
     }
 
     var body: some View {
         List {
+            if let header = header { header.listRowSeparator(.hidden) }
             ForEach(pager.items) { item in
                 row(item)
                     .onAppear { pager.rowAppeared(item) }
@@ -22,7 +29,10 @@ struct PagedList<Item: Identifiable, Row: View>: View {
             footer
         }
         .listStyle(.plain)
-        .refreshable { await pager.reload() }
+        .refreshable {
+            onRefresh()
+            await pager.reload()
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) { pageBar }
     }
 

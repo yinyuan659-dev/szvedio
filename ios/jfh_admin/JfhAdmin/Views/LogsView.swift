@@ -135,83 +135,251 @@ struct LogRow: Identifiable {
     static func pcLevel(_ level: Int) -> String { return level == 2 ? "至尊版" : "豪华版" }
 }
 
-/// 详细日志。从统计页点进来时带着那一项的条件，进来后还能接着搜、改筛选、换一种日志
+/// 「日志」页，从上到下：类型、时间和工号、各项数量、日志列表。
+/// 搜索和筛选只管列表；数量只看时间和工号。点一项数量，下面的列表就只剩这一项，再点一下恢复。
 struct LogsView: View {
     @EnvironmentObject private var auth: AuthStore
     @StateObject private var pager = Pager<LogRow>()
-    @State private var kind: LogKind
-    @State private var keyword: String
+    @State private var kind = LogKind.activation
+    @State private var keyword = ""
     @State private var searched = ""
-    @State private var filter: FilterValue
+    /// 时间、工号也在里面，上面的按钮和筛选页改的是同一份
+    @State private var filter = FilterValue(values: [:], from: LogRange.today.from, to: LogRange.today.to)
+    /// nil = 自己选的时间
+    @State private var range: LogRange? = .today
     @State private var filtering = false
     @State private var loaded = false
-    private let title: String
+    /// 转时间滚轮时会连着变，停一下再查
+    @State private var pendingList: Task<Void, Never>?
+    @State private var pendingStats: Task<Void, Never>?
+    @State private var stats: [LogStat] = []
+    @State private var statsLoading = false
+    @State private var statsError: String?
 
-    init(title: String = "日志", kind: LogKind = .activation, filter: FilterValue = FilterValue(), keyword: String = "") {
-        self.title = title
-        _kind = State(initialValue: kind)
-        _filter = State(initialValue: filter)
-        _keyword = State(initialValue: keyword)
+    private let columns = [GridItem(.adaptive(minimum: 76), spacing: 8)]
+
+    private struct ListKey: Equatable {
+        let kind: LogKind
+        let query: [String: String]
+    }
+
+    private var listKey: ListKey { return ListKey(kind: kind, query: filter.query(keyword: searched)) }
+
+    private var statsKey: [String: String] {
+        return listKey.query.filter { ["from", "to", "sub"].contains($0.key) }
+    }
+
+    private var wrongRange: Bool {
+        guard let from = filter.from, let to = filter.to else { return false }
+        return from > to
     }
 
     private var kinds: [LogKind] {
         return LogKind.allCases.filter { $0 != .pc || auth.can("canUsePc") }
     }
 
+    /// 「筛选」上的数字：时间和工号页面上已经看得到，不算
+    private var filterCount: Int { return picked.keys.filter { $0 != "keywordField" }.count }
+
+    private var picked: [String: String] { return filter.values.filter { $0.key != "sub" && $0.key != "timeField" } }
+
     var body: some View {
         VStack(spacing: 0) {
-            Picker("类型", selection: $kind) {
+            Picker("类型", selection: Binding(get: { kind }, set: { switchKind($0) })) {
                 ForEach(kinds) { item in Text(item.title).tag(item) }
             }
             .pickerStyle(.segmented)
-            .padding()
-            PagedList(pager: pager, emptyText: searched.isEmpty && filter.count == 0 ? "还没有记录" : "没有符合条件的记录") { row in
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            PagedList(pager: pager, emptyText: emptyText, header: AnyView(header), onRefresh: reloadStats) { row in
                 NavigationLink(destination: LogDetailView(row: row)) { LogRowView(row: row) }
             }
         }
         .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: LocalizedStringKey(kind.searchPrompt))
-        .onSubmit(of: .search) { load() }
+        .onSubmit(of: .search) { searched = keyword.trimmed }
         .onChange(of: keyword) { value in
-            if value.isEmpty && !searched.isEmpty { load() }
+            if value.isEmpty { searched = "" }
         }
-        .navigationTitle(title)
+        .navigationTitle("日志")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                FilterButton(count: filter.count) { filtering = true }
+                FilterButton(count: filterCount) { filtering = true }
             }
         }
         .sheet(isPresented: $filtering) {
             FilterSheet(items: kind.filters, value: filter) { value in
                 filter = value
-                load()
+                range = LogRange.matching(value.from, value.to)
             }
         }
-        .onChange(of: kind) { _ in
-            // 各种日志能筛的不一样，换一种只留时间和工号
-            var kept = FilterValue()
-            kept.values["sub"] = filter.values["sub"]
-            kept.from = filter.from
-            kept.to = filter.to
-            filter = kept
-            load()
-        }
+        .onChange(of: listKey) { _ in loadList(delay: true) }
+        .onChange(of: statsKey) { _ in loadStats(delay: true) }
         .onAppear {
+            // 选着「今天」过了零点再回来，时间跟着变
+            if let range = range { pick(range) }
             guard !loaded else { return }
             loaded = true
-            load()
+            loadList(delay: false)
+            loadStats(delay: false)
         }
     }
 
-    private func load() {
-        let current = kind
-        searched = keyword.trimmed
-        let conditions = filter.query(keyword: searched)
-        Task {
-            await pager.start { page, size in
-                let json = try await APIClient.shared.get(current.path, paged: conditions, page, size)
-                return (json["content"].array.map { LogRow(current, $0) }, json["totalElements"].int)
+    private var emptyText: String {
+        if wrongRange { return "开始时间不能晚于结束时间" }
+        let what = searched.isEmpty && filterCount == 0 ? "没有记录" : "没有符合条件的记录"
+        return range == .all ? what : "这段时间" + what + "，上面可以换时间"
+    }
+
+    // MARK: - 条件
+
+    private func switchKind(_ new: LogKind) {
+        guard new != kind else { return }
+        // 各种日志能筛的不一样，换一种只留时间和工号
+        clearPicked()
+        kind = new
+    }
+
+    private func clearPicked() {
+        filter.values = filter.values.filter { $0.key == "sub" }
+    }
+
+    private func pick(_ item: LogRange) {
+        range = item
+        filter.from = item.from
+        filter.to = item.to
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            timeBox
+            if auth.isAgent {
+                StaffBar(selected: Binding(get: { filter.values["sub"] ?? "" }, set: { filter.values["sub"] = $0.isEmpty ? nil : $0 }))
+            } else {
+                Text("只看你自己操作的").font(.footnote).foregroundColor(.secondary)
             }
+            if !wrongRange { dashboard }
+        }
+        .padding(.bottom, 4)
+    }
+
+    private var timeBox: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(LogRange.allCases) { item in
+                        Chip(title: item.rawValue, selected: range == item) { pick(item) }
+                    }
+                }
+            }
+            if filter.from != nil {
+                DatePicker("从", selection: Binding(get: { filter.from ?? Date() }, set: { filter.from = $0; range = nil }))
+            }
+            if filter.to != nil {
+                DatePicker("到", selection: Binding(get: { filter.to ?? Date() }, set: { filter.to = $0; range = nil }))
+            }
+        }
+        .environment(\.timeZone, Format.beijing)
+    }
+
+    // MARK: - 数量
+
+    /// 当前类型的各项；PC原画质记在配额日志里，PC 类型下也要看得到
+    private var shownStats: [LogStat] {
+        return stats.filter { $0.isAll || !$0.conditions.isEmpty }   // 「移机」没有条件，和「全部」是同一个数
+            .filter { $0.kind == kind || (kind == .pc && $0.id.hasPrefix("pc")) }
+            .sorted { $0.isAll && !$1.isAll }
+    }
+
+    @ViewBuilder
+    private var dashboard: some View {
+        if let text = statsError {
+            HStack {
+                Text("数量没取到：" + text).font(.footnote).foregroundColor(.secondary)
+                Spacer()
+                Button("重试") { reloadStats() }.font(.footnote).buttonStyle(.borderless)
+            }
+        } else if stats.isEmpty {
+            HStack { Spacer(); ProgressView(); Spacer() }
+        } else {
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(shownStats) { stat in
+                    Button { tap(stat) } label: { cell(stat) }.buttonStyle(.plain)
+                }
+            }
+            // 换条件重新统计时先变淡，免得把旧数字当成新的
+            .opacity(statsLoading ? 0.4 : 1)
+        }
+    }
+
+    private func cell(_ stat: LogStat) -> some View {
+        let on = isSelected(stat)
+        return VStack(spacing: 2) {
+            Text("\(stat.count)").font(.title3.bold().monospacedDigit()).foregroundColor(on ? .white : stat.count > 0 ? stat.color : .secondary)
+            Text(stat.isAll ? "全部" : stat.title).font(.caption2).foregroundColor(on ? .white : .secondary).lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 8)
+        .background(on ? Color.accentColor : stat.count > 0 ? stat.color.opacity(0.12) : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+    }
+
+    /// 列表现在的条件是不是正好就是这一项
+    private func isSelected(_ stat: LogStat) -> Bool {
+        return stat.kind == kind && picked == stat.conditions && searched == stat.keyword
+    }
+
+    private func tap(_ stat: LogStat) {
+        let off = isSelected(stat)
+        clearPicked()
+        keyword = off ? "" : stat.keyword
+        searched = keyword
+        guard !off else { return }
+        kind = stat.kind
+        filter.values.merge(stat.conditions) { $1 }
+    }
+
+    // MARK: - 取数据
+
+    private func loadList(delay: Bool) {
+        pendingList?.cancel()
+        guard !wrongRange else {
+            pager.clear()
+            return
+        }
+        let key = listKey
+        pendingList = Task { @MainActor in
+            if delay { try? await Task.sleep(nanoseconds: 250_000_000) }
+            guard !Task.isCancelled else { return }
+            await pager.start { page, size in
+                let json = try await APIClient.shared.get(key.kind.path, paged: key.query, page, size)
+                return (json["content"].array.map { LogRow(key.kind, $0) }, json["totalElements"].int)
+            }
+        }
+    }
+
+    private func reloadStats() { loadStats(delay: false) }
+
+    private func loadStats(delay: Bool) {
+        pendingStats?.cancel()
+        guard !wrongRange else { return }
+        let query = statsKey
+        statsLoading = true
+        pendingStats = Task { @MainActor in
+            if delay { try? await Task.sleep(nanoseconds: 250_000_000) }
+            guard !Task.isCancelled else { return }
+            do {
+                let json = try await APIClient.shared.get("/agent/log-stats", query)
+                guard !Task.isCancelled else { return }
+                stats = json["groups"].array.flatMap { $0["cards"].array }.compactMap { LogStat($0) }
+                statsError = nil
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                stats = []
+                statsError = error.localizedDescription
+            }
+            statsLoading = false
         }
     }
 }
@@ -382,13 +550,18 @@ struct LogDetailView: View {
 
 // MARK: - 统计
 
-/// 一项统计。名称、分组、点开用什么条件都由后端给（AgentLogService.cards），所以数字和点开的列表一定对得上
+/// 一项数量。名称、点开用什么条件都由后端给（AgentLogService.cards），所以数字和列表一定对得上
 struct LogStat: Identifiable {
     let id: String
     let title: String
     let kind: LogKind
     let count: Int
-    let query: [String: String]
+    /// 列表要带的条件；keyword 单独放，它在搜索框里
+    let conditions: [String: String]
+    let keyword: String
+
+    /// 这种日志的总条数，没有条件
+    var isAll: Bool { return conditions.isEmpty && keyword.isEmpty && id.hasPrefix("all") }
 
     init?(_ j: JSON) {
         guard let kind = LogKind(rawValue: j["kind"].text), let key = j["key"].string else { return nil }
@@ -396,7 +569,9 @@ struct LogStat: Identifiable {
         id = key
         title = j["title"].text
         count = j["count"].int
-        query = j["query"].stringMap
+        let query = j["query"].stringMap
+        conditions = query.filter { $0.key != "keyword" }
+        keyword = query["keyword"] ?? ""
     }
 
     var color: Color {
@@ -414,191 +589,32 @@ struct LogStat: Identifiable {
     }
 }
 
-struct LogStatGroup: Identifiable {
-    let title: String
-    let stats: [LogStat]
-    var id: String { return title }
-
-    init(_ j: JSON) {
-        title = j["title"].text
-        stats = j["cards"].array.compactMap { LogStat($0) }
-    }
-}
-
 enum LogRange: String, CaseIterable, Identifiable {
-    case today = "今天", yesterday = "昨天", week = "近 7 天", month = "本月"
+    case today = "今天", yesterday = "昨天", week = "近 7 天", month = "本月", all = "全部时间"
 
     var id: String { return rawValue }
 
-    var from: Date {
+    /// 全部时间 = 没有开始和结束
+    var from: Date? {
         switch self {
         case .today: return Format.dayStart()
         case .yesterday: return Format.dayStart(daysAgo: 1)
         case .week: return Format.dayStart(daysAgo: 6)
         case .month: return Format.monthStart()
+        case .all: return nil
         }
     }
 
-    var to: Date { return self == .yesterday ? Format.dayStart().addingTimeInterval(-60) : Format.dayEnd() }
-}
-
-/// 「日志」页：选时间（精确到分）和工号，直接出各项数量，点一项看这一项的详细日志
-struct LogStatsView: View {
-    @EnvironmentObject private var auth: AuthStore
-    /// nil = 自己选的时间
-    @State private var range: LogRange? = .today
-    @State private var from = LogRange.today.from
-    @State private var to = LogRange.today.to
-    /// 工号：空 = 全部，none = 二级代理本人，数字 = 子帐户 id
-    @State private var sub = ""
-    @State private var groups: [LogStatGroup] = []
-    @State private var loading = false
-    @State private var errorText: String?
-    @State private var refreshes = 0
-
-    private let columns = [GridItem(.adaptive(minimum: 100), spacing: 10)]
-
-    /// 任何一个条件变了就重新统计，前一次没回来的自动取消
-    private struct Condition: Equatable {
-        let from: String
-        let to: String
-        let sub: String
-        let refreshes: Int
-    }
-
-    private var condition: Condition {
-        return Condition(from: Format.serverMinute(from), to: Format.serverMinute(to), sub: sub, refreshes: refreshes)
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                timeBox
-                if auth.isAgent { StaffBar(selected: $sub) } else { Text("只统计你自己操作的").font(.footnote).foregroundColor(.secondary) }
-                if from > to {
-                    Text("开始时间不能晚于结束时间").foregroundColor(.red)
-                } else {
-                    if let text = errorText { errorBox(text) }
-                    ForEach(groups) { group in section(group) }
-                    if groups.isEmpty && errorText != nil { plainLogs }
-                }
-            }
-            .padding(16)
+    var to: Date? {
+        switch self {
+        case .yesterday: return Format.dayStart().addingTimeInterval(-60)
+        case .all: return nil
+        default: return Format.dayEnd()
         }
-        .navigationTitle("日志")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                if loading { ProgressView() } else { Button("刷新") { refreshes += 1 } }
-            }
-        }
-        .task(id: condition) { await load() }
     }
 
-    // MARK: - 条件
-
-    private var timeBox: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                ForEach(LogRange.allCases) { item in
-                    Chip(title: item.rawValue, selected: range == item) { pick(item) }
-                }
-                Spacer(minLength: 0)
-            }
-            DatePicker("从", selection: Binding(get: { from }, set: { from = $0; range = nil }))
-            DatePicker("到", selection: Binding(get: { to }, set: { to = $0; range = nil }))
-        }
-        .environment(\.timeZone, Format.beijing)
-    }
-
-    private func pick(_ item: LogRange) {
-        range = item
-        from = item.from
-        to = item.to
-    }
-
-    // MARK: - 仪表盘
-
-    @ViewBuilder
-    private func section(_ group: LogStatGroup) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(group.title).font(.headline)
-            LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(group.stats) { stat in
-                    if stat.kind != .pc || auth.can("canUsePc") {
-                        NavigationLink(destination: detail(stat)) { cell(stat) }.buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-        // 换条件重新统计时先变淡，免得把旧数字当成新的
-        .opacity(loading ? 0.4 : 1)
-    }
-
-    private func cell(_ stat: LogStat) -> some View {
-        VStack(spacing: 4) {
-            Text("\(stat.count)").font(.title2.bold().monospacedDigit()).foregroundColor(stat.count > 0 ? stat.color : .secondary)
-            Text(stat.title).font(.caption).foregroundColor(.secondary).lineLimit(1).minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 12)
-        .background(stat.count > 0 ? stat.color.opacity(0.12) : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    private func detail(_ stat: LogStat) -> LogsView {
-        var values = stat.query
-        let keyword = values.removeValue(forKey: "keyword") ?? ""
-        return logs(stat.title, stat.kind, values, keyword)
-    }
-
-    /// 详细日志带上现在选的时间和工号
-    private func logs(_ title: String, _ kind: LogKind, _ values: [String: String] = [:], _ keyword: String = "") -> LogsView {
-        var filter = FilterValue(values: values, from: from, to: to)
-        if !sub.isEmpty { filter.values["sub"] = sub }
-        return LogsView(title: title, kind: kind, filter: filter, keyword: keyword)
-    }
-
-    private func errorBox(_ text: String) -> some View {
-        VStack(spacing: 8) {
-            Text(text).font(.footnote).foregroundColor(.secondary).multilineTextAlignment(.center)
-            Button("重试") { refreshes += 1 }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    /// 统计没取到时，详细日志照样能看
-    private var plainLogs: some View {
-        NavigationLink(destination: logs("日志", .activation)) { Label("直接看详细日志", systemImage: "list.bullet.rectangle") }
-    }
-
-    // MARK: - 取数据
-
-    private func load() async {
-        // 选着「今天」过了零点再回来，时间跟着变；变了会再触发一次统计
-        if let range = range, range.from != from || range.to != to {
-            pick(range)
-            return
-        }
-        guard from <= to else {
-            loading = false
-            return
-        }
-        loading = true
-        defer { if !Task.isCancelled { loading = false } }
-        do {
-            // 转时间滚轮时会连着变，停一下再查
-            try await Task.sleep(nanoseconds: 250_000_000)
-            var query = ["from": Format.serverMinute(from), "to": Format.serverMinute(to)]
-            if !sub.isEmpty { query["sub"] = sub }
-            let json = try await APIClient.shared.get("/agent/log-stats", query)
-            guard !Task.isCancelled else { return }
-            groups = json["groups"].array.map { LogStatGroup($0) }
-            errorText = nil
-        } catch {
-            guard !Task.isCancelled, !(error is CancellationError) else { return }
-            groups = []
-            errorText = error.localizedDescription
-        }
+    /// 筛选页里选的时间正好是哪一个，都不是 = nil
+    static func matching(_ from: Date?, _ to: Date?) -> LogRange? {
+        return allCases.first { $0.from == from && $0.to == to }
     }
 }

@@ -71,7 +71,12 @@ final class APIClient {
             if error.expired {
                 // 请求在鉴权那一步就被挡了，没有执行过，重新登录后可以放心重发
                 try await auth.relogin()
-                return try await send(method: method, path: path, query: query, body: body, token: auth.token)
+                do {
+                    return try await send(method: method, path: path, query: query, body: body, token: auth.token)
+                } catch let again as APIError where again.expired {
+                    // 刚登录成功还是这个结果，就不是登录的问题：后端没有这个接口时也回空的 403
+                    throw APIError(status: again.status, message: "后台还没有更新这个功能，请先更新后端")
+                }
             }
             if error.status == 401 {
                 // 已经退回登录页并弹提示，原来的页面不用再报错
