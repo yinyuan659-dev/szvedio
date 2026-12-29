@@ -3,17 +3,22 @@ package com.example.aidevicecontrol.service;
 import com.example.aidevicecontrol.dto.AgentSearchQuery;
 import com.example.aidevicecontrol.entity.*;
 import com.example.aidevicecontrol.repository.*;
+import com.example.aidevicecontrol.security.SubAccountContext;
+import com.example.aidevicecontrol.security.SubAccountPerms;
 import com.example.aidevicecontrol.util.DevicePlatform;
+import com.example.aidevicecontrol.util.LevelNames;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -166,6 +171,78 @@ public class AgentLogService {
             item.put("createdAt", log.getCreatedAt());
             return item;
         });
+    }
+
+    // ==================== 统计 ====================
+
+    /**
+     * 一项统计。kind = 哪种日志，query = 点开后列表接口要带的条件（再加上同样的 from / to / sub）。
+     * 数量就是用这些条件去查那种日志得到的条数，所以和点开看到的列表一定对得上。
+     */
+    private record Card(String key, String title, String kind, Map<String, String> query) {}
+
+    private static Card card(String key, String title, String kind, String... kv) {
+        Map<String, String> q = new LinkedHashMap<>();
+        for (int i = 0; i < kv.length; i += 2) q.put(kv[i], kv[i + 1]);
+        return new Card(key, title, kind, q);
+    }
+
+    private static Map<String, List<Card>> cards() {
+        Map<String, List<Card>> groups = new LinkedHashMap<>();
+        List<Card> levels = new ArrayList<>(), otg = new ArrayList<>();
+        for (int lv = 1; lv <= LevelNames.MAX_LEVEL; lv++) {
+            levels.add(card("level" + lv, LevelNames.name(lv), "activation", "type", "1", "level", "" + lv, "success", "1"));
+            if (lv <= 4) otg.add(card("otg" + lv, "OTG-" + lv + " " + LevelNames.name(lv), "activation", "type", "4", "level", "" + lv, "success", "1"));
+        }
+        groups.put("开通", List.of(
+                card("opened", "开通（不含日试用）", "activation", "type", "1,4", "success", "1"),
+                card("trial", "日试用", "activation", "type", "3", "success", "1"),
+                card("upgrade", "升级", "activation", "type", "2,6", "success", "1"),
+                card("failed", "开通失败", "activation", "success", "0")));
+        groups.put("按等级", levels);
+        groups.put("OTG", otg);
+        groups.put("其他操作", List.of(
+                card("transfer", "移机", "transfer"),
+                card("ownerOut", "过户转出", "member", "type", "OWNER_OUT"),
+                card("levelChange", "等级变更（含升级）", "member", "type", "LEVEL_CHANGE"),
+                card("ban", "封禁", "member", "type", "BAN")));
+        // PC 日志子帐户要有「PC 端」权限才能看，统计也一样；二级代理本人不受限
+        boolean pc = SubAccountContext.allowed(SubAccountPerms.PC);
+        if (pc) groups.put("PC 端", List.of(
+                card("pcOpen", "至尊版开通", "pc", "type", "1"),
+                card("pcRenew", "至尊版续期", "pc", "type", "2"),
+                card("pcOriginal", "PC原画质", "quota", "type", "19", "status", "out", "keyword", PcOriginalService.OPEN_REASON)));
+        List<Card> all = new ArrayList<>(List.of(card("allActivation", "开通日志", "activation"), card("allMember", "会员变更日志", "member"),
+                card("allQuota", "配额日志", "quota"), card("allTransfer", "移机日志", "transfer")));
+        if (pc) all.add(card("allPc", "PC 日志", "pc"));
+        groups.put("全部日志", all);
+        return groups;
+    }
+
+    /** params 只认 from / to / sub；子帐户登录的只统计自己操作的（和列表同一套条件，见 AgentSearchSpecifications.logBase） */
+    @Transactional(readOnly = true)
+    public Map<String, Object> stats(Long agentId, Map<String, String> params) {
+        Map<String, String> base = new HashMap<>();
+        for (String k : List.of("from", "to", "sub")) if (params.get(k) != null) base.put(k, params.get(k));
+        List<Map<String, Object>> groups = new ArrayList<>();
+        cards().forEach((title, cards) -> groups.add(Map.of("title", title, "cards", cards.stream().map(c -> {
+            Map<String, String> p = new HashMap<>(base);
+            p.putAll(c.query());
+            return Map.of("key", c.key(), "title", c.title(), "kind", c.kind(), "query", c.query(),
+                    "count", count(agentId, c.kind(), AgentSearchQuery.of(p)));
+        }).toList())));
+        return Map.of("groups", groups);
+    }
+
+    private long count(Long agentId, String kind, AgentSearchQuery q) {
+        return switch (kind) {
+            case "activation" -> activationLogRepository.count(AgentSearchSpecifications.activationLogs(agentId, q));
+            case "member" -> memberChangeLogRepository.count(AgentSearchSpecifications.memberChangeLogs(agentId, q));
+            case "quota" -> quotaLogRepository.count(AgentSearchSpecifications.quotaLogs(agentId, q));
+            case "transfer" -> transferLogRepository.count(AgentSearchSpecifications.transferLogs(agentId, q));
+            case "pc" -> pcActivationLogRepository.count(AgentSearchSpecifications.pcLogs(agentId, q));
+            default -> throw new IllegalArgumentException(kind);
+        };
     }
 
     static String platformAt(String deviceId, User now) {

@@ -48,6 +48,7 @@ public final class SubAccountAccess {
             new Rule("GET", "/api/agent/transfer/preview", Agent::getCanTransfer),
             new Rule("POST", "/api/agent/transfer/direct", Agent::getCanTransfer),
             // 日志
+            new Rule("GET", "/api/agent/log-stats", LOGS),
             new Rule("GET", "/api/agent/activation-logs", LOGS),
             new Rule("GET", "/api/agent/quota-logs", LOGS),
             new Rule("GET", "/api/agent/member-change-logs", LOGS),

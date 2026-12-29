@@ -12,7 +12,7 @@ struct MainTabView: View {
                     .tabItem { Label("会员", systemImage: "person.2") }
             }
             if auth.can("canViewOperationLogs") {
-                tab { LogsView() }
+                tab { LogStatsView() }
                     .tabItem { Label("日志", systemImage: "list.bullet.rectangle") }
             }
             tab { SettingsView() }

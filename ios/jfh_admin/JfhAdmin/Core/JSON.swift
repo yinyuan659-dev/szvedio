@@ -45,6 +45,11 @@ struct JSON {
         return list.map { JSON($0) }
     }
 
+    var stringMap: [String: String] {
+        guard let map = raw as? [String: Any] else { return [:] }
+        return map.compactMapValues { JSON($0).string }
+    }
+
     var intMap: [String: Int] {
         guard let map = raw as? [String: Any] else { return [:] }
         return map.mapValues { JSON($0).int }

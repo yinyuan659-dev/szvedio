@@ -37,7 +37,7 @@ struct FilterItem: Identifiable {
                                      [FilterOption("normal", "正式"), FilterOption("trial", "日试用"), FilterOption("otg", "OTG码"),
                                       FilterOption("upgraded", "升级过的")])
     static let codeType = FilterItem("type", "码类型",
-                                     [FilterOption("1", "普通激活码"), FilterOption("2,6", "升级码"), FilterOption("3", "日试用码"),
+                                     [FilterOption("1", "普通激活码"), FilterOption("1,4", "普通激活码 + OTG码"), FilterOption("2,6", "升级码"), FilterOption("3", "日试用码"),
                                       FilterOption("4", "OTG码"), FilterOption("5", "SRT全码")])
     static let pcLevel = FilterItem("level", "等级", [FilterOption("1", "豪华版"), FilterOption("2", "至尊版")])
 

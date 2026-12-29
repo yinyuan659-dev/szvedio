@@ -30,6 +30,8 @@ public class PcOriginalService {
     public static final String CFG_DEFAULT_MONTHS = "pc.original.default.months";
     public static final int DEFAULT_MONTHS = 12;
     public static final int QUOTA_TYPE = 19;
+    /** 代理开通时配额日志的原因开头，日志统计靠它和「配额被收回 / 转走」分开 */
+    public static final String OPEN_REASON = "开通PC原画质";
 
     @Autowired private UserRepository userRepository;
     @Autowired private AgentRepository agentRepository;
@@ -84,7 +86,7 @@ public class PcOriginalService {
         agentRepository.save(agent);
         userRepository.save(user);
         quotaLogRepository.save(new QuotaLog(agentId, agent.getUsername(), agent.getPhone(),
-                QUOTA_TYPE, -1, "开通PC原画质 PC账号" + user.getUsername(), null, "代理" + agent.getUsername() + "自助"));
+                QUOTA_TYPE, -1, OPEN_REASON + " PC账号" + user.getUsername(), null, "代理" + agent.getUsername() + "自助"));
         logger.info("[PC原画质] 代理 {} 给 PC 账号 {} 开通 months={} → 到期 {}", agent.getUsername(), user.getUsername(),
                 months, user.getPcOriginalExpireAt());
         return user;

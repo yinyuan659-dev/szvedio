@@ -413,6 +413,16 @@ public class AgentController {
         }
     }
     
+    /** 日志统计（仪表盘）：某段时间、某个工号各项操作有多少条。from / to 可以精确到分，sub = 工号，见 AgentSearchQuery */
+    @GetMapping("/log-stats")
+    public ResponseEntity<?> getLogStats(@RequestParam Map<String, String> params, @RequestHeader("Authorization") String authHeader) {
+        try {
+            return ResponseEntity.ok(agentLogService.stats(getAgentIdFromToken(authHeader), params));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
     /**
      * 获取我的激活记录（显示昵称而非用户名）。搜索条件见 AgentSearchQuery，type = 码类型
      */

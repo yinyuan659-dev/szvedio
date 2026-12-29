@@ -91,6 +91,11 @@ enum Format {
     /// 北京时间今天的 23:59
     static func dayEnd() -> Date { return dayStart().addingTimeInterval(24 * 3600 - 60) }
 
+    /// 北京时间本月 1 号的 0 点
+    static func monthStart() -> Date {
+        return beijingCalendar.dateInterval(of: .month, for: Date())?.start ?? dayStart()
+    }
+
     private static let serverFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
