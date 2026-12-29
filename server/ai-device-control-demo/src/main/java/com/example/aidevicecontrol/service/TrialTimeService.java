@@ -254,7 +254,7 @@ public class TrialTimeService {
     
     /** 原会员已到期、叠加的日试用还没到期：和没开通的人开日试用同样下发 */
     private Map<String, Object> trialCardInfo(User user) {
-        int level = user.getTrialCardLevel() == null ? 1 : user.getTrialCardLevel();
+        int level = user.trialCardLevelNow() == null ? 1 : user.trialCardLevelNow();
         Map<String, Object> info = new HashMap<>();
         info.put("trialRequired", false);
         info.put("activated", true);

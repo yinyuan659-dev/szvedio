@@ -44,6 +44,8 @@ public final class SubAccountAccess {
             // 过户
             new Rule("GET", "/api/agent/members/*/owner-transfer", Agent::getPermOwnerTransfer),
             new Rule("POST", "/api/agent/members/*/owner-transfer", Agent::getPermOwnerTransfer),
+            new Rule("GET", "/api/agent/owner-transfer/*", Agent::getPermOwnerTransfer),
+            new Rule("POST", "/api/agent/owner-transfer", Agent::getPermOwnerTransfer),
             // 移机（只有直接移机；移机码不给子帐户）
             new Rule("GET", "/api/agent/transfer/preview", Agent::getCanTransfer),
             new Rule("POST", "/api/agent/transfer/direct", Agent::getCanTransfer),

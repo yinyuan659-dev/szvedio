@@ -123,8 +123,24 @@ public class AgentSubAccountService {
     /** 搜索条件用的子帐户名单：[{id, name}] */
     public List<Map<String, Object>> options(Long agentId) {
         return subRepository.findByAgentIdOrderByCreatedAtDesc(agentId).stream()
-                .map(s -> Map.<String, Object>of("id", s.getId(), "name", s.getNickname() != null && !s.getNickname().isBlank()
-                        ? s.getNickname() + "（" + s.getUsername() + "）" : s.getUsername())).toList();
+                .map(s -> Map.<String, Object>of("id", s.getId(), "name", nameOf(s), "username", s.getUsername(),
+                        "enabled", s.getStatus() != null && s.getStatus() == 1)).toList();
+    }
+
+    static String nameOf(AgentSubAccount s) {
+        return s.getNickname() != null && !s.getNickname().isBlank() ? s.getNickname() + "（" + s.getUsername() + "）" : s.getUsername();
+    }
+
+    /** User.ownerSubAccountId → 名字，会员列表显示「现在归谁」用 */
+    public Map<Long, String> staffNames(java.util.Collection<com.example.aidevicecontrol.entity.User> users) {
+        Map<Long, String> names = new java.util.HashMap<>();
+        for (var u : users) {
+            Long id = u.getOwnerSubAccountId();
+            if (id != null) names.put(id, id == MemberOwnership.STAFF_SELF ? "二级代理本人" : "已删除的子帐户");
+        }
+        List<Long> ids = names.keySet().stream().filter(id -> id != MemberOwnership.STAFF_SELF).toList();
+        if (!ids.isEmpty()) for (AgentSubAccount s : subRepository.findAllById(ids)) names.put(s.getId(), nameOf(s));
+        return names;
     }
 
     @Transactional

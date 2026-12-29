@@ -267,7 +267,7 @@ public class AgentLogService {
         m.put("currentLevel", activated && u.getActivationLevel() != null ? u.getActivationLevel() : 0);
         m.put("openedAt", u.getActivationTime());
         m.put("expireAt", u.getActivationExpireAt());
-        m.put("trialCardExpireAt", u.isTrialCardActive() ? u.getTrialCardExpireAt() : null);
+        m.put("trialCardExpireAt", u.trialCardShownUntil());
         m.put("registeredAt", u.getCreatedAt());
         m.put("openedBy", openers.get(u.getActivationCodeId()));
         return m;

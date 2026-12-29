@@ -145,12 +145,20 @@ export function setMemberOwnerRemark(userId, data) {
   return request.post(`/agent/members/${userId}/set-owner-remark`, data)
 }
 
-// 过户：先核对输入的二级代理帐户（返回对方昵称），再提交
-export function checkOwnerTransfer(userId, account) {
-  return request.get(`/agent/members/${userId}/owner-transfer`, { params: { account } })
+// 过户（一个或多个）：先核对对方帐户（返回对方昵称），再提交 { ids, account, remark }
+export function checkOwnerTransferTarget(account) {
+  return request.get('/agent/owner-transfer/target', { params: { account } })
 }
-export function submitOwnerTransfer(userId, data) {
-  return request.post(`/agent/members/${userId}/owner-transfer`, data)
+export function submitOwnerTransfer(data) {
+  return request.post('/agent/owner-transfer', data)
+}
+
+// 子帐户的会员整体过户给另一个子帐户
+export function previewSubAccountHandover(id) {
+  return request.get(`/agent/sub-accounts/${id}/handover`)
+}
+export function handoverSubAccount(id, data) {
+  return request.post(`/agent/sub-accounts/${id}/handover`, data)
 }
 
 // 设置会员备注

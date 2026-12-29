@@ -44,6 +44,8 @@ struct MemberSummary: View {
             PlatformRow(name: member.platform)
             InfoRow("当前等级", member.levelText)
             if member.activated { InfoRow("到期", Format.time(member.expireAt)) }
+            if let trial = member.trialCardExpireAt { InfoRow("日试用到", Format.time(trial)) }
+            if let free = member.trialFreeUntil { InfoRow("其中不扣流量到", Format.time(free)) }
             if let owner = member.ownerRemark { InfoRow("账号所属人备注", owner) }
             InfoRow("日试用次数", "\(member.dailyTrialCount)")
         }
@@ -60,7 +62,7 @@ struct ActivateView: View {
     /// 1 = 普通激活（1 年），3 = 日试用（1 天）
     @State private var codeType = 1
     @State private var level = 1
-    /// 会员开日试用：4 = 送流量照常扣，5 = 不扣流量（原画质测试）
+    /// 叠加日试用：4 = 日试用（送流量照常扣），5 = 原画质日试用（不扣流量）
     @State private var trialLevel = 4
     /// 会员是谁的，必填，移机跟着会员走；remark 是账号现在谁在用
     @State private var ownerRemark = ""
@@ -137,6 +139,11 @@ struct ActivateView: View {
         return auth.quota(keys[level] ?? "")
     }
 
+    private func levelTitle(_ member: Member, _ level: Int) -> String {
+        if codeType == 3 && level == 5 { return "原画质日试用（不扣流量）" }
+        return (usesOtgQuota(member) ? "OTG-\(level) " : "") + Level.name(level)
+    }
+
     @ViewBuilder
     private func options(_ member: Member) -> some View {
         Section {
@@ -152,7 +159,7 @@ struct ActivateView: View {
             }
             Picker("等级", selection: $level) {
                 ForEach(levels(member), id: \.self) { item in
-                    Text((usesOtgQuota(member) ? "OTG-\(item) " : "") + Level.name(item)).tag(item)
+                    Text(levelTitle(member, item)).tag(item)
                 }
             }
             InfoRow("剩余配额", "\(remaining(member, level))")
@@ -171,14 +178,14 @@ struct ActivateView: View {
         }
     }
 
-    /// 已开通的会员开日试用：叠加 1 天全部档位，原等级和到期不动
+    /// 已开通的会员、正在日试用的账号：叠加 1 天全部档位，会员原等级和到期不动
     @ViewBuilder
     private func trialOptions(_ member: Member) -> some View {
         Section {
             if !member.isOtg {
-                Picker("流量", selection: $trialLevel) {
-                    Text("送流量，照常扣").tag(4)
-                    Text("不扣流量").tag(5)
+                Picker("哪一种", selection: $trialLevel) {
+                    Text("日试用").tag(4)
+                    Text("原画质日试用").tag(5)
                 }
                 .pickerStyle(.segmented)
             }
@@ -190,7 +197,8 @@ struct ActivateView: View {
         } header: {
             Text("日试用 1 天")
         } footer: {
-            Text("1 天内全部档位都能用。原来的等级和到期时间不变、照常走，到点自动回到原等级。")
+            Text((member.isOtg || trialLevel == 4 ? "日试用：送流量，推流照常扣。" : "原画质日试用：不扣流量，也不送。")
+                + "1 天内全部档位都能用，会员原来的等级和到期时间不变。已经在日试用的，时间往后加 1 天；两种可以混着叠，先用不扣流量的。")
         }
         Section {
             SubmitButton(title: "开日试用", disabled: auth.quota("quotaDailyTrial") <= 0 || missing != nil) { confirmTrial(member) }
@@ -200,8 +208,8 @@ struct ActivateView: View {
     }
 
     private func confirmTrial(_ member: Member) {
-        runner.ask("给 \(member.nickname) 开日试用？",
-                   message: "类型：\(member.platform)。全部档位可用 1 天，原来的\(Level.name(member.level))和到期时间不变。所属人：\(ownerRemark.trimmed)。备注：\(remark.trimmed)。会扣 1 个日试用配额，不能撤销。",
+        runner.ask("给 \(member.nickname) 开\(!member.isOtg && trialLevel == 5 ? "原画质日试用" : "日试用")？",
+                   message: "类型：\(member.platform)。全部档位可用 1 天，正在日试用的往后加 1 天。所属人：\(ownerRemark.trimmed)。备注：\(remark.trimmed)。会扣 1 个日试用配额，不能撤销。",
                    button: "确认开通") {
             submit(member, level: member.isOtg ? 4 : trialLevel, codeType: 3)
         }
@@ -228,7 +236,7 @@ struct ActivateView: View {
         } else {
             // 新开通 或 日试用
             runner.ask("给 \(member.nickname) 开通？",
-                       message: "类型：\(member.platform)。\(Level.name(level))，\(period)。所属人：\(ownerRemark.trimmed)。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
+                       message: "类型：\(member.platform)。\(codeType == 3 ? levelTitle(member, level) : Level.name(level))，\(period)。所属人：\(ownerRemark.trimmed)。备注：\(remark.trimmed)。会扣 1 个\(quotaName)配额，不能撤销。",
                        button: "确认开通") {
                 submit(member, level: level, codeType: codeType)
             }

@@ -156,7 +156,7 @@ const getLevelType = (level) => {
 }
 
 const getLevelName = (level, codeType) => {
-  if (codeType === 3 && level >= 5) return '原画质测试'
+  if (codeType === 3 && level >= 5) return '原画质日试用'
   const names = { 1: '高清', 2: '超清', 3: '超高清', 4: '超高帧', 5: LEVEL_NAMES[5] }
   return names[level] || '未知'
 }

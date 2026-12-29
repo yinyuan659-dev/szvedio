@@ -46,7 +46,8 @@ const props = defineProps({
   typeLabel: { type: String, default: '类型' },
   statuses: { type: Array, default: () => [] },
   timeFields: { type: Array, default: () => [] },  // 能搜好几种时间时的选项，默认选第一个
-  timeLabel: { type: String, default: '时间' }
+  timeLabel: { type: String, default: '时间' },
+  subLabel: { type: String, default: '开通/操作人' }
 })
 const emit = defineEmits(['search'])
 
@@ -65,7 +66,7 @@ const selects = computed(() => [
   { key: 'status', label: '状态', width: 125, options: props.statuses },
   { key: 'openType', label: '开通方式', width: 110, options: OPEN_TYPES },
   { key: 'banned', label: '封禁', width: 90, options: [{ value: 0, label: '正常' }, { value: 1, label: '已封禁' }] },
-  { key: 'sub', label: '开通/操作人', width: 190,
+  { key: 'sub', label: props.subLabel, width: 190,
     options: [{ value: 'none', label: '二级代理本人' }, { value: 'any', label: '全部子帐户' }, ...subs.value] }
 ].filter(s => has(s.key)))
 

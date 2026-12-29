@@ -176,6 +176,7 @@ const getChangeTypeName = (changeType) => {
     'TRANSFER_IN': '移机转入',
     'OWNER_OUT': '过户转出',
     'OWNER_IN': '过户转入',
+    'STAFF_MOVE': '子帐户过户',
     'BACKEND_ACTIVATE': '后台激活',
     'ACTIVATE': '激活'
   }

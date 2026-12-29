@@ -34,6 +34,7 @@ class OwnerTransferTest {
     final ActivationCodeRepository codes = mock(ActivationCodeRepository.class);
     final AgentTransferLogRepository logs = mock(AgentTransferLogRepository.class);
     final MemberChangeLogRepository changeLogs = mock(MemberChangeLogRepository.class);
+    final AgentSubAccountRepository subs = mock(AgentSubAccountRepository.class);
     final MemberOwnership ownership = new MemberOwnership();
     final AgentTransferService service = new AgentTransferService();
     Agent a, b;
@@ -80,6 +81,7 @@ class OwnerTransferTest {
         ReflectionTestUtils.setField(service, "agentTransferLogRepository", logs);
         ReflectionTestUtils.setField(service, "memberChangeLogRepository", changeLogs);
         ReflectionTestUtils.setField(service, "memberOwnership", ownership);
+        ReflectionTestUtils.setField(service, "subAccountRepository", subs);
         when(logs.save(any())).thenAnswer(i -> i.getArgument(0));
         a = agent(A, "agentA");
         b = agent(B, "agentB");
@@ -123,11 +125,55 @@ class OwnerTransferTest {
 
     @Test
     void badTargets() {
-        assertTrue(rejected("没有这个").contains("没有这个二级代理帐户"));
-        assertTrue(rejected("  ").contains("请输入"));
-        assertTrue(rejected("agentA").contains("你自己"));
+        assertTrue(rejected("没有这个").contains("没有这个帐户"));
+        assertTrue(rejected("  ").contains("请选择"));
+        assertTrue(rejected("agentA").contains("二级代理本人名下"));
         b.setStatus(0);
         assertTrue(rejected("agentB").contains("禁用"));
+    }
+
+    AgentSubAccount staff(long id, String name, long agentId) {
+        AgentSubAccount s = new AgentSubAccount();
+        s.setId(id);
+        s.setUsername(name);
+        s.setAgentId(agentId);
+        s.setStatus(1);
+        when(subs.findById(id)).thenReturn(Optional.of(s));
+        when(subs.findByUsername(name)).thenReturn(Optional.of(s));
+        return s;
+    }
+
+    @Test
+    void toOwnStaffStaysWithAgent() {
+        staff(21L, "xiaoli", A);
+        AgentTransferLog log = service.transferByAgent(A, 11L, "xiaoli", "ip", "交接");
+        assertEquals("xiaoli", log.getToAgentName());
+        assertTrue(ownership.isOwn(A, member), "还在二级代理名下");
+        assertEquals(21L, member.getOwnerSubAccountId());
+        ArgumentCaptor<MemberChangeLog> c = ArgumentCaptor.forClass(MemberChangeLog.class);
+        verify(changeLogs).save(c.capture());
+        assertEquals("STAFF_MOVE", c.getValue().getChangeType());
+        assertEquals("子帐户过户：二级代理本人 → xiaoli，备注：交接", c.getValue().getRemark());
+        assertThrows(RuntimeException.class, () -> service.transferByAgent(A, 11L, "xiaoli", "ip", null), "已经在它名下");
+        SubAccountContext.set(new SubAccountContext.Current(21L, A, "小李", "agentA", Map.of("permOwnerTransfer", 1)));
+        assertTrue(ownership.isOwn(A, member), "只能操作自己的小李能操作");
+        SubAccountContext.clear();
+        service.transferByAgent(A, 11L, "agentA", "ip", null);
+        assertEquals(MemberOwnership.STAFF_SELF, member.getOwnerSubAccountId(), "收回到二级代理本人");
+    }
+
+    @Test
+    void toOtherAgentsStaff() {
+        AgentSubAccount s = staff(31L, "bstaff", B);
+        s.setStatus(0);
+        assertTrue(rejected("bstaff").contains("禁用"));
+        s.setStatus(1);
+        service.transferByAgent(A, 11L, "bstaff", "ip", null);
+        assertEquals(B, member.getOwnerAgentId());
+        SubAccountContext.set(new SubAccountContext.Current(31L, B, "b", "agentB", Map.of()));
+        assertTrue(ownership.isOwn(B, member));
+        SubAccountContext.clear();
+        assertFalse(ownership.isOwn(A, member));
     }
 
     @Test
@@ -198,13 +244,16 @@ class OwnerTransferTest {
     void deviceMoveKeepsNewOwner() {
         User target = user(12L, "新手机", null);
         member.setActivationLevel(4);
-        service.transferByAgent(A, 11L, "agentB", "ip", null);
+        staff(31L, "bstaff", B);
+        service.transferByAgent(A, 11L, "bstaff", "ip", null);
         TransferService t = transferService();
         String msg = assertThrows(RuntimeException.class,
                 () -> t.transferDirectByAgent(A, "会员", "新手机", null, "ip", false, null, null, null)).getMessage();
         assertTrue(msg.contains("属于其他代理"), "过户出去的，原代理不能再移机：" + msg);
         t.transferDirectByAgent(B, "会员", "新手机", null, "ip", false, null, null, null);
         assertTrue(ownership.isOwn(B, target), "移机后还归接手的代理");
+        assertEquals(31L, target.getOwnerSubAccountId(), "移机后还归接手的子帐户");
+        assertNull(member.getOwnerSubAccountId());
         assertFalse(ownership.isOwn(A, target));
         assertTrue(ownership.isUnowned(member), "移出去的老账号没有归属");
     }

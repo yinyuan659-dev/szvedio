@@ -131,6 +131,8 @@ struct Member: Identifiable {
     let srtCodeExpireAt: String?
     /// 会员叠加的日试用到什么时候（原等级和到期不变，到点自动没）；没有 = nil
     let trialCardExpireAt: String?
+    /// 两种日试用混着叠时，其中不扣流量到什么时候；没有 = nil
+    let trialFreeUntil: String?
     /// 不能开日试用的原因（正在日试用、已是原画质、在别的代理名下）；只有按昵称查找时后端才给
     let dailyTrialBlock: String?
     let canDailyTrial: Bool
@@ -138,6 +140,8 @@ struct Member: Identifiable {
     let openCodeType: Int
     let openLevel: Int
     let openedBy: String?
+    /// 子帐户之间过户过的：现在归谁；没过户过 = nil（过户选人页里一定有）
+    let heldBy: String?
     // 这一行能做什么由后端按「权限 + 是不是名下」算好
     let canViewPassword: Bool
     let canDeviceOps: Bool
@@ -170,11 +174,13 @@ struct Member: Identifiable {
         srtCode = j["srtFullActivated"].int == 1
         srtCodeExpireAt = j["srtFullExpireAt"].string
         trialCardExpireAt = j["trialCardExpireAt"].string
+        trialFreeUntil = j["trialFreeUntil"].string
         dailyTrialBlock = j["dailyTrialBlock"].string
         canDailyTrial = j["canDailyTrial"].bool
         openCodeType = j["openCodeType"].int
         openLevel = j["openLevel"].int
         openedBy = j["openedBy"].string
+        heldBy = j["heldBy"].string
         canViewPassword = j["canViewPassword"].bool
         canDeviceOps = j["canDeviceOps"].bool
         canResetPassword = j["canResetPassword"].bool

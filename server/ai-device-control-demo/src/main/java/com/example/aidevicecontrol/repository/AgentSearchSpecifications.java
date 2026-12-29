@@ -4,6 +4,7 @@ import com.example.aidevicecontrol.dto.AgentSearchQuery;
 import com.example.aidevicecontrol.security.SubAccountContext;
 import com.example.aidevicecontrol.entity.*;
 import com.example.aidevicecontrol.enums.UserType;
+import com.example.aidevicecontrol.service.MemberOwnership;
 import jakarta.persistence.criteria.*;
 import org.springframework.data.jpa.domain.Specification;
 
@@ -62,12 +63,7 @@ public final class AgentSearchSpecifications {
                         : cb.and(cb.equal(root.get("activated"), 1), cb.equal(root.get("activationLevel"), q.level())));
             }
             if (q.openType() != null) and.add(openType(q.openType(), root, query, cb));
-            if (q.sub() != null) {
-                Subquery<Long> codes = query.subquery(Long.class);
-                Root<ActivationCode> c = codes.from(ActivationCode.class);
-                codes.select(c.get("id")).where(cb.equal(c.get("agentId"), agentId), sub(c, cb, q));
-                and.add(root.get("activationCodeId").in(codes));
-            }
+            if (q.sub() != null) and.add(heldBy(agentId, q.sub(), root, query, cb));
             String timeField = q.timeField() == null ? "created" : q.timeField();
             addTime(and, cb, root.get(switch (timeField) {
                 case "activated" -> "activationTime";
@@ -83,13 +79,9 @@ public final class AgentSearchSpecifications {
     private static Predicate ownMember(Long agentId, Root<User> root, CriteriaQuery<?> query, CriteriaBuilder cb) {
         Subquery<Long> codes = query.subquery(Long.class);
         Root<ActivationCode> c = codes.from(ActivationCode.class);
-        // 「只能操作自己开通的」子帐户：名下 = 当前激活码是它自己开通的
+        // 「只能操作自己开通的」子帐户：名下 = 归它自己的
         Long self = SubAccountContext.ownOnlySubId(agentId);
-        if (self != null) {
-            codes.select(c.get("id")).where(cb.equal(c.get("agentId"), agentId), cb.equal(c.get("subAccountId"), self));
-            return cb.and(root.get("activationCodeId").in(codes),
-                    cb.or(cb.isNull(root.get("ownerAgentId")), cb.equal(root.get("ownerAgentId"), agentId)));
-        }
+        if (self != null) return heldBy(agentId, self.toString(), root, query, cb);
         codes.select(c.get("id")).where(cb.equal(c.get("agentId"), agentId));
         Subquery<Long> srtUsers = query.subquery(Long.class);
         Root<ActivationCode> s = srtUsers.from(ActivationCode.class);
@@ -98,6 +90,49 @@ public final class AgentSearchSpecifications {
         return cb.or(cb.equal(root.get("ownerAgentId"), agentId),
                 cb.and(cb.isNull(root.get("ownerAgentId")),
                         cb.or(root.get("activationCodeId").in(codes), root.get("id").in(srtUsers))));
+    }
+
+    /**
+     * 在这个代理名下、并且现在归某个子帐户（staff 同 AgentSearchQuery.sub：none 二级代理本人 / any 任意子帐户 / 子帐户 id）。
+     * 和 MemberOwnership.staffOf 同一口径：过户过的看 ownerSubAccountId，否则看激活码是谁开的。
+     */
+    private static Predicate heldBy(Long agentId, String staff, Root<User> root, CriteriaQuery<?> query, CriteriaBuilder cb) {
+        Subquery<Long> agentCodes = query.subquery(Long.class);
+        Root<ActivationCode> a = agentCodes.from(ActivationCode.class);
+        agentCodes.select(a.get("id")).where(cb.equal(a.get("agentId"), agentId));
+        Subquery<Long> staffCodes = query.subquery(Long.class);
+        Root<ActivationCode> c = staffCodes.from(ActivationCode.class);
+        staffCodes.select(c.get("id")).where(cb.equal(c.get("agentId"), agentId), staff(c.get("subAccountId"), cb, staff));
+        return cb.and(
+                cb.or(cb.equal(root.get("ownerAgentId"), agentId),
+                        cb.and(cb.isNull(root.get("ownerAgentId")), root.get("activationCodeId").in(agentCodes))),
+                cb.or(movedTo(root, cb, staff),
+                        cb.and(cb.isNull(root.get("ownerSubAccountId")), root.get("activationCodeId").in(staffCodes))));
+    }
+
+    /** 过户给了某个子帐户 / 二级代理本人的 */
+    private static Predicate movedTo(Root<User> root, CriteriaBuilder cb, String staff) {
+        Path<Long> moved = root.get("ownerSubAccountId");
+        if (AgentSearchQuery.SUB_SELF.equals(staff)) return cb.equal(moved, MemberOwnership.STAFF_SELF);
+        if (AgentSearchQuery.SUB_ANY.equals(staff)) return cb.greaterThan(moved, MemberOwnership.STAFF_SELF);
+        return cb.equal(moved, Long.valueOf(staff));
+    }
+
+    /** 过户选人用：条件和会员列表一样，但不管搜什么都只有自己名下的 */
+    public static Specification<User> ownMembers(Long agentId, AgentSearchQuery q) {
+        return members(agentId, q).and((root, query, cb) -> ownMember(agentId, root, query, cb));
+    }
+
+    /** 这些 id 里自己名下的会员 */
+    public static Specification<User> ownMembersIn(Long agentId, java.util.Collection<Long> ids) {
+        return (root, query, cb) -> cb.and(root.get("id").in(ids), root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW),
+                ownMember(agentId, root, query, cb));
+    }
+
+    /** 整体过户用：某个子帐户现在的全部会员（含已到期的） */
+    public static Specification<User> membersOfStaff(Long agentId, Long subId) {
+        return (root, query, cb) -> cb.and(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW),
+                heldBy(agentId, subId.toString(), root, query, cb));
     }
 
     private static Predicate openType(String type, Root<User> root, CriteriaQuery<?> query, CriteriaBuilder cb) {
@@ -171,12 +206,12 @@ public final class AgentSearchSpecifications {
         logs.select(l.get("userId"));
         if (bySub != null) {
             logs.where(cb.equal(l.get("agentId"), agentId), sub(l, cb, bySub));
-            return root.get("id").in(logs);
+            return cb.or(movedTo(root, cb, bySub.sub()), cb.and(cb.isNull(root.get("ownerSubAccountId")), root.get("id").in(logs)));
         }
         Long self = SubAccountContext.ownOnlySubId(agentId);
         if (self != null) {     // 「只能操作自己开通的」子帐户
             logs.where(cb.equal(l.get("agentId"), agentId), cb.equal(l.get("subAccountId"), self));
-            return root.get("id").in(logs);
+            return cb.or(movedTo(root, cb, self.toString()), cb.and(cb.isNull(root.get("ownerSubAccountId")), root.get("id").in(logs)));
         }
         logs.where(cb.equal(l.get("agentId"), agentId));
         Subquery<Long> codes = query.subquery(Long.class);
@@ -293,10 +328,13 @@ public final class AgentSearchSpecifications {
     }
 
     private static Predicate sub(Path<?> root, CriteriaBuilder cb, AgentSearchQuery q) {
-        Path<Long> id = root.get("subAccountId");
-        if (AgentSearchQuery.SUB_SELF.equals(q.sub())) return cb.isNull(id);
-        if (AgentSearchQuery.SUB_ANY.equals(q.sub())) return cb.isNotNull(id);
-        return cb.equal(id, q.subAccountId());
+        return staff(root.get("subAccountId"), cb, q.sub());
+    }
+
+    private static Predicate staff(Path<Long> id, CriteriaBuilder cb, String staff) {
+        if (AgentSearchQuery.SUB_SELF.equals(staff)) return cb.isNull(id);
+        if (AgentSearchQuery.SUB_ANY.equals(staff)) return cb.isNotNull(id);
+        return cb.equal(id, Long.valueOf(staff));
     }
 
     private static void addTime(List<Predicate> and, CriteriaBuilder cb, Path<LocalDateTime> field, AgentSearchQuery q) {

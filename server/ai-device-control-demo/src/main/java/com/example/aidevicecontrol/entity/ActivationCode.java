@@ -168,7 +168,7 @@ public class ActivationCode extends SubAccountStamped {
     public String getLevelName() {
         // ⭐ 2026-07-31 统一命名：与总后台/代理后台产品口径一致（1=高清 2=超清 3=超高清 4=超高帧）。
         //   本方法的返回值会出现在激活成功响应(levelName)/日志/配额不足提示里，客户端直接展示。
-        if (codeType != null && codeType == CODE_TYPE_DAILY_TRIAL && level != null && level >= 5) return "原画质测试";
+        if (codeType != null && codeType == CODE_TYPE_DAILY_TRIAL && level != null && level >= 5) return "原画质日试用";
         return level == null ? "未知" : com.example.aidevicecontrol.util.LevelNames.name(level);
     }
     

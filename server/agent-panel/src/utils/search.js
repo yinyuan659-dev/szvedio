@@ -63,6 +63,7 @@ export const CHANGE_TYPES = [
   { value: 'TRANSFER_IN', label: '移机转入' },
   { value: 'OWNER_OUT', label: '过户转出' },
   { value: 'OWNER_IN', label: '过户转入' },
+  { value: 'STAFF_MOVE', label: '子帐户过户' },
   { value: 'BAN', label: '封禁' },
   { value: 'UNBAN', label: '解封' }
 ]

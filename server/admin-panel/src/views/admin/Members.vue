@@ -62,6 +62,7 @@
             </span>
             <!-- 会员叠加的日试用：原等级和到期不变，到点自动没 -->
             <div v-if="row.trialCardExpireAt" style="color: #E6A23C; font-size: 12px">日试用到 {{ formatDate(row.trialCardExpireAt) }}</div>
+            <div v-if="row.trialFreeUntil" style="color: #E6A23C; font-size: 12px">不扣流量到 {{ formatDate(row.trialFreeUntil) }}</div>
           </template>
         </el-table-column>
         <el-table-column prop="deviceId" label="设备ID" width="150">

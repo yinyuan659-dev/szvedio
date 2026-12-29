@@ -37,10 +37,44 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     @Query("SELECT u FROM User u WHERE u.trialCardExpireAt <= :now")
     List<User> findExpiredTrialCards(@Param("now") java.time.LocalDateTime now);
 
+    /** 两种日试用混着叠的：不扣流量那段用完了、还没处理的 */
+    @Query("SELECT u FROM User u WHERE u.trialCardFreeUntil <= :now")
+    List<User> findTrialFreeEnded(@Param("now") java.time.LocalDateTime now);
+
+    /** 不扣流量那段用完：账号本身是日试用的，等级从原画质回到普通日试用的（会员叠加的本来就没动等级，不会碰到） */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE User u SET u.activationLevel = u.trialCardLevel WHERE u.id = :id AND u.trialCardFreeUntil <= :now "
+            + "AND u.activationLevel >= 5 AND u.trialCardLevel IS NOT NULL AND u.activationExpireAt = u.trialCardExpireAt")
+    int dropTrialFreeLevel(@Param("id") Long id, @Param("now") java.time.LocalDateTime now);
+
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE User u SET u.trialCardFreeUntil = NULL WHERE u.id = :id AND u.trialCardFreeUntil <= :now")
+    int clearTrialFree(@Param("id") Long id, @Param("now") java.time.LocalDateTime now);
+
+    /** 过户给同一个二级代理的某个子帐户：只改这一列，不整行存，免得盖掉同时在变的登录信息。必须在 @Transactional 内调用 */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE User u SET u.ownerSubAccountId = :subId WHERE u.id IN :ids")
+    int moveToStaff(@Param("ids") java.util.Collection<Long> ids, @Param("subId") Long subId);
+
+    /** 过户到二级代理 agentId 名下，归它的子帐户 subId（0 = 本人）。必须在 @Transactional 内调用 */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE User u SET u.ownerAgentId = :agentId, u.ownerSubAccountId = :subId WHERE u.id IN :ids")
+    int moveToAgent(@Param("ids") java.util.Collection<Long> ids, @Param("agentId") Long agentId, @Param("subId") Long subId);
+
+    /** 过户给某个子帐户的 PC 账号；没过户过、按操作记录算的见 PcActivationLogRepository.findLastOperatedUserIds */
+    @Query("SELECT u.id FROM User u WHERE u.ownerSubAccountId = :subId AND u.userType = com.example.aidevicecontrol.enums.UserType.VIP_CONTROL")
+    java.util.List<Long> findPcMovedToStaff(@Param("subId") Long subId);
+
+    /** 这些账号里没过户过的 */
+    @Query("SELECT u.id FROM User u WHERE u.id IN :ids AND u.ownerSubAccountId IS NULL")
+    java.util.List<Long> filterNeverMoved(@Param("ids") java.util.Collection<Long> ids);
+
     /** 只清日试用这两列，不整行回写；到期后又新开了一张的不会被清 */
     @org.springframework.transaction.annotation.Transactional
     @org.springframework.data.jpa.repository.Modifying
-    @Query("UPDATE User u SET u.trialCardLevel = NULL, u.trialCardExpireAt = NULL WHERE u.id = :id AND u.trialCardExpireAt <= :now")
+    @Query("UPDATE User u SET u.trialCardLevel = NULL, u.trialCardExpireAt = NULL, u.trialCardFreeUntil = NULL WHERE u.id = :id AND u.trialCardExpireAt <= :now")
     int clearExpiredTrialCard(@Param("id") Long id, @Param("now") java.time.LocalDateTime now);
 
     /** 积分扣费/发放用：行级写锁，防并发超扣。必须在 @Transactional 内调用。 */

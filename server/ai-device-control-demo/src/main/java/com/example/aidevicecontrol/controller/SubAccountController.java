@@ -5,6 +5,7 @@ import com.example.aidevicecontrol.entity.AgentSubAccount;
 import com.example.aidevicecontrol.repository.AgentRepository;
 import com.example.aidevicecontrol.security.SubAccountContext;
 import com.example.aidevicecontrol.service.AgentSubAccountService;
+import com.example.aidevicecontrol.service.AgentTransferService;
 import com.example.aidevicecontrol.service.LoginGuardService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +28,7 @@ public class SubAccountController {
 
     @Autowired private AgentSubAccountService service;
     @Autowired private AgentRepository agentRepository;
+    @Autowired private AgentTransferService agentTransferService;
     @Autowired private LoginGuardService loginGuardService;
 
     // ==================== iOS 管理端 ====================
@@ -118,7 +120,42 @@ public class SubAccountController {
         });
     }
 
+    /** 整体过户前看有多少会员 / PC 账号 */
+    @GetMapping("/api/agent/sub-accounts/{id}/handover")
+    public ResponseEntity<?> agentHandoverPreview(@PathVariable Long id) {
+        return run(() -> agentTransferService.handoverPreview(id, managerAgent().getId()));
+    }
+
+    /** 整体过户给自己名下的另一个子帐户。Body: { toId: 子帐户 id，0 = 二级代理本人, remark? } */
+    @PostMapping("/api/agent/sub-accounts/{id}/handover")
+    public ResponseEntity<?> agentHandover(@PathVariable Long id, @RequestBody Map<String, Object> body, HttpServletRequest req) {
+        return run(() -> {
+            Agent a = managerAgent();
+            return agentTransferService.handover(id, a.getId(), toId(body), remark(body),
+                    a.getNickname() != null ? a.getNickname() : a.getUsername(), loginGuardService.clientIp(req));
+        });
+    }
+
+    private static Long toId(Map<String, Object> body) {
+        Object v = body.get("toId");
+        return v == null || String.valueOf(v).isBlank() ? null : Long.valueOf(String.valueOf(v));
+    }
+
+    private static String remark(Map<String, Object> body) {
+        return body.get("remark") == null ? null : String.valueOf(body.get("remark"));
+    }
+
     // ==================== 总后台 ====================
+
+    @GetMapping("/api/admin/sub-accounts/{id}/handover")
+    public ResponseEntity<?> adminHandoverPreview(@PathVariable Long id) {
+        return run(() -> agentTransferService.handoverPreview(id, null));
+    }
+
+    @PostMapping("/api/admin/sub-accounts/{id}/handover")
+    public ResponseEntity<?> adminHandover(@PathVariable Long id, @RequestBody Map<String, Object> body, HttpServletRequest req) {
+        return run(() -> agentTransferService.handover(id, null, toId(body), remark(body), principal(), loginGuardService.clientIp(req)));
+    }
 
     @GetMapping("/api/admin/sub-accounts")
     public ResponseEntity<?> adminList(@RequestParam Long agentId) {

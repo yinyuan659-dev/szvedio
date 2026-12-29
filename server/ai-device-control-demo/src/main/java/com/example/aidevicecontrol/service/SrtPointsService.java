@@ -105,6 +105,7 @@ public class SrtPointsService {
     /** 真的还在日试用期：总后台把日试用账号的到期改长、当正式会员用的不算（激活码还是那张日试用码） */
     private boolean isDailyTrial(User user) {
         return isDailyCardAccount(user) && (user.getActivationTime() == null
+                || user.isTrialCardSameAsMember()      // 12-29 叠加出来的，超过 7 天也是日试用
                 || !user.getActivationExpireAt().isAfter(user.getActivationTime().plusDays(DAILY_TRIAL_MAX_DAYS)));
     }
 
@@ -129,20 +130,18 @@ public class SrtPointsService {
     }
 
     /**
-     * 能不能给这个账号开日试用（12-25：会员也能开，叠加在原会员上）。能 = null，不能 = 原因。
-     * 全部档位本来就能用的不让开，免得白扣一次配额 / 浪费一张码。
+     * 能不能给这个账号开日试用（12-25：会员也能开，叠加在原会员上；12-29：正在日试用的也能再开，时间往后加）。能 = null，不能 = 原因。
+     * 全部档位本来就能用的正式会员不让开，免得白扣一次配额 / 浪费一张码。
      */
     public String dailyTrialBlockReason(User user) {
-        if (user == null) return null;
-        if (user.isTrialCardActive()) return "该账号正在日试用，" + user.getTrialCardExpireAt().format(GIFT_TIME) + " 到期，到期后才能再开";
-        if (!user.isActivationValid()) return null;
-        if (isDailyTrial(user)) return "该账号正在日试用，" + user.getActivationExpireAt().format(GIFT_TIME) + " 到期，到期后才能再开";
-        if (wasLevel5(user)) return "该账号已经是" + user.getActivationLevelName() + "会员，全部功能都能用，不需要日试用";
-        if (DevicePlatform.isOtg(user.getDeviceId()) && OtgTrialService.otgLevel(user) >= 4) {
+        if (user == null || (!user.isActivationValid() && !user.isTrialCardActive())) return null;
+        if (isPaidLevel5(user)) return "该账号已经是" + user.getActivationLevelName() + "会员，全部功能都能用，不需要日试用";
+        if (DevicePlatform.isOtg(user.getDeviceId()) && (user.isOtgValid()
+                || (user.isActivationValid() && !isDailyTrial(user) && user.getActivationLevel() != null && user.getActivationLevel() >= 4))) {
             return "该账号已经是 OTG 专版最高等级，全部功能都能用，不需要日试用";
         }
         if (isSrtCodeActive(user) && (user.getSrtFullExpireAt() == null
-                || user.getSrtFullExpireAt().isAfter(LocalDateTime.now().plusHours(dailyTrialHours())))) {
+                || user.getSrtFullExpireAt().isAfter(trialEnd(user).plusHours(dailyTrialHours())))) {
             return "该账号以前开的 SRT码还没到期，全部档位都能用，不需要日试用";
         }
         return null;
@@ -152,18 +151,63 @@ public class SrtPointsService {
         return systemConfigService.getInt(SystemConfigService.DAILY_TRIAL_HOURS, 24);
     }
 
+    /** 现在的日试用到什么时候（账号本身是日试用的、会员叠加的都算）；没在日试用 = 现在 */
+    private LocalDateTime trialEnd(User user) {
+        LocalDateTime end = user.isTrialCardActive() ? user.getTrialCardExpireAt() : LocalDateTime.now();
+        return isDailyTrial(user) && user.getActivationExpireAt().isAfter(end) ? user.getActivationExpireAt() : end;
+    }
+
+    /** 开日试用要不要走叠加（{@link #openTrialCard}）：已开通的会员、正在日试用的都是；其余是第一次开，写在账号本身上 */
+    public static boolean opensAsCard(User user) { return user.isActivationValid() || user.isTrialCardActive(); }
+
     /**
-     * 会员叠加日试用：只记日试用的等级和到期，原来的等级、开通时间、到期时间、激活码都不动（归属、谁开通的也就不变）。
-     * 第 5 级 = 不扣流量；1~4 级 = 送流量、照常扣，和没开通的人开日试用一样。调用方先过 {@link #dailyTrialBlockReason}，负责保存 user。
+     * 叠加日试用。会员：只记日试用的等级和到期，原来的等级、开通时间、到期时间、激活码都不动（归属、谁开通的也就不变）。
+     * 正在日试用的（12-29）：时间接在后面加。两种可以混着叠，总时间相加：
+     *   原画质日试用（第 5 级，不扣流量）排在前面先用，普通日试用（1~4 级，送流量、照常扣）接在后面，谁也不会被盖掉；
+     *   送的流量也累加，跟着最后的到期时间走。
+     * 账号本身就是日试用的，到期时间一起往后推（手机、PC 都按它算剩余时间），等级跟着现在用的那种走。
+     * 调用方先过 {@link #dailyTrialBlockReason}，负责保存 user。
      * @return 送了多少 MB
      */
     public long openTrialCard(User user, int level, String via) {
-        LocalDateTime expire = LocalDateTime.now().plusHours(dailyTrialHours());
-        user.setTrialCard(level, expire);
-        long giftMb = giftDailyCard(user, level >= 5, expire, via);
-        logger.info("[日卡] 会员叠加日试用：{} 原等级 {} 到期 {} 不变，日试用等级 {} 到 {}（{}），赠送 {}", user.getUsername(),
-                user.getActivationLevel(), user.getActivationExpireAt(), level, expire, via, gbText(giftMb));
+        LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        int hours = dailyTrialHours();
+        boolean base = isDailyTrial(user), card = user.isTrialCardActive(), stacking = base || card, free = level >= 5;
+        // 原来的：到什么时候、不扣流量到什么时候、普通日试用的等级（没有 = 0）
+        LocalDateTime end = stacking ? trialEnd(user) : now;
+        Integer oldLevel = card ? user.getTrialCardLevel() : base ? user.getActivationLevel() : null;
+        boolean oldAllFree = oldLevel != null && oldLevel >= 5;
+        LocalDateTime freeUntil = oldAllFree ? end : card && user.getTrialCardFreeUntil() != null && user.getTrialCardFreeUntil().isAfter(now)
+                ? user.getTrialCardFreeUntil() : now;
+        int normal = oldLevel == null || oldAllFree ? 0 : oldLevel;
+
+        LocalDateTime expire = end.plusHours(hours).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        if (free) freeUntil = freeUntil.plusHours(hours); else normal = Math.max(normal, level);
+        user.setTrialCard(normal == 0 ? 5 : normal, expire, normal == 0 || !freeUntil.isAfter(now) ? null : freeUntil);
+
+        if (base) {
+            user.setActivationExpireAt(expire);
+            user.setActivationLevel(user.trialCardLevelNow());
+            LocalDateTime full = user.getSrtFullExpireAt();
+            // 跟着日试用开的原画质标记一起往后推；以前单独开的、更晚到期的 SRT码 不动
+            if (user.getSrtFullActivated() == 1 && full != null && !full.isAfter(expire)) {
+                user.setSrtFullExpireAt(expire);
+                user.setSrtFullFree(normal == 0 ? 1 : 0);
+            }
+        }
+        long giftMb = base && !DevicePlatform.supportsSrtFull(user.getDeviceId()) ? 0
+                : stacking ? addGift(user, free, expire, via) : giftDailyCard(user, free, expire, via);
+        logger.info("[日卡] {}日试用：{} 会员等级 {} 到期 {}，日试用到 {}{}（{}），赠送 {}", stacking ? "再叠加" : "会员叠加", user.getUsername(),
+                user.getActivationLevel(), user.getActivationExpireAt(), expire,
+                user.getTrialCardFreeUntil() != null ? "，其中不扣流量到 " + user.getTrialCardFreeUntil() : "", via, gbText(giftMb));
         return giftMb;
+    }
+
+    /** 开完日试用给人看的话：到什么时候，两种混着叠的说清楚哪段不扣流量 */
+    public static String trialText(User user) {
+        return "全部档位可用到 " + user.getTrialCardExpireAt().format(GIFT_TIME)
+                + (user.getTrialCardFreeUntil() != null ? "，其中不扣流量到 " + user.getTrialCardFreeUntil().format(GIFT_TIME)
+                : user.isTrialCardFreeNow() ? "，不扣流量" : "");
     }
 
     /** 以前单独开的 SRT码（App 输码 / 后台手动开）还没到期。跟着原画质 / 日卡开的（srtFullFree=0）不算，那些看会员状态 */
@@ -196,9 +240,11 @@ public class SrtPointsService {
      */
     public boolean isTrafficFree(User user) {
         if (!isSrtFullUsable(user)) return false;
-        if (user.isTrialCardActive() && user.getTrialCardLevel() != null && user.getTrialCardLevel() >= 5) return true;
+        if (user.isTrialCardActive()) {
+            if (user.isTrialCardFreeNow()) return true;
+            if (isDailyTrial(user) || !isSrtCodeActive(user)) return false;
+        }
         if (isDailyTrial(user)) return user.getActivationLevel() != null && user.getActivationLevel() >= 5;
-        if (user.isTrialCardActive() && !isSrtCodeActive(user)) return false;
         return !wasLevel5(user);
     }
 
@@ -518,6 +564,18 @@ public class SrtPointsService {
         return giftMb;
     }
 
+    /** 日试用叠加时：普通的再送一份，和上一张没用完的加在一起；赠送的到期跟着日试用往后推 */
+    private long addGift(User user, boolean test, LocalDateTime expire, String via) {
+        revokeGift(user, true);
+        long left = user.srtGiftValidMb(), giftMb = test ? 0 : SrtTrafficConfig.gbToMb(trafficConfig.dailyCardGiftGb());
+        if (left + giftMb <= 0) return 0;
+        user.setSrtGiftMb(left + giftMb);
+        user.setSrtGiftExpireAt(expire);
+        if (giftMb > 0) writeLog(PointsLog.OWNER_USER, user.getId(), user.getUsername(), giftMb, ownMb(user), PointsLog.BIZ_GRANT,
+                "日试用叠加赠送（" + via + "，" + expire.format(GIFT_TIME) + " 到期作废）", null, PointsLog.OP_SYSTEM, null, "system");
+        return giftMb;
+    }
+
     /** 日卡送流量：原画质测试（第 5 级）不送；上一张日卡剩的作废，这张重新给一份，到期跟这张日卡 */
     private long giftDailyCard(User user, boolean test, LocalDateTime dayExpire, String via) {
         // 上一张日卡送的：到期的作废；万一还没到期（正常开不了第二张）也作废，这张重新算
@@ -624,7 +682,7 @@ public class SrtPointsService {
 
         // 叠加的日试用跟着会员走（B 自己也有就留晚到期的那张）；A 清掉
         if (from.isTrialCardActive() && (!to.isTrialCardActive() || from.getTrialCardExpireAt().isAfter(to.getTrialCardExpireAt()))) {
-            to.setTrialCard(from.getTrialCardLevel(), from.getTrialCardExpireAt());
+            to.setTrialCard(from.getTrialCardLevel(), from.getTrialCardExpireAt(), from.getTrialCardFreeUntil());
         }
         from.setTrialCard(null, null);
 

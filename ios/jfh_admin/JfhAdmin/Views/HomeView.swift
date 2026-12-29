@@ -51,13 +51,7 @@ struct HomeView: View {
     var body: some View {
         List {
             Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(auth.displayName).font(.title3.bold())
-                    Text(auth.isAgent ? "二级代理" : "子帐户 · 所属二级代理 \(auth.agentName)")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-                .padding(.vertical, 4)
+                Text(auth.displayName).font(.title3.bold()).padding(.vertical, 4)
                 if !auth.isAgent { InfoRow("操作范围", auth.scopeText) }
             }
 
@@ -88,6 +82,9 @@ struct HomeView: View {
     @ViewBuilder
     private var actions: some View {
         Section("功能") {
+            if auth.canTransferOwner {
+                NavigationLink(destination: OwnerTransferPickView()) { Label("过户", systemImage: "arrowshape.turn.up.right") }
+            }
             if auth.can("canActivateMembers") {
                 NavigationLink(destination: ActivateView(member: nil)) { Label("开通会员", systemImage: "person.badge.plus") }
             }

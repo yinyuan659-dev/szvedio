@@ -75,9 +75,15 @@ public class AgentMemberDTO {
         boolean srtCode = com.example.aidevicecontrol.service.SrtPointsService.isSrtCodeActive(user);
         dto.setSrtFullActivated(srtCode ? 1 : 0);
         dto.setSrtFullExpireAt(srtCode ? user.getSrtFullExpireAt() : null);
-        dto.trialCardExpireAt = user.isTrialCardActive() ? user.getTrialCardExpireAt() : null;
+        dto.trialCardExpireAt = user.trialCardShownUntil();
+        dto.trialFreeUntil = user.trialFreeShownUntil();
         return dto;
     }
+
+    /** 两种日试用混着叠时，其中不扣流量到什么时候；没有 = 空 */
+    private LocalDateTime trialFreeUntil;
+
+    public LocalDateTime getTrialFreeUntil() { return trialFreeUntil; }
 
     public LocalDateTime getTrialCardExpireAt() { return trialCardExpireAt; }
     public boolean isCanDailyTrial() { return canDailyTrial; }
@@ -173,6 +179,12 @@ public class AgentMemberDTO {
 
     public Integer getOpenLevel() { return openLevel; }
     public void setOpenLevel(Integer v) { this.openLevel = v; }
+
+    /** 子帐户之间过户过的：现在归谁；没过户过 = 空（就是开通的人） */
+    private String heldBy;
+
+    public String getHeldBy() { return heldBy; }
+    public void setHeldBy(String v) { this.heldBy = v; }
 
     public String getOpenedBy() { return openedBy; }
     public void setOpenedBy(String v) { this.openedBy = v; }

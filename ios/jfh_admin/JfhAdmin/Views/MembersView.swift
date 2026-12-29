@@ -38,7 +38,7 @@ struct MembersView: View {
             }
         }
         .sheet(isPresented: $filtering) {
-            FilterSheet(items: [.keywordField, .platform, .level(zero: "未开通"), .openType, .banned], timeFields: FilterItem.timeFields, value: filter) { value in
+            FilterSheet(items: [.keywordField, .platform, .level(zero: "未开通"), .openType, .banned], timeFields: FilterItem.timeFields, subTitle: "现在归谁", value: filter) { value in
                 filter = value
                 search()
             }
@@ -99,8 +99,14 @@ struct MemberRow: View {
             if let trial = member.trialCardExpireAt {
                 Text("日试用到 " + Format.time(trial)).font(.footnote).foregroundColor(.orange)
             }
+            if let free = member.trialFreeUntil {
+                Text("不扣流量到 " + Format.time(free)).font(.footnote).foregroundColor(.orange)
+            }
             if let name = member.openedBy {
                 Text("谁开通的：" + name).font(.footnote).foregroundColor(.secondary).lineLimit(1)
+            }
+            if let name = member.heldBy {
+                Text("现在归：" + name).font(.footnote).foregroundColor(.secondary).lineLimit(1)
             }
             Text("账号所属人备注：" + (member.ownerRemark ?? "-")).font(.footnote).foregroundColor(.secondary).lineLimit(2)
             Text("备注：" + (member.remark ?? "-")).font(.footnote).foregroundColor(.secondary).lineLimit(2)
@@ -132,8 +138,10 @@ struct MemberDetailView: View {
                 InfoRow("开通时间", member.activated ? Format.time(member.openedAt) : "-")
                 InfoRow("到期时间", member.activated ? Format.time(member.expireAt) : "-")
                 if let trial = member.trialCardExpireAt { InfoRow("日试用", Format.time(trial) + " 到期，之后回到原等级") }
+                if let free = member.trialFreeUntil { InfoRow("其中不扣流量到", Format.time(free)) }
                 InfoRow("开通方式", member.openText)
                 InfoRow("谁开通的", member.openedBy)
+                if let name = member.heldBy { InfoRow("现在归", name) }
                 if member.srtCode { InfoRow("SRT码", member.srtCodeExpireAt.map { Format.time($0) + " 到期" } ?? "永久") }
                 InfoRow("流量", Format.gb(member.points))
                 InfoRow("日试用次数", "\(member.dailyTrialCount)")
@@ -206,7 +214,7 @@ struct MemberDetailView: View {
                     NavigationLink("移机记录", destination: TransferChainView(userId: member.id))
                 }
                 if member.canTransferOwner {
-                    NavigationLink("过户", destination: OwnerTransferView(member: member, onDone: changed))
+                    NavigationLink("过户", destination: OwnerTransferView(ids: [member.id], member: member, onDone: changed))
                 }
                 if member.canBan {
                     if member.banned {
@@ -408,51 +416,206 @@ struct TextEditorSheet: View {
     }
 }
 
-/// 过户：把自己名下的会员转给别的二级代理。对方帐户只能手动输入，不列出其他代理
+/// 过户第一步：搜索、选人（点一下选一个，可以选很多个，也可以全选），选好再填过给谁
+struct OwnerTransferPickView: View {
+    @EnvironmentObject private var auth: AuthStore
+    @StateObject private var pager = Pager<Member>()
+    @StateObject private var runner = ActionRunner()
+    @State private var keyword = ""
+    @State private var searched = ""
+    @State private var sub = ""
+    /// 换搜索条件不清空，可以搜一批选一批
+    @State private var selected: Set<Int> = []
+    /// 当前条件下的全部会员，点过「全选」才有
+    @State private var all: Set<Int>?
+    @State private var loaded = false
+    /// 过户完回来再刷新
+    @State private var stale = false
+
+    private var allSelected: Bool {
+        guard let all = all, !all.isEmpty else { return false }
+        return all.isSubset(of: selected)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if auth.isAgent { StaffBar(selected: $sub).padding(.horizontal, 16).padding(.vertical, 8) }
+            PagedList(pager: pager, emptyText: searched.isEmpty ? "名下没有会员" : "没有找到“\(searched)”") { member in
+                Button { toggle(member.id) } label: { row(member) }.buttonStyle(.plain)
+            }
+            bottomBar
+        }
+        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: "昵称 / 设备号 / 备注 / 所属人")
+        .onSubmit(of: .search) { search() }
+        .onChange(of: keyword) { value in
+            if value.isEmpty && !searched.isEmpty { search() }
+        }
+        .onChange(of: sub) { _ in search() }
+        .navigationTitle("过户")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button(allSelected ? "取消全选" : "全选") { toggleAll() }.disabled(pager.total == 0)
+            }
+        }
+        .feedback(runner)
+        .onAppear {
+            if !loaded || stale {
+                if stale { selected = [] }
+                loaded = true
+                stale = false
+                search()
+            }
+        }
+    }
+
+    private func row(_ member: Member) -> some View {
+        let on = selected.contains(member.id)
+        return HStack(spacing: 12) {
+            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundColor(on ? .accentColor : .secondary)
+            MemberRow(member: member)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var bottomBar: some View {
+        HStack {
+            Text("已选 \(selected.count) 个")
+            if !selected.isEmpty { Button("清空") { selected = [] } }
+            Spacer()
+            NavigationLink(destination: OwnerTransferView(ids: Array(selected), member: nil, onDone: finished)) {
+                Text("下一步").fontWeight(.semibold)
+            }
+            .disabled(selected.isEmpty)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func toggle(_ id: Int) {
+        if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
+    }
+
+    private var conditions: [String: String] {
+        var query: [String: String] = [:]
+        if !searched.isEmpty { query["keyword"] = searched }
+        if !sub.isEmpty { query["sub"] = sub }
+        return query
+    }
+
+    /// 全选的是当前搜索条件下的全部，不只是已经滑出来的
+    private func toggleAll() {
+        if allSelected, let all = all {
+            selected.subtract(all)
+            return
+        }
+        let query = conditions
+        runner.run {
+            let json = try await APIClient.shared.get("/agent/owner-transfer/ids", query)
+            let ids = Set(json["ids"].array.map { $0.int })
+            all = ids
+            selected.formUnion(ids)
+            return nil
+        }
+    }
+
+    private func finished() { stale = true }
+
+    private func search() {
+        searched = keyword.trimmed
+        all = nil
+        let query = conditions
+        Task {
+            await pager.start { page, size in
+                let json = try await APIClient.shared.get("/agent/owner-transfer/members", paged: query, page, size)
+                return (json["content"].array.map { Member($0) }, json["totalElements"].int)
+            }
+        }
+    }
+}
+
+/// 过户第二步：过给谁。自己的子帐户直接选；别的二级代理（或它的子帐户）只能手动输入帐户，不列出其他代理
 struct OwnerTransferView: View {
+    @EnvironmentObject private var auth: AuthStore
     @Environment(\.dismiss) private var dismiss
     @StateObject private var runner = ActionRunner()
     @State private var account = ""
     @State private var remark = ""
-    /// 后端按输入的帐户查到的对方
+    @State private var staff: [FilterOption] = []
+    /// 后端按帐户查到的对方
     @State private var target: JSON?
-    let member: Member
+    let ids: [Int]
+    /// 从会员详情进来的才有
+    let member: Member?
     let onDone: () -> Void
+
+    private var who: String { return member?.nickname ?? "选中的 \(ids.count) 个会员" }
 
     var body: some View {
         Form {
             Section("会员") {
-                InfoRow("昵称", member.nickname)
-                PlatformRow(name: member.platform)
-                InfoRow("等级", member.levelText)
-                InfoRow("账号所属人备注", member.ownerRemark)
+                if let member = member {
+                    InfoRow("昵称", member.nickname)
+                    PlatformRow(name: member.platform)
+                    InfoRow("等级", member.levelText)
+                    InfoRow("账号所属人备注", member.ownerRemark)
+                } else {
+                    InfoRow("已选", "\(ids.count) 个")
+                }
+            }
+            if !staff.isEmpty {
+                Section {
+                    Picker("自己的子帐户", selection: Binding(get: { staff.contains { $0.value == account } ? account : "" }, set: { account = $0 })) {
+                        Text("请选择").tag("")
+                        ForEach(staff) { item in Text(item.label).tag(item.value) }
+                    }
+                } footer: {
+                    Text("会员还在你名下，只是换成这个子帐户来管。")
+                }
+            }
+            if auth.can("permOwnerTransfer") {
+                Section {
+                    TextField(auth.isAgent ? "别的二级代理的帐户，或它的子帐户" : "对方的帐户", text: $account).plainInput()
+                } footer: {
+                    Text("填对方登录用的帐户，不是昵称。过给别的二级代理后，会员不再在\(auth.isAgent ? "你" : "你们")名下，自己不能撤回。")
+                }
             }
             Section {
-                TextField("对方的二级代理帐户", text: $account).plainInput()
                 TextField("备注，可不填", text: $remark)
-            } header: {
-                Text("过户给")
             } footer: {
-                Text("填对方登录用的帐户，不是昵称，也不是子帐户。过户后该会员归对方，不再在你名下，你自己不能撤回。等级、到期时间、流量和备注都不变。")
+                Text("等级、到期时间、流量和会员的备注都不变。")
             }
             Section {
                 SubmitButton(title: "下一步", disabled: account.trimmed.isEmpty) { check() }
             }
         }
-        .navigationTitle("过户")
+        .navigationTitle("过户给")
         .navigationBarTitleDisplayMode(.inline)
         .feedback(runner)
+        .task { await loadStaff() }
+    }
+
+    private func loadStaff() async {
+        guard auth.canManageSubAccounts, staff.isEmpty,
+              let json = try? await APIClient.shared.get("/agent/sub-account-options") else { return }
+        let subs = json.array.filter { $0["enabled"].bool }.map { FilterOption($0["username"].text, $0["name"].text) }
+        guard !subs.isEmpty, let me = auth.profile?["username"].string else { return }
+        staff = subs + [FilterOption(me, "二级代理本人（收回来）")]
     }
 
     /// 先让后端核对帐户，把对方昵称亮出来确认，防止输错一个字过给别人
     private func check() {
-        guard remark.trimmed.count <= 200 else {
-            runner.warn("备注最多 200 个字")
+        guard remark.trimmed.count <= 100 else {
+            runner.warn("备注最多 100 个字")
             return
         }
         let query = ["account": account.trimmed]
         runner.run {
-            target = try await APIClient.shared.get("/agent/members/\(member.id)/owner-transfer", query)
+            target = try await APIClient.shared.get("/agent/owner-transfer/target", query)
             return nil
         } after: {
             confirm()
@@ -460,18 +623,20 @@ struct OwnerTransferView: View {
     }
 
     private func confirm() {
-        guard let username = target?["username"].string else { return }
-        let nickname = target?["nickname"].string ?? username
-        let name = nickname == username ? username : "\(nickname)（\(username)）"
-        runner.ask("把 \(member.nickname) 过户给 \(name)？",
-                   message: "过户后就不在你名下了，你自己不能撤回。",
-                   button: "确认过户", destructive: true) { submit(username) }
+        guard let t = target, let username = t["username"].string else { return }
+        let nickname = t["nickname"].string ?? username
+        var name = nickname == username ? username : "\(nickname)（\(username)）"
+        let inside = t["sameAgent"].bool
+        if t["subAccount"].bool { name = (inside ? "子帐户 " : "\(t["agentName"].text) 的子帐户 ") + name }
+        runner.ask("把 \(who) 过户给 \(name)？",
+                   message: inside ? "会员还在二级代理名下，以后归对方管。" : "过户后就不在\(auth.isAgent ? "你" : "你们")名下了，自己不能撤回。",
+                   button: "确认过户", destructive: !inside) { submit(username) }
     }
 
     private func submit(_ username: String) {
-        let body: [String: Any] = ["account": username, "remark": remark.trimmed]
+        let body: [String: Any] = ["ids": ids, "account": username, "remark": remark.trimmed]
         runner.run {
-            let json = try await APIClient.shared.post("/agent/members/\(member.id)/owner-transfer", body)
+            let json = try await APIClient.shared.post("/agent/owner-transfer", body)
             return json["message"].string ?? "过户成功"
         } after: {
             // 等用户看完提示再通知上一页刷新：刷新后「过户」入口就没了，会把这页直接弹回去

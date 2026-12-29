@@ -244,7 +244,7 @@ struct SubAccountsView: View {
             case .create:
                 SubAccountEditView(existing: nil, permissions: initialPermissions) { Task { await load() } }
             case .edit(let row):
-                SubAccountEditView(existing: row, permissions: row.permissions) { Task { await load() } }
+                SubAccountEditView(existing: row, others: rows.filter { $0.id != row.id && $0.enabled }, permissions: row.permissions) { Task { await load() } }
             }
         }
         .feedback(runner)
@@ -307,6 +307,8 @@ struct SubAccountEditView: View {
     @StateObject private var runner = ActionRunner()
 
     private let existing: SubAccount?
+    /// 其他子帐户，整体过户时选
+    private let others: [SubAccount]
     private let onChanged: () -> Void
 
     @State private var username: String
@@ -320,8 +322,9 @@ struct SubAccountEditView: View {
     @State private var editor: TextEditorSheet.Content?
 
     /// 初始值在这里给，不放 onAppear：从选择页返回时 onAppear 会再触发，会把没保存的修改冲掉
-    init(existing: SubAccount?, permissions: [String: Int], onChanged: @escaping () -> Void) {
+    init(existing: SubAccount?, others: [SubAccount] = [], permissions: [String: Int], onChanged: @escaping () -> Void) {
         self.existing = existing
+        self.others = others
         self.onChanged = onChanged
         _username = State(initialValue: existing?.username ?? "")
         _nickname = State(initialValue: existing?.nickname ?? "")
@@ -369,6 +372,9 @@ struct SubAccountEditView: View {
 
                 if isEdit {
                     Section {
+                        if let from = existing {
+                            NavigationLink("会员整体过户", destination: HandoverView(from: from, targets: others))
+                        }
                         Button("重置密码", action: resetPassword)
                         Button("删除子帐户", role: .destructive, action: remove)
                     }
@@ -467,12 +473,88 @@ struct SubAccountEditView: View {
     }
 
     private func remove() {
-        runner.ask("删除子帐户 \(username)？", message: "删除后不能恢复，已开通的会员和以前的操作日志不受影响。", button: "删除", destructive: true) {
+        runner.ask("删除子帐户 \(username)？", message: "删除后不能恢复。会员还在你名下，要交给别的子帐户管，请先用「会员整体过户」。以前的操作日志保留。", button: "删除", destructive: true) {
             guard let s = existing else { return }
             runner.run {
                 try await APIClient.shared.delete("/agent/sub-accounts/\(s.id)")
                 return "已删除"
             } after: { onChanged(); dismiss() }
         }
+    }
+}
+
+/// 把一个子帐户的会员和 PC 账号整体过给另一个子帐户（员工离职交接用）
+struct HandoverView: View {
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var runner = ActionRunner()
+    /// "" = 没选，"0" = 二级代理本人
+    @State private var toId = ""
+    @State private var remark = ""
+    @State private var preview: JSON?
+    @State private var errorText: String?
+    let from: SubAccount
+    let targets: [SubAccount]
+
+    private var options: [FilterOption] {
+        return targets.map { s in FilterOption("\(s.id)", s.nickname.map { "\($0)（\(s.username)）" } ?? s.username) } + [FilterOption("0", "二级代理本人")]
+    }
+
+    private var isEmpty: Bool { return preview.map { $0["members"].int + $0["pcAccounts"].int == 0 } ?? true }
+
+    var body: some View {
+        Form {
+            Section("从") {
+                InfoRow("子帐户", from.nickname ?? from.username)
+                if let p = preview {
+                    InfoRow("会员（含已到期）", "\(p["members"].int) 个")
+                    InfoRow("PC 账号", "\(p["pcAccounts"].int) 个")
+                } else if let text = errorText {
+                    Text(text).foregroundColor(.secondary)
+                } else {
+                    ProgressView()
+                }
+            }
+            Section {
+                Picker("过户给", selection: $toId) {
+                    Text("请选择").tag("")
+                    ForEach(options) { item in Text(item.label).tag(item.value) }
+                }
+                TextField("备注，可不填", text: $remark)
+            } footer: {
+                Text("会员还在你名下，只是换人管。等级、到期时间、流量、备注和以前的日志都不变。只想过一部分，用首页的「过户」。")
+            }
+            Section {
+                SubmitButton(title: "整体过户", disabled: toId.isEmpty || isEmpty) { confirm() }
+            }
+        }
+        .navigationTitle("会员整体过户")
+        .navigationBarTitleDisplayMode(.inline)
+        .feedback(runner)
+        .task { await load() }
+    }
+
+    private func load() async {
+        do {
+            preview = try await APIClient.shared.get("/agent/sub-accounts/\(from.id)/handover")
+            errorText = nil
+        } catch is CancellationError {
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func confirm() {
+        let name = options.first { $0.value == toId }?.label ?? ""
+        runner.ask("把 \(from.nickname ?? from.username) 的全部会员过户给 \(name)？",
+                   message: "会员 \(preview?["members"].int ?? 0) 个，PC 账号 \(preview?["pcAccounts"].int ?? 0) 个。过完会和对方原有的会员合在一起，不能自动拆回来。",
+                   button: "确认过户", destructive: true) { submit() }
+    }
+
+    private func submit() {
+        let body: [String: Any] = ["toId": Int(toId) ?? 0, "remark": remark.trimmed]
+        runner.run {
+            let json = try await APIClient.shared.post("/agent/sub-accounts/\(from.id)/handover", body)
+            return json["message"].string ?? "已过户"
+        } after: { dismiss() }
     }
 }

@@ -694,8 +694,8 @@ public class DeviceBindingService {
                 bindingInfo.put("activationRemainingSeconds", remainingSeconds);
                 if (deviceUser.isTrialCardOnly()) {   // 原会员到期了、叠加的日试用还没到期 → 按日试用显示
                     bindingInfo.put("activated", true);
-                    if (otgLevel == 0) bindingInfo.put("activationLevel", deviceUser.getTrialCardLevel());
-                    bindingInfo.put("activationLevelName", com.example.aidevicecontrol.util.LevelNames.name(deviceUser.getTrialCardLevel()));
+                    if (otgLevel == 0) bindingInfo.put("activationLevel", deviceUser.trialCardLevelNow());
+                    bindingInfo.put("activationLevelName", com.example.aidevicecontrol.util.LevelNames.name(deviceUser.trialCardLevelNow()));
                     bindingInfo.put("isDailyTrial", true);
                     bindingInfo.put("activationRemainingSeconds", Math.max(0, java.time.Duration.between(
                             LocalDateTime.now(), deviceUser.getTrialCardExpireAt()).getSeconds()));
@@ -1073,7 +1073,7 @@ public class DeviceBindingService {
                     level = 0;
                 }
                 if (deviceUser.isTrialCardOnly()) {   // 原会员到期了、叠加的日试用还没到期
-                    level = deviceUser.getTrialCardLevel();
+                    level = deviceUser.trialCardLevelNow();
                     activeAndValid = true;
                 }
                 if (OtgTrialService.isOtgDeviceId(deviceId)) level = Math.max(level, OtgTrialService.otgLevel(deviceUser));

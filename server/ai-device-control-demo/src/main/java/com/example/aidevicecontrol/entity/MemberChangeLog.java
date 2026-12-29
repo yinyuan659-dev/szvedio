@@ -272,6 +272,15 @@ public class MemberChangeLog extends SubAccountStamped {
         return log;
     }
 
+    /** 同一个二级代理名下，会员从一个子帐户换到另一个子帐户 */
+    public static MemberChangeLog staffMove(Long userId, String username, Long agentId, String operatorName, boolean byAdmin,
+                                            String text, String ipAddress) {
+        MemberChangeLog log = ownerTransfer(userId, username, true, agentId, operatorName, text, ipAddress);
+        log.changeType = "STAFF_MOVE";
+        if (byAdmin) log.operatorType = "ADMIN";
+        return log;
+    }
+
     // 与 PC 端 / 代理后台档位名一致：0=试用 1=高清 2=超清 3=超高清 4=超高帧 5=超超高帧（名字总后台可改）
     private static String getLevelName(Integer level) {
         if (level == null || level == 0) return "试用";

@@ -31,10 +31,10 @@
                 <el-radio :value="2">{{ form.codeType === 4 ? 'OTG-2 ' : '' }}超清 <el-tag size="small" type="info">等级2</el-tag></el-radio>
                 <el-radio :value="3">{{ form.codeType === 4 ? 'OTG-3 ' : '' }}超高清 <el-tag size="small" type="success">等级3</el-tag></el-radio>
                 <el-radio :value="4">{{ form.codeType === 4 ? 'OTG-4 ' : '' }}超高帧 <el-tag size="small" type="warning">等级4</el-tag></el-radio>
-                <el-radio v-if="form.codeType !== 4" :value="5">{{ form.codeType === 3 ? '原画质测试' : LEVEL_NAMES[5] }} <el-tag size="small" type="danger">等级5</el-tag></el-radio>
+                <el-radio v-if="form.codeType !== 4" :value="5">{{ form.codeType === 3 ? '原画质日试用' : LEVEL_NAMES[5] }} <el-tag size="small" type="danger">等级5</el-tag></el-radio>
               </el-radio-group>
               <div v-if="form.codeType === 3" class="tip" style="margin-left: 0;">
-                日卡都解锁 1920×1440 / 2K / 4K（到期跟日卡）：原画质测试 = 不扣流量、不送；高清~超高帧日卡送流量（总后台可调，默认 50GB），推流照常扣。
+                日卡都解锁 1920×1440 / 2K / 4K（到期跟日卡）：原画质日试用 = 不扣流量、不送；高清~超高帧日卡送流量（总后台可调，默认 50GB），推流照常扣。
               </div>
               <div v-if="form.codeType === 4" class="tip" style="margin-left: 0;">OTG码只能在 OTG 专版 App 上开通，普通激活码不能开 OTG。</div>
             </el-form-item>
@@ -256,7 +256,7 @@ const getCodeTypeName = (codeType, level) => {
   }
   switch (codeType) {
     case 1: return '普通激活码'
-    case 3: return level >= 5 ? '原画质测试码' : '日试用码'
+    case 3: return level >= 5 ? '原画质日试用码' : '日试用码'
     case 4: return 'OTG-' + level + '码'
     case 6: return 'OTG-' + level + '升级码'
     default: return '激活码'

@@ -40,9 +40,10 @@
       <el-table-column label="备注" min-width="110" show-overflow-tooltip>
         <template #default="{ row }">{{ row.remark || '-' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="270" fixed="right">
+      <el-table-column label="操作" width="340" fixed="right">
         <template #default="{ row }">
           <el-button size="small" type="primary" link @click="openEdit(row)">编辑 / 权限</el-button>
+          <el-button size="small" type="primary" link @click="openHandover(row)">整体过户</el-button>
           <el-button size="small" type="warning" link @click="resetPassword(row)">重置密码</el-button>
           <el-button size="small" :type="row.status === 1 ? 'danger' : 'success'" link @click="toggleStatus(row)">
             {{ row.status === 1 ? '禁用' : '启用' }}
@@ -85,16 +86,41 @@
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 员工离职交接：一个子帐户的会员和 PC 账号整体过给另一个 -->
+    <el-dialog v-model="handover.visible" title="会员整体过户" width="480px" append-to-body>
+      <el-form label-width="90px" @submit.prevent>
+        <el-form-item label="从">{{ nameOf(handover.from) }}</el-form-item>
+        <el-form-item label="数量">
+          <span v-if="handover.preview">会员 {{ handover.preview.members }} 个（含已到期），PC 账号 {{ handover.preview.pcAccounts }} 个</span>
+          <span v-else class="tip">查询中…</span>
+        </el-form-item>
+        <el-form-item label="过户给" required>
+          <el-select v-model="handover.toId" placeholder="请选择" filterable style="width: 100%">
+            <el-option v-for="s in handoverTargets" :key="s.id" :value="s.id" :label="nameOf(s)" />
+            <el-option :value="0" label="二级代理本人" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="handover.remark" maxlength="100" show-word-limit placeholder="可不填，记在会员变更日志里" />
+        </el-form-item>
+      </el-form>
+      <el-alert type="info" :closable="false" show-icon>会员还在二级代理名下，只是换人管。等级、到期时间、流量、备注和以前的日志都不变。</el-alert>
+      <template #footer>
+        <el-button @click="handover.visible = false">取消</el-button>
+        <el-button type="warning" :loading="handover.saving" :disabled="handover.toId === null || !handoverCount" @click="submitHandover">整体过户</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { LEVEL_NAMES } from '@/utils/levels'
-import { ref, reactive, watch } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const props = defineProps({
-  // { list(), create(data), update(id, data), resetPassword(id, data), remove(id) }
+  // { list(), create(data), update(id, data), resetPassword(id, data), remove(id), handoverPreview(id), handover(id, data) }
   api: { type: Object, required: true },
   // 换一个二级代理时重新加载
   agentId: { type: [Number, String], default: null }
@@ -116,7 +142,7 @@ const GROUPS = [
     { key: 'canBanMembers', label: '封禁会员' },
     { key: 'canResetMembers', label: '重置密码' },
     { key: 'canViewMemberPassword', label: '查看密码' },
-    { key: 'permOwnerTransfer', label: '过户', hint: '把名下会员转给别的二级代理，过完就不归你了' }
+    { key: 'permOwnerTransfer', label: '过户', hint: '把名下会员过给别的二级代理或子帐户，过完就不归他了' }
   ] },
   { title: '移机', items: [
     { key: 'canTransfer', label: '执行移机', hint: '扣二级代理的移机配额' },
@@ -228,6 +254,37 @@ const resetPassword = async (row) => {
   } catch (e) { /* 已提示 */ }
 }
 
+const nameOf = (s) => (s ? (s.nickname ? `${s.nickname}（${s.username}）` : s.username) : '')
+const handover = reactive({ visible: false, saving: false, from: null, preview: null, toId: null, remark: '' })
+const handoverTargets = computed(() => rows.value.filter(s => s.id !== handover.from?.id && s.status === 1))
+const handoverCount = computed(() => (handover.preview ? handover.preview.members + handover.preview.pcAccounts : 0))
+
+const openHandover = async (row) => {
+  Object.assign(handover, { visible: true, from: row, preview: null, toId: null, remark: '' })
+  try {
+    const res = await props.api.handoverPreview(row.id)
+    if (handover.from === row) handover.preview = res
+  } catch (e) { handover.visible = false }
+}
+
+const submitHandover = async () => {
+  const to = handover.toId === 0 ? '二级代理本人' : nameOf(handoverTargets.value.find(s => s.id === handover.toId))
+  try {
+    await ElMessageBox.confirm(`把「${nameOf(handover.from)}」的会员 ${handover.preview.members} 个、PC 账号 ${handover.preview.pcAccounts} 个过户给「${to}」？过完会和对方原有的合在一起，不能自动拆回来。`,
+      '会员整体过户', { type: 'warning', confirmButtonText: '确认过户', cancelButtonText: '取消' })
+  } catch {
+    return
+  }
+  handover.saving = true
+  try {
+    const res = await props.api.handover(handover.from.id, { toId: handover.toId, remark: handover.remark.trim() })
+    ElMessage.success(res.message || '已过户')
+    handover.visible = false
+  } catch (e) { /* 已提示 */ } finally {
+    handover.saving = false
+  }
+}
+
 const toggleStatus = async (row) => {
   const status = row.status === 1 ? 0 : 1
   if (status === 0) {
@@ -246,7 +303,7 @@ const toggleStatus = async (row) => {
 
 const remove = async (row) => {
   try {
-    await ElMessageBox.confirm(`删除「${row.nickname || row.username}」？删除后不能恢复，以前的操作日志会保留。`, '删除子帐户', { type: 'warning' })
+    await ElMessageBox.confirm(`删除「${row.nickname || row.username}」？删除后不能恢复，以前的操作日志会保留。他的会员要交给别的子帐户管，请先用「整体过户」。`, '删除子帐户', { type: 'warning' })
   } catch {
     return
   }

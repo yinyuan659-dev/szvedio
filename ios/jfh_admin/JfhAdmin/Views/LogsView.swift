@@ -38,7 +38,7 @@ enum LogKind: String, CaseIterable, Identifiable {
         FilterOption("BACKEND_ACTIVATE", "后台开通"), FilterOption("ACTIVATE", "激活"), FilterOption("LEVEL_CHANGE", "等级变更"),
         FilterOption("EXPIRE_CHANGE", "到期变更"), FilterOption("INFO_CHANGE", "信息变更"), FilterOption("TO_TRIAL", "改为试用"),
         FilterOption("TRANSFER_OUT", "移机转出"), FilterOption("TRANSFER_IN", "移机转入"),
-        FilterOption("OWNER_OUT", "过户转出"), FilterOption("OWNER_IN", "过户转入"), FilterOption("BAN", "封禁"), FilterOption("UNBAN", "解封")
+        FilterOption("OWNER_OUT", "过户转出"), FilterOption("OWNER_IN", "过户转入"), FilterOption("STAFF_MOVE", "子帐户过户"), FilterOption("BAN", "封禁"), FilterOption("UNBAN", "解封")
     ]
 
     var filters: [FilterItem] {
@@ -451,7 +451,6 @@ struct LogStatsView: View {
     @State private var to = LogRange.today.to
     /// 工号：空 = 全部，none = 二级代理本人，数字 = 子帐户 id
     @State private var sub = ""
-    @State private var subs: [FilterOption] = []
     @State private var groups: [LogStatGroup] = []
     @State private var loading = false
     @State private var errorText: String?
@@ -475,7 +474,7 @@ struct LogStatsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 timeBox
-                if auth.isAgent { subBar } else { Text("只统计你自己操作的").font(.footnote).foregroundColor(.secondary) }
+                if auth.isAgent { StaffBar(selected: $sub) } else { Text("只统计你自己操作的").font(.footnote).foregroundColor(.secondary) }
                 if from > to {
                     Text("开始时间不能晚于结束时间").foregroundColor(.red)
                 } else {
@@ -493,7 +492,6 @@ struct LogStatsView: View {
                 if loading { ProgressView() } else { Button("刷新") { refreshes += 1 } }
             }
         }
-        .task { await loadSubs() }
         .task(id: condition) { await load() }
     }
 
@@ -503,7 +501,7 @@ struct LogStatsView: View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 ForEach(LogRange.allCases) { item in
-                    chip(item.rawValue, selected: range == item) { pick(item) }
+                    Chip(title: item.rawValue, selected: range == item) { pick(item) }
                 }
                 Spacer(minLength: 0)
             }
@@ -511,29 +509,6 @@ struct LogStatsView: View {
             DatePicker("到", selection: Binding(get: { to }, set: { to = $0; range = nil }))
         }
         .environment(\.timeZone, Format.beijing)
-    }
-
-    private var subBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach([FilterOption("", "全部工号"), FilterOption("none", "二级代理本人")] + subs) { item in
-                    chip(item.label, selected: sub == item.value) { sub = item.value }
-                }
-            }
-        }
-    }
-
-    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline)
-                .lineLimit(1)
-                .foregroundColor(selected ? .white : .primary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(selected ? Color.accentColor : Color(.secondarySystemBackground), in: Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     private func pick(_ item: LogRange) {
@@ -625,11 +600,5 @@ struct LogStatsView: View {
             groups = []
             errorText = error.localizedDescription
         }
-    }
-
-    private func loadSubs() async {
-        guard auth.isAgent else { return }
-        guard let json = try? await APIClient.shared.get("/agent/sub-account-options") else { return }
-        subs = json.array.map { FilterOption($0["id"].text, $0["name"].text) }
     }
 }

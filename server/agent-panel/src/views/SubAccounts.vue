@@ -7,14 +7,16 @@
 
 <script setup>
 import SubAccountPanel from '@/components/SubAccountPanel.vue'
-import { getSubAccounts, createSubAccount, updateSubAccount, resetSubAccountPassword, deleteSubAccount } from '@/api/agent'
+import { getSubAccounts, createSubAccount, updateSubAccount, resetSubAccountPassword, deleteSubAccount, previewSubAccountHandover, handoverSubAccount } from '@/api/agent'
 
 const api = {
   list: getSubAccounts,
   create: createSubAccount,
   update: updateSubAccount,
   resetPassword: resetSubAccountPassword,
-  remove: deleteSubAccount
+  remove: deleteSubAccount,
+  handoverPreview: previewSubAccountHandover,
+  handover: handoverSubAccount
 }
 </script>
 

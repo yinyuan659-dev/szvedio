@@ -370,7 +370,7 @@
         </el-form-item>
         <el-form-item label="过户">
           <el-switch v-model="permissionForm.permOwnerTransfer" active-text="开启" inactive-text="关闭" />
-          <div style="font-size: 12px; color: #909399; margin-top: 5px;">默认关闭。开启后该代理可把自己名下的会员转给别的二级代理（和用户管理里的「转让」一样，只改归属）。对方帐户要手动输入，看不到其他代理；它的子帐户也能用，由该代理再分配</div>
+          <div style="font-size: 12px; color: #909399; margin-top: 5px;">默认关闭。开启后该代理可把自己名下的会员转给别的二级代理或对方的子帐户（在自己的子帐户之间换不用开这个；和用户管理里的「转让」一样，只改归属）。对方帐户要手动输入，看不到其他代理；它的子帐户也能用，由该代理再分配</div>
         </el-form-item>
         <el-form-item label="SRT 节点管理">
           <el-switch v-model="permissionForm.permSrtNodes" active-text="开启" inactive-text="关闭" />
@@ -624,7 +624,7 @@ import { LEVEL_NAMES } from '@/utils/levels'
 import { ref, reactive, onMounted, watch, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import SubAccountPanel from '@/components/SubAccountPanel.vue'
-import { getSubAccounts, createSubAccount, updateSubAccount, resetSubAccountPassword, deleteSubAccount, getAgents, createAgent, updateAgent, allocateQuota, resetAgentPassword, setAgentManagePermission, setAgentTransferPermission, setAgentManageMembersPermission, setAgentViewLogsPermission, setAgentViewMemberPasswordPermission, setAgentViewAllMemberPasswordPermission, setAgentResetMembersPermission, setAgentViewMemberListPermission, setAgentUpgradeMembersPermission, setAgentChangeMemberLevelPermission, setAgentRemarkMembersPermission, setAgentBanMembersPermission, setAgentViewTransferLogPermission, setAgentChangePcLevelPermission, setAgentChangePcExpirePermission, setAgentTransferGlobalPermission, setAgentTransferCrossPlatformPermission, setAgentExtraPermissions, setAgentRemark, getAgentManagedAgents, addManagedAgentByAdmin, removeManagedAgentByAdmin, getAvailableAgentsForManager } from '@/api/admin'
+import { getSubAccounts, createSubAccount, updateSubAccount, resetSubAccountPassword, deleteSubAccount, previewSubAccountHandover, handoverSubAccount, getAgents, createAgent, updateAgent, allocateQuota, resetAgentPassword, setAgentManagePermission, setAgentTransferPermission, setAgentManageMembersPermission, setAgentViewLogsPermission, setAgentViewMemberPasswordPermission, setAgentViewAllMemberPasswordPermission, setAgentResetMembersPermission, setAgentViewMemberListPermission, setAgentUpgradeMembersPermission, setAgentChangeMemberLevelPermission, setAgentRemarkMembersPermission, setAgentBanMembersPermission, setAgentViewTransferLogPermission, setAgentChangePcLevelPermission, setAgentChangePcExpirePermission, setAgentTransferGlobalPermission, setAgentTransferCrossPlatformPermission, setAgentExtraPermissions, setAgentRemark, getAgentManagedAgents, addManagedAgentByAdmin, removeManagedAgentByAdmin, getAvailableAgentsForManager } from '@/api/admin'
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -680,7 +680,9 @@ const subAccountApi = {
   create: (data) => createSubAccount(currentAgent.value.id, data),
   update: updateSubAccount,
   resetPassword: resetSubAccountPassword,
-  remove: deleteSubAccount
+  remove: deleteSubAccount,
+  handoverPreview: previewSubAccountHandover,
+  handover: handoverSubAccount
 }
 const showSubAccounts = (agent) => {
   currentAgent.value = agent

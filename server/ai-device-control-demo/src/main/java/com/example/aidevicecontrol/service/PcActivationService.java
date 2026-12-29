@@ -192,14 +192,27 @@ public class PcActivationService {
         return codes;
     }
     
+    /** 这些 PC 账号里归某个子帐户的：过户过的看现在归谁，没过户过的看它开通 / 操作过没有 */
+    public static java.util.Set<Long> staffOwned(PcActivationLogRepository logs, Long agentId, Long subId, java.util.Collection<User> users) {
+        java.util.Set<Long> own = new java.util.HashSet<>();
+        java.util.List<Long> neverMoved = new java.util.ArrayList<>();
+        for (User u : users) {
+            if (u.getOwnerSubAccountId() == null) neverMoved.add(u.getId());
+            else if (subId.equals(u.getOwnerSubAccountId())) own.add(u.getId());
+        }
+        if (!neverMoved.isEmpty()) own.addAll(logs.findOperatedUserIdsBySub(agentId, subId, neverMoved));
+        return own;
+    }
+
     /**
      * 「只能操作自己开通的」子帐户只能动自己开通 / 操作过的 PC 账号；opening = 开通类操作，至尊版没开通（或已到期）的谁都能开。
      * 二级代理本人和范围更大的子帐户不受限。
      */
     public void checkStaffScope(Long agentId, Long userId, boolean opening) {
         Long self = com.example.aidevicecontrol.security.SubAccountContext.ownOnlySubId(agentId);
-        if (self == null || !logRepository.findOperatedUserIdsBySub(agentId, self, java.util.List.of(userId)).isEmpty()) return;
+        if (self == null) return;
         User u = userRepository.findById(userId).orElseThrow(() -> new RuntimeException("用户不存在"));
+        if (!staffOwned(logRepository, agentId, self, java.util.List.of(u)).isEmpty()) return;
         boolean supreme = u.isPcActivationValid() && u.getPcActivationLevel() != null && u.getPcActivationLevel() == PcActivationCode.LEVEL_SUPREME;
         if (opening && !supreme) return;
         throw new RuntimeException("该 PC 账号不是你开通的，不能操作（需要二级代理给你打开「全部员工的会员」）");
@@ -260,6 +273,11 @@ public class PcActivationService {
             user.setPcActivationTime(now);
         }
         user.setPcActivationExpireAt(newExpireAt);
+        // 子帐户之间过户过的：谁再开通 / 续期归谁
+        if (user.getOwnerSubAccountId() != null) {
+            com.example.aidevicecontrol.security.SubAccountContext.Current c = com.example.aidevicecontrol.security.SubAccountContext.get();
+            user.setOwnerSubAccountId(c == null ? MemberOwnership.STAFF_SELF : c.subId());
+        }
         userRepository.save(user);
         
         // 扣减代理配额

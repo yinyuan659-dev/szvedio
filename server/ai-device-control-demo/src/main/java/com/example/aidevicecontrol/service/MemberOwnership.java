@@ -142,7 +142,17 @@ public class MemberOwnership {
     public static boolean ownedBy(Long agentId, User user, ActivationCode code) {
         if (!agentId.equals(effectiveAgentId(user, code == null ? null : code.getAgentId()))) return false;
         Long sub = SubAccountContext.ownOnlySubId(agentId);
-        return sub == null || (code != null && sub.equals(code.getSubAccountId()));
+        return sub == null || sub.equals(staffOf(user, code));
+    }
+
+    /** User.ownerSubAccountId 的特殊值：归二级代理本人 */
+    public static final long STAFF_SELF = 0L;
+
+    /** 现在归哪个子帐户：过户过的看 ownerSubAccountId，否则看激活码是谁开的。null = 二级代理本人 */
+    public static Long staffOf(User user, ActivationCode code) {
+        Long moved = user.getOwnerSubAccountId();
+        if (moved != null) return moved == STAFF_SELF ? null : moved;
+        return code == null ? null : code.getSubAccountId();
     }
 
     /** 现在归哪个代理：转让 / 过户过的看 ownerAgentId，否则看激活码的代理。null = 不在任何代理名下 */
@@ -158,6 +168,7 @@ public class MemberOwnership {
         if (codeAgentId != null && user.getOwnerAgentId() != null && !user.getOwnerAgentId().equals(codeAgentId)) {
             user.setOwnerAgentId(null);
         }
+        if (codeAgentId != null) user.setOwnerSubAccountId(null);
     }
 
     private Long currentCodeAgentId(User user) {

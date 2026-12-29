@@ -313,6 +313,15 @@ public class User {
     public Long getOwnerAgentId() { return ownerAgentId; }
     public void setOwnerAgentId(Long ownerAgentId) { this.ownerAgentId = ownerAgentId; }
 
+    // 12-28 子帐户之间过户用：在这个二级代理名下，现在归哪个子帐户。
+    // NULL = 没过户过，按激活码是谁开的；0 = 二级代理本人；其他 = 子帐户 id。PC 账号也用（NULL = 按谁操作过）。
+    // 重新开通 / 续费会清空（谁开通归谁），移机跟着会员走。判断见 MemberOwnership.staffOf。
+    @Column(name = "owner_sub_account_id")
+    private Long ownerSubAccountId;
+
+    public Long getOwnerSubAccountId() { return ownerSubAccountId; }
+    public void setOwnerSubAccountId(Long v) { this.ownerSubAccountId = v; }
+
     // ==================== 备注字段 ====================
     
     // 管理员/代理给用户设置的备注
@@ -379,6 +388,11 @@ public class User {
 
     @Column(name = "trial_card_expire_at")
     private LocalDateTime trialCardExpireAt;
+
+    // 12-29 日试用可以叠加：两种混着叠时，原画质日试用（不扣流量）的时间排在前面，用到这个时刻，之后到 trialCardExpireAt 是普通日试用。
+    //   只有一种时为空：trialCardLevel = 5 全程不扣流量，1~4 全程照常扣。
+    @Column(name = "trial_card_free_until")
+    private LocalDateTime trialCardFreeUntil;
 
     // 总后台「SRT账户 → 停用」：只停 SRT码档（1920×1440 / 2K / 4K），账号照常登录、1920 及以下照常用。NULL/0=正常, 1=停用
     @Column(name = "srt_high_disabled")
@@ -472,10 +486,37 @@ public class User {
     public Integer getTrialCardLevel() { return trialCardLevel; }
     public LocalDateTime getTrialCardExpireAt() { return trialCardExpireAt; }
     /** 会员叠加的日试用；expireAt = null 就是清掉 */
-    public void setTrialCard(Integer level, LocalDateTime expireAt) {
+    public void setTrialCard(Integer level, LocalDateTime expireAt) { setTrialCard(level, expireAt, null); }
+
+    public void setTrialCard(Integer level, LocalDateTime expireAt, LocalDateTime freeUntil) {
         this.trialCardLevel = level;
         this.trialCardExpireAt = expireAt;
+        this.trialCardFreeUntil = freeUntil;
     }
+
+    public LocalDateTime getTrialCardFreeUntil() { return trialCardFreeUntil; }
+
+    /** 现在是不是原画质日试用（不扣流量）的时间 */
+    public boolean isTrialCardFreeNow() {
+        if (!isTrialCardActive()) return false;
+        if (trialCardFreeUntil != null && LocalDateTime.now().isBefore(trialCardFreeUntil)) return true;
+        return trialCardLevel != null && trialCardLevel >= 5;
+    }
+
+    /** 日试用现在按哪个等级算 */
+    public Integer trialCardLevelNow() { return isTrialCardFreeNow() ? Integer.valueOf(5) : trialCardLevel; }
+
+    /** 没开通的账号叠加的日试用：账号到期和日试用到期写成同一个时刻，用这个认 */
+    public boolean isTrialCardSameAsMember() {
+        return trialCardExpireAt != null && activationExpireAt != null
+                && Math.abs(java.time.Duration.between(trialCardExpireAt, activationExpireAt).getSeconds()) < 2;
+    }
+
+    /** 列表上「日试用到 …」：会员叠加的才有；账号本身就是日试用的看到期时间就行 */
+    public LocalDateTime trialCardShownUntil() { return isTrialCardActive() && !isTrialCardSameAsMember() ? trialCardExpireAt : null; }
+
+    /** 其中不扣流量到什么时候；全程一样的为空 */
+    public LocalDateTime trialFreeShownUntil() { return isTrialCardFreeNow() ? trialCardFreeUntil : null; }
 
     /** 会员叠加的日试用还没到期（和原会员到没到期无关） */
     public boolean isTrialCardActive() {

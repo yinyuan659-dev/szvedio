@@ -53,6 +53,12 @@ public class MembershipPushService {
     public void sweepExpiredTrialCards() {
         try {
             LocalDateTime now = LocalDateTime.now();
+            for (User u : userRepository.findTrialFreeEnded(now)) {
+                userRepository.dropTrialFreeLevel(u.getId(), now);
+                if (userRepository.clearTrialFree(u.getId(), now) == 0) continue;
+                logger.info("[日卡] {} 原画质日试用的时间用完，后面按普通日试用算，到 {}", u.getUsername(), u.getTrialCardExpireAt());
+                pushNow(u.getUsername());
+            }
             for (User u : userRepository.findExpiredTrialCards(now)) {
                 if (userRepository.clearExpiredTrialCard(u.getId(), now) == 0) continue;
                 logger.info("[日卡] {} 叠加的日试用到期，恢复原等级 {}（到期 {}）", u.getUsername(), u.getActivationLevel(), u.getActivationExpireAt());

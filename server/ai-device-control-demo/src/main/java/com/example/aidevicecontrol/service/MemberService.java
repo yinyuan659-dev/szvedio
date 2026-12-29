@@ -421,7 +421,7 @@ public class MemberService {
         detail.put("activationLevelName", user.getActivationLevelName());
         detail.put("activationTime", user.getActivationTime());
         detail.put("activationExpireAt", user.getActivationExpireAt());
-        detail.put("trialCardExpireAt", user.isTrialCardActive() ? user.getTrialCardExpireAt() : null);
+        detail.put("trialCardExpireAt", user.trialCardShownUntil());
         detail.put("isValid", user.isActivationValid());
         detail.put("createdAt", user.getCreatedAt());
         
@@ -566,6 +566,11 @@ public class MemberService {
         }
         
         LocalDateTime oldExpireAt = user.getActivationExpireAt();
+        // 账号本身是叠加出来的日试用：改短 = 日试用一起改短；改长 = 当正式会员用（和没叠加的一样），日试用照原来的时间走
+        if (user.isTrialCardActive() && user.isTrialCardSameAsMember() && newExpireAt.isBefore(oldExpireAt)) {
+            user.setTrialCard(user.getTrialCardLevel(), newExpireAt, user.getTrialCardFreeUntil() != null && user.getTrialCardFreeUntil().isBefore(newExpireAt)
+                    ? user.getTrialCardFreeUntil() : user.isTrialCardFreeNow() ? newExpireAt : null);
+        }
         user.setActivationExpireAt(newExpireAt);
         userRepository.save(user);
         
@@ -1092,7 +1097,7 @@ public class MemberService {
         if (codeType == ActivationCode.CODE_TYPE_DAILY_TRIAL) {
             String block = dailyTrialBlockReason(agent, user);
             if (block != null) throw new RuntimeException(block);
-            trialCardOnMember = user.isActivationValid();
+            trialCardOnMember = SrtPointsService.opensAsCard(user);
         }
         checkLv5Scope(agent, user, level);
         // 12-26：没到期的会员也能再开。同等级 = 续费，在原到期时间上加 1 年；等级不同 = 按新等级从现在算 1 年，覆盖原来的
@@ -1141,6 +1146,7 @@ public class MemberService {
         // 更新用户信息
         if (trialCardOnMember) {
             srtPointsService.openTrialCard(user, level, "代理给会员开日试用 " + agentId);
+            expireAt = user.getTrialCardExpireAt();
             membershipPushService.pushAfterCommit(user.getUsername(), null);
         } else {
             user.setActivated(1);
@@ -1224,7 +1230,9 @@ public class MemberService {
         log.setIpAddress(ipAddress);
         String remarkStr;
         if (codeType == ActivationCode.CODE_TYPE_DAILY_TRIAL) {
-            remarkStr = trialCardOnMember ? "会员叠加日试用（消耗日试用配额，原等级" + getLevelName(user.getActivationLevel()) + "、到期时间不变）"
+            String kind = level >= 5 ? "原画质日试用，不扣流量" : "日试用，送流量";
+            remarkStr = trialCardOnMember ? (!user.isActivationValid() || user.isTrialCardSameAsMember() ? "日试用再叠加（" + kind + "，消耗日试用配额，时间往后加）"
+                    : "会员叠加日试用（" + kind + "，消耗日试用配额，原等级" + getLevelName(user.getActivationLevel()) + "、到期时间不变）")
                     : "代理后台日试用激活（消耗日试用配额，有效期1天）";
         } else if (isRenewal) {
             remarkStr = "代理后台续费（同等级" + quotaName + "，在原到期时间上累加1年，消耗" + quotaName + "配额）";
@@ -1256,8 +1264,9 @@ public class MemberService {
         result.put("remainingQuota", currentQuota - 1);
         if (trialCardOnMember) {
             result.put("trialCard", true);
-            result.put("message", "日试用已开通，全部档位可用到 " + expireAt.format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
-                    + "；原来的" + getLevelName(user.getActivationLevel()) + "会员和到期时间不变，已消耗1个日试用配额");
+            result.put("message", "日试用已开通，" + SrtPointsService.trialText(user)
+                    + (user.isActivationValid() && !user.isTrialCardSameAsMember() ? "；原来的" + getLevelName(user.getActivationLevel()) + "会员和到期时间不变" : "")
+                    + "，已消耗1个日试用配额");
         } else if (isRenewal) {
             result.put("renewal", true);
             result.put("message", "续费成功（" + getLevelName(level) + "），到期时间延长至 "

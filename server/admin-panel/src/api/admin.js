@@ -56,6 +56,8 @@ export const createSubAccount = (agentId, data) => request.post('/admin/sub-acco
 export const updateSubAccount = (id, data) => request.put(`/admin/sub-accounts/${id}`, data)
 export const resetSubAccountPassword = (id, data) => request.post(`/admin/sub-accounts/${id}/reset-password`, data)
 export const deleteSubAccount = (id) => request.delete(`/admin/sub-accounts/${id}`)
+export const previewSubAccountHandover = (id) => request.get(`/admin/sub-accounts/${id}/handover`)
+export const handoverSubAccount = (id, data) => request.post(`/admin/sub-accounts/${id}/handover`, data)
 
 // 代理管理列表 (管理员帮代理添加/移除管理的代理)
 export const getAgentManagedAgents = (id) => request.get(`/admin/agents/${id}/managed-agents`)

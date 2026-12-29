@@ -692,6 +692,7 @@ public class AgentController {
             //   代理面板据此显示按钮；接口里还会再校验一次。名下口径 = MemberOwnership（比上面查密码的多算「用过本代理 SRT码」）
             boolean allGlobal = agent.getCanResetAllMembers() && agent.getCanRemarkAllMembers()
                     && agent.getCanBanAllMembers() && agent.getCanViewAllTransferLog() && agent.getCanUpgradeAllMembers();
+            Map<Long, String> staffNames = subAccountService.staffNames(members.getContent());   // 过户过的现在归谁
             Map<Long, User> usersById = new HashMap<>();
             for (User u : members.getContent()) usersById.put(u.getId(), u);
             
@@ -712,7 +713,7 @@ public class AgentController {
                 boolean upGlobal = agent.getCanUpgradeAllMembers() || own;
                 dto.setCanUpgrade(agent.getCanUpgradeMembers() && upGlobal);
                 dto.setCanChangeLevel(agent.getCanChangeMemberLevel() && upGlobal);
-                dto.setCanTransferOwner(agent.getPermOwnerTransfer() && memberOwnership.isOwn(agentId, usersById.get(dto.getId())));
+                dto.setCanTransferOwner(com.example.aidevicecontrol.service.AgentTransferService.canTransfer(agent) && memberOwnership.isOwn(agentId, usersById.get(dto.getId())));
                 dto.setDailyTrialCount(trialCounts.getOrDefault(dto.getId(), 0L));
                 // 怎么开通的 / 谁开通的：只有用本代理的码开通的才给看
                 User u = usersById.get(dto.getId());
@@ -720,6 +721,7 @@ public class AgentController {
                 if (!own && (u.getActivationCodeId() != null || u.getOwnerAgentId() != null) && !agent.getCanRemarkAllMembers() && !agent.getCanUpgradeAllMembers()) {
                     dto.hideOwnerRemark();
                 }
+                if (u.getOwnerSubAccountId() != null && memberOwnership.isOwn(agentId, u)) dto.setHeldBy(staffNames.get(u.getOwnerSubAccountId()));
                 // 日试用：没开通的、会员都能开；正在日试用 / 已是原画质 / 别的代理名下的会员不能（MemberService 里还会再校验）
                 dto.setCanDailyTrial(memberService.dailyTrialBlockReason(agent, u) == null);
                 ActivationCode c = u.getActivationCodeId() == null ? null : codesById.get(u.getActivationCodeId());
@@ -809,7 +811,8 @@ public class AgentController {
             result.put("activationLevel", user.getActivationLevel());
             result.put("activationLevelName", user.getActivationLevelName());
             result.put("activationExpireAt", user.getActivationExpireAt());
-            result.put("trialCardExpireAt", user.isTrialCardActive() ? user.getTrialCardExpireAt() : null);
+            result.put("trialCardExpireAt", user.trialCardShownUntil());
+            result.put("trialFreeUntil", user.trialFreeShownUntil());
             // 能不能开日试用：空 = 能，否则是原因（正在日试用、已是原画质、在别的代理名下）
             String trialBlock = memberService.dailyTrialBlockReason(
                     agentRepository.findById(agentId).orElseThrow(() -> new RuntimeException("代理不存在")), user);
@@ -1004,18 +1007,22 @@ public class AgentController {
     }
     
     /**
-     * 过户前核对：把输入的二级代理帐户查出来给操作人确认，不会改任何东西
+     * 过户前核对：把输入的帐户（二级代理或子帐户）查出来给操作人确认，不会改任何东西
      * GET /api/agent/members/{userId}/owner-transfer?account=对方帐户
      */
     @GetMapping("/members/{userId}/owner-transfer")
     public ResponseEntity<?> previewOwnerTransfer(@PathVariable Long userId, @RequestParam String account,
                                                   @RequestHeader("Authorization") String authHeader) {
         try {
-            Agent target = agentTransferService.checkByAgent(getAgentIdFromToken(authHeader), userId, account);
+            Long agentId = getAgentIdFromToken(authHeader);
+            var target = agentTransferService.checkByAgent(agentId, userId, account);
             Map<String, Object> result = new HashMap<>();
             result.put("success", true);
-            result.put("username", target.getUsername());
-            result.put("nickname", target.getNickname());
+            result.put("username", target.username());
+            result.put("nickname", target.nickname());
+            result.put("subAccount", target.sub() != null);
+            result.put("agentName", target.agentName());                          // 对方是子帐户时，它属于哪个二级代理
+            result.put("sameAgent", agentId.equals(target.agent().getId()));      // 在自己名下的子帐户之间换，会员没有出去
             return ResponseEntity.ok(result);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
@@ -1023,9 +1030,9 @@ public class AgentController {
     }
 
     /**
-     * 过户：把自己名下的会员转给另一个二级代理
+     * 过户：把自己名下的会员转给另一个二级代理，或者某个子帐户
      * POST /api/agent/members/{userId}/owner-transfer
-     * Body: { "account": "对方二级代理帐户", "remark": "可不填" }
+     * Body: { "account": "对方帐户，二级代理或子帐户", "remark": "可不填" }
      */
     @PostMapping("/members/{userId}/owner-transfer")
     public ResponseEntity<?> ownerTransfer(@PathVariable Long userId, @RequestBody Map<String, String> request,
@@ -1425,7 +1432,7 @@ public class AgentController {
             if (!users.isEmpty()) {
                 List<Long> ids = users.getContent().stream().map(User::getId).toList();
                 Long self = com.example.aidevicecontrol.security.SubAccountContext.ownOnlySubId(agentId);
-                own.addAll(self != null ? pcActivationLogRepository.findOperatedUserIdsBySub(agentId, self, ids)
+                own.addAll(self != null ? com.example.aidevicecontrol.service.PcActivationService.staffOwned(pcActivationLogRepository, agentId, self, users.getContent())
                         : pcActivationLogRepository.findOperatedUserIds(agentId, ids));
                 List<Long> codeIds = self != null ? List.of() : users.getContent().stream().map(User::getPcActivationCodeId).filter(java.util.Objects::nonNull).distinct().toList();
                 java.util.Set<Long> ownCodes = new java.util.HashSet<>();

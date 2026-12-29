@@ -93,6 +93,8 @@ struct FilterSheet: View {
     let items: [FilterItem]
     /// 能搜好几种时间时的选项，第一个是默认；只有一种时间就留空
     let timeFields: [FilterOption]
+    /// 按工号筛的那一项叫什么
+    let subTitle: String
     let onApply: (FilterValue) -> Void
 
     @EnvironmentObject private var auth: AuthStore
@@ -100,9 +102,10 @@ struct FilterSheet: View {
     @State private var value: FilterValue
     @State private var subAccounts: [FilterOption]?
 
-    init(items: [FilterItem], timeFields: [FilterOption] = [], value: FilterValue, onApply: @escaping (FilterValue) -> Void) {
+    init(items: [FilterItem], timeFields: [FilterOption] = [], subTitle: String = "谁开通 / 操作的", value: FilterValue, onApply: @escaping (FilterValue) -> Void) {
         self.items = items
         self.timeFields = timeFields
+        self.subTitle = subTitle
         self.onApply = onApply
         _value = State(initialValue: value)
     }
@@ -115,9 +118,9 @@ struct FilterSheet: View {
                     // 哪个子帐户开通 / 操作的：只有二级代理本人能搜
                     if auth.isAgent {
                         if let options = subAccounts {
-                            picker(FilterItem("sub", "谁开通 / 操作的", options))
+                            picker(FilterItem("sub", subTitle, options))
                         } else {
-                            HStack { Text("谁开通 / 操作的"); Spacer(); ProgressView() }
+                            HStack { Text(subTitle); Spacer(); ProgressView() }
                         }
                     }
                 }
@@ -210,5 +213,45 @@ struct FilterSheet: View {
             options.append(FilterOption(picked, "子帐户 \(picked)"))
         }
         subAccounts = options
+    }
+}
+
+/// 圆角小按钮，选中的变成主色
+struct Chip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline)
+                .lineLimit(1)
+                .foregroundColor(selected ? .white : .primary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(selected ? Color.accentColor : Color(.secondarySystemBackground), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 一排工号，点一下切换：空 = 全部，none = 二级代理本人，数字 = 子帐户 id。只有二级代理本人能用
+struct StaffBar: View {
+    @Binding var selected: String
+    @State private var subs: [FilterOption] = []
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach([FilterOption("", "全部工号"), FilterOption("none", "二级代理本人")] + subs) { item in
+                    Chip(title: item.label, selected: selected == item.value) { selected = item.value }
+                }
+            }
+        }
+        .task {
+            guard subs.isEmpty, let json = try? await APIClient.shared.get("/agent/sub-account-options") else { return }
+            subs = json.array.map { FilterOption($0["id"].text, $0["name"].text) }
+        }
     }
 }

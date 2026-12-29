@@ -13,6 +13,9 @@
         <el-icon><Top /></el-icon>
         后台升级
       </el-button>
+      <el-button v-if="canOwnerTransfer" type="warning" plain :disabled="!selectedMembers.length" @click="showOwnerTransferDialog(selectedMembers)">
+        过户选中的{{ selectedMembers.length ? `（${selectedMembers.length}）` : '' }}
+      </el-button>
     </el-card>
     
     <!-- 搜索：没写关键词 = 在自己名下筛；写了 = 昵称 / 账号搜全网（§58），备注、设备号只在名下搜 -->
@@ -22,6 +25,7 @@
         keyword-placeholder="昵称搜全网，设备号 / 备注搜名下"
         zero-level="未开通"
         :time-fields="MEMBER_TIME_FIELDS"
+        sub-label="现在归谁"
         @search="handleSearch"
       />
     </el-card>
@@ -33,7 +37,9 @@
         description="您没有查看会员列表的权限，请输入昵称搜索会员" 
       />
       <template v-else>
-      <el-table :data="members" v-loading="loading" stripe class="clickable-table" @row-click="showDetail">
+      <el-table ref="tableRef" :data="members" v-loading="loading" stripe class="clickable-table" row-key="id" @row-click="showDetail" @selection-change="rows => selectedMembers = rows">
+        <!-- 过户选人：只能选自己名下的；翻页、换搜索条件后之前选的还在 -->
+        <el-table-column v-if="canOwnerTransfer" type="selection" width="45" fixed="left" reserve-selection :selectable="row => row.canTransferOwner === true" />
         <el-table-column prop="nickname" label="昵称" width="120">
           <template #default="{ row }">
             {{ row.nickname || '-' }}
@@ -76,6 +82,7 @@
             </span>
             <!-- 会员叠加的日试用：原等级和到期不变，到点自动没 -->
             <div v-if="row.trialCardExpireAt" class="form-tip" style="margin: 0; color: #E6A23C">日试用到 {{ formatDate(row.trialCardExpireAt) }}</div>
+            <div v-if="row.trialFreeUntil" class="form-tip" style="margin: 0; color: #E6A23C">不扣流量到 {{ formatDate(row.trialFreeUntil) }}</div>
           </template>
         </el-table-column>
         <el-table-column label="开通方式" width="120">
@@ -88,7 +95,7 @@
           </template>
         </el-table-column>
         <el-table-column label="谁开通的" width="190" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.openedBy || '-' }}</template>
+          <template #default="{ row }">{{ row.openedBy || '-' }}{{ row.heldBy ? `（现在归 ${row.heldBy}）` : '' }}</template>
         </el-table-column>
         <el-table-column prop="points" label="充值流量" width="90">
           <template #default="{ row }">
@@ -131,7 +138,7 @@
           </template>
         </el-table-column>
         <!-- §58 操作按钮逐个挂权限（总后台按代理开关，默认全开） -->
-        <el-table-column label="操作" :width="userStore.hasPerm('permOwnerTransfer') ? 654 : 590" fixed="right">
+        <el-table-column label="操作" :width="canOwnerTransfer ? 654 : 590" fixed="right">
           <template #default="{ row }">
             <!-- 主版最高第 5 级（原来这里写 >= 4，4 级升原画质点不了）；OTG 专版最高 OTG-4 -->
             <!-- 升级 / 改等级：row.canUpgrade / canChangeLevel=false = 不在自己名下、总后台也没给「升级」全网权限（老后端没这字段 = 照旧显示） -->
@@ -166,7 +173,7 @@
               移机记录
             </el-button>
             <!-- 过户：只能过自己名下的（后端逐行回填 canTransferOwner） -->
-            <el-button size="small" type="warning" plain v-if="row.canTransferOwner === true" @click="showOwnerTransferDialog(row)">
+            <el-button size="small" type="warning" plain v-if="row.canTransferOwner === true" @click="showOwnerTransferDialog([row])">
               过户
             </el-button>
             <!-- 总后台下放「重置设备覆盖」权限（名下 / 全网）：重置设备覆盖 / 重置芯片 / 退出程序。
@@ -298,13 +305,14 @@
           </el-radio-group>
         </el-form-item>
         
-        <el-form-item label="流量" v-if="canActivateFound && foundIsMember">
+        <el-form-item label="哪一种" v-if="canActivateFound && foundIsMember">
           <el-radio-group v-model="activateForm.level">
-            <el-radio :value="4">送流量，推流照常扣</el-radio>
-            <el-radio :value="5" v-if="!isOtgUser(foundUser)">不扣流量（原画质测试）</el-radio>
+            <el-radio :value="4">日试用（送流量，照常扣）</el-radio>
+            <el-radio :value="5" v-if="!isOtgUser(foundUser)">原画质日试用（不扣流量）</el-radio>
           </el-radio-group>
           <div class="form-tip">
-            会员开日试用：1 天内全部档位都能用，原来的等级和到期时间不变、照常走，到点自动回到原等级。当前日试用配额：{{ quota.dailyTrial }}。
+            两种都是 1 天内全部档位能用。已经在日试用的可以再叠加，时间往后加，两种也能混着叠：先用不扣流量的，用完再用普通的。
+            会员原来的等级和到期时间不变。当前日试用配额：{{ quota.dailyTrial }}。
           </div>
         </el-form-item>
 
@@ -315,7 +323,7 @@
             <el-option :value="3" :label="(activateOtg ? 'OTG-3 ' : '') + '超高清 (等级3)'" />
             <el-option :value="4" :label="(activateOtg ? 'OTG-4 ' : '') + '超高帧 (等级4)'" />
             <!-- OTG 专版正式开通只有 OTG-1~4，没有第 5 级 -->
-            <el-option v-if="!activateOtg" :value="5" :label="(activateForm.codeType === 3 ? '原画质测试' : LEVEL_NAMES[5]) + ' (等级5)'" />
+            <el-option v-if="!activateOtg" :value="5" :label="(activateForm.codeType === 3 ? '原画质日试用' : LEVEL_NAMES[5]) + ' (等级5)'" />
           </el-select>
           <div class="form-tip" v-if="activateOtg" style="color: #E6A23C;">
             该账号是 OTG 专版：普通激活(1年)扣 OTG 配额（不扣主版的高清 / 超清等配额），当前 OTG 配额：
@@ -326,7 +334,7 @@
             高清{{ quota.sd }} / 超清{{ quota.hd }} / 超高清{{ quota.fhd }} / 超高帧{{ quota.k4 }} / {{ LEVEL_NAMES[5] }}{{ quota.lv5 }}
           </div>
           <div class="form-tip" v-else>
-            日试用(1天)，当前日试用配额：{{ quota.dailyTrial }}。日卡都解锁 1920×1440 / 2K / 4K：原画质测试不扣流量、不送；其余等级送流量（默认 50GB），推流照常扣。
+            日试用(1天)，当前日试用配额：{{ quota.dailyTrial }}。日试用都解锁 1920×1440 / 2K / 4K：原画质日试用不扣流量、不送；其余等级送流量（默认 50GB），推流照常扣。
           </div>
         </el-form-item>
         
@@ -466,30 +474,31 @@
       </template>
     </el-dialog>
     
-    <!-- 过户对话框：对方帐户只能手动输入，不列出其他代理 -->
+    <!-- 过户对话框：自己的子帐户直接选；别的二级代理只能手动输入帐户，不列出来 -->
     <el-dialog v-model="ownerTransferVisible" title="过户" width="480px">
       <el-form label-width="100px" @submit.prevent>
         <el-form-item label="会员">
-          <span>{{ currentMember?.nickname || '-' }}</span>
-          <PlatformTag v-if="currentMember" :name="getPlatform(currentMember)" style="margin-left: 8px" />
+          <span>{{ transferNames }}</span>
         </el-form-item>
-        <el-form-item label="账号所属人">
-          <span>{{ currentMember?.ownerRemark || '-' }}</span>
+        <el-form-item v-if="staffOptions.length" label="自己的子帐户">
+          <el-select v-model="ownerTransferForm.staff" clearable filterable placeholder="请选择" style="width: 100%" @change="v => { if (v) ownerTransferForm.account = '' }">
+            <el-option v-for="s in staffOptions" :key="s.value" :value="s.value" :label="s.label" />
+          </el-select>
         </el-form-item>
-        <el-form-item label="过户给" required>
-          <el-input v-model="ownerTransferForm.account" maxlength="50" placeholder="输入对方的二级代理帐户" @keyup.enter="handleOwnerTransfer" />
-          <div class="form-tip">填对方登录后台用的帐户，不是昵称，也不是子帐户</div>
+        <el-form-item v-if="userStore.hasPerm('permOwnerTransfer')" label="别的代理">
+          <el-input v-model="ownerTransferForm.account" maxlength="50" placeholder="输入对方的帐户（二级代理或它的子帐户）" @input="ownerTransferForm.staff = ''" @keyup.enter="handleOwnerTransfer" />
+          <div class="form-tip">填对方登录用的帐户，不是昵称</div>
         </el-form-item>
         <el-form-item label="备注">
-          <el-input v-model="ownerTransferForm.remark" type="textarea" :rows="2" maxlength="200" show-word-limit placeholder="可不填，记在过户记录里" />
+          <el-input v-model="ownerTransferForm.remark" type="textarea" :rows="2" maxlength="100" show-word-limit placeholder="可不填，记在过户记录里" />
         </el-form-item>
       </el-form>
       <el-alert type="warning" :closable="false" show-icon>
-        过户后该会员归对方，不再在你名下，你自己不能撤回。等级、到期时间、流量和备注都不变。
+        过给自己的子帐户，会员还在你名下，只是换人管；过给别的二级代理就不在你名下了，自己不能撤回。等级、到期时间、流量和备注都不变。
       </el-alert>
       <template #footer>
         <el-button @click="ownerTransferVisible = false">取消</el-button>
-        <el-button type="warning" :loading="ownerTransferring" :disabled="!ownerTransferForm.account.trim()" @click="handleOwnerTransfer">下一步</el-button>
+        <el-button type="warning" :loading="ownerTransferring" :disabled="!ownerTransferTo" @click="handleOwnerTransfer">下一步</el-button>
       </template>
     </el-dialog>
 
@@ -589,7 +598,7 @@
 <script setup>
 import { LEVEL_NAMES } from '@/utils/levels'
 import { ref, reactive, computed, onMounted } from 'vue'
-import { getMyMembers, changeMemberLevel, searchUser, activateUser, toggleBan, resetMemberPassword, getMyInfo, upgradeWithCode, upgradeUser, setMemberOwnerRemark, setMemberRemark, getMemberTransferChain, checkOwnerTransfer, submitOwnerTransfer } from '@/api/agent'
+import { getMyMembers, changeMemberLevel, searchUser, activateUser, toggleBan, resetMemberPassword, getMyInfo, upgradeWithCode, upgradeUser, setMemberOwnerRemark, setMemberRemark, getMemberTransferChain, checkOwnerTransferTarget, getSubAccountOptions, submitOwnerTransfer } from '@/api/agent'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import DetailDialog from '@/components/DetailDialog.vue'
@@ -659,7 +668,7 @@ const activeKeyword = ref('')
 const detail = ref(null)
 const openTypeName = (row) => (row.openCodeType ? codeTypeName(row.openCodeType).replace('激活码', '') : '')
 const showDetail = (row, column) => {
-  if (column?.label === '操作') return
+  if (column?.label === '操作' || column?.type === 'selection') return
   detail.value = [
     ['昵称', row.nickname],
     ['状态', row.banned ? '已封禁' : '正常'],
@@ -669,7 +678,9 @@ const showDetail = (row, column) => {
     ['开通时间', row.activationTime && formatDate(row.activationTime)],
     ['到期时间', row.activationExpireAt && formatDate(row.activationExpireAt)],
     ...(row.trialCardExpireAt ? [['日试用', formatDate(row.trialCardExpireAt) + ' 到期（到期后回到原等级）']] : []),
+    ...(row.trialFreeUntil ? [['其中不扣流量到', formatDate(row.trialFreeUntil)]] : []),
     ['谁开通的', row.openedBy],
+    ...(row.heldBy ? [['现在归谁', row.heldBy]] : []),
     ['账号所属人备注', row.ownerRemark],
     ['备注', row.remark],
     ['设备号', row.deviceId],
@@ -878,7 +889,7 @@ const handleActivateUser = async () => {
   try {
     await ElMessageBox.confirm(
       `会员：${foundUser.value.nickname || '-'}（${getPlatform(foundUser.value)}）\n账号所属人：${activateForm.ownerRemark.trim()}\n` +
-      (foundIsMember.value ? `确定给该会员开 1 天日试用吗？原来的等级和到期时间不变。\n` : `确定使用【${codeTypeName}】激活该用户为【${levelName}】吗？\n`) +
+      (foundIsMember.value ? `确定给该账号开 1 天${activateForm.level >= 5 ? '原画质日试用（不扣流量）' : '日试用（送流量）'}吗？正在日试用的，时间往后加 1 天。\n` : `确定使用【${codeTypeName}】激活该用户为【${levelName}】吗？\n`) +
       `将消耗1个${quotaName}配额（当前: ${currentQuota}）`,
       '确认激活',
       { type: 'warning' }
@@ -1246,36 +1257,54 @@ const handleSetRemark = async () => {
 
 const ownerTransferVisible = ref(false)
 const ownerTransferring = ref(false)
-const ownerTransferForm = reactive({ account: '', remark: '' })
+const ownerTransferForm = reactive({ staff: '', account: '', remark: '' })
+const ownerTransferTo = computed(() => ownerTransferForm.staff || ownerTransferForm.account.trim())
+// 开了过户权限；没开的也能在自己的子帐户之间换（后端 AgentTransferService.canTransfer 同一口径）
+const canOwnerTransfer = computed(() => userStore.hasPerm('permOwnerTransfer') || userStore.hasPerm('canManageSubAccounts'))
+const tableRef = ref()
+const selectedMembers = ref([])
+const transferMembers = ref([])
+const transferNames = computed(() => {
+  const names = transferMembers.value.map(m => m.nickname || '-')
+  return names.slice(0, 5).join('、') + (names.length > 5 ? ` 等 ${names.length} 个` : '')
+})
+const staffOptions = ref([])
 
-const showOwnerTransferDialog = (member) => {
-  currentMember.value = member
-  ownerTransferForm.account = ''
-  ownerTransferForm.remark = ''
+const showOwnerTransferDialog = async (rows) => {
+  transferMembers.value = [...rows]
+  Object.assign(ownerTransferForm, { staff: '', account: '', remark: '' })
   ownerTransferVisible.value = true
+  if (!userStore.hasPerm('canManageSubAccounts')) return
+  try {
+    const subs = (await getSubAccountOptions()).filter(s => s.enabled).map(s => ({ value: s.username, label: s.name }))
+    staffOptions.value = subs.length ? [...subs, { value: userStore.userInfo.username, label: '二级代理本人（收回来）' }] : []
+  } catch (e) {
+    staffOptions.value = []
+  }
 }
 
 // 先让后端核对帐户，把对方昵称亮出来确认，防止输错一个字过给别人
 const handleOwnerTransfer = async () => {
-  const account = ownerTransferForm.account.trim()
+  const account = ownerTransferTo.value
   if (!account || ownerTransferring.value) return
-  const member = currentMember.value
   ownerTransferring.value = true
   try {
-    const target = await checkOwnerTransfer(member.id, account)
-    const targetName = target.nickname && target.nickname !== target.username ? `${target.nickname}（${target.username}）` : target.username
+    const target = await checkOwnerTransferTarget(account)
+    const targetName = (target.subAccount ? (target.sameAgent ? '子帐户 ' : `${target.agentName} 的子帐户 `) : '')
+      + (target.nickname && target.nickname !== target.username ? `${target.nickname}（${target.username}）` : target.username)
     try {
       await ElMessageBox.confirm(
-        `确定把会员 ${member.nickname || '该用户'} 过户给 ${targetName} 吗？过户后就不在你名下了，你自己不能撤回。`,
+        `确定把 ${transferNames.value} 过户给 ${targetName} 吗？${target.sameAgent ? '会员还在你名下，以后归对方管。' : '过户后就不在你名下了，自己不能撤回。'}`,
         '确认过户',
         { type: 'warning', confirmButtonText: '确认过户', cancelButtonText: '取消' }
       )
     } catch {
       return
     }
-    const res = await submitOwnerTransfer(member.id, { account: target.username, remark: ownerTransferForm.remark.trim() })
+    const res = await submitOwnerTransfer({ ids: transferMembers.value.map(m => m.id), account: target.username, remark: ownerTransferForm.remark.trim() })
     ElMessage.success(res.message || '过户成功')
     ownerTransferVisible.value = false
+    tableRef.value?.clearSelection()
     loadMembers()
   } catch (e) {
     console.error(e)

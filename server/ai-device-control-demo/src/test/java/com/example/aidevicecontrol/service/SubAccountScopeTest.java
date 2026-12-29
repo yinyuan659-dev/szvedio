@@ -198,6 +198,7 @@ class SubAccountScopeTest {
         ReflectionTestUtils.setField(pc, "logRepository", logs);
         ReflectionTestUtils.setField(pc, "userRepository", users);
         User u = new User();
+        u.setId(50L);
         u.setPcActivated(1);
         u.setPcActivationLevel(2);
         u.setPcActivationExpireAt(LocalDateTime.now().plusDays(3));
@@ -212,5 +213,31 @@ class SubAccountScopeTest {
         pc.checkStaffScope(A, 50L, true);
         when(logs.findOperatedUserIdsBySub(A, ME, List.of(50L))).thenReturn(List.of(50L));
         pc.checkStaffScope(A, 50L, false);
+        u.setOwnerSubAccountId(MATE);
+        assertThrows(RuntimeException.class, () -> pc.checkStaffScope(A, 50L, false), "过户给同事了，以前操作过也不算");
+        u.setOwnerSubAccountId(ME);
+        when(logs.findOperatedUserIdsBySub(anyLong(), anyLong(), any())).thenReturn(List.of());
+        pc.checkStaffScope(A, 50L, false);
+    }
+
+    @Test
+    void 子帐户之间过户后_看现在归谁() {
+        mates.setOwnerSubAccountId(ME);
+        mine.setOwnerSubAccountId(MATE);
+        sub();
+        assertTrue(own.isOwn(A, mates), "同事过给我的");
+        assertFalse(own.isOwn(A, mine), "我过出去的");
+        boss.setOwnerSubAccountId(ME);
+        assertTrue(own.isOwn(A, boss));
+        boss.setOwnerSubAccountId(MemberOwnership.STAFF_SELF);
+        assertFalse(own.isOwn(A, boss));
+        others.setOwnerSubAccountId(ME);
+        assertFalse(own.isOwn(A, others), "会员不在这个二级代理名下，不算");
+        SubAccountContext.clear();
+        assertTrue(own.isOwn(A, mine), "二级代理一直能操作");
+        // 重新开通 / 续费：谁开通归谁
+        MemberOwnership.codeApplied(mine, A);
+        assertNull(mine.getOwnerSubAccountId());
+        assertEquals(ME, MemberOwnership.staffOf(mine, codes.findById(100L).orElseThrow()));
     }
 }

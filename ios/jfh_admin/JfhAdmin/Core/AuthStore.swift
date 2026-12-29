@@ -69,6 +69,9 @@ final class AuthStore: ObservableObject {
     /// 二级代理能不能管理自己的子帐户（总后台可关）；子帐户登录时恒为 false
     var canManageSubAccounts: Bool { return profile?["canManageSubAccounts"].bool ?? false }
 
+    /// 能不能过户：开了过户权限；二级代理本人在自己的子帐户之间换不用另外开（后端 AgentTransferService.canTransfer 同一口径）
+    var canTransferOwner: Bool { return can("permOwnerTransfer") || canManageSubAccounts }
+
     /// 二级代理能不能管理下级代理（总后台单独开通，默认关）；子帐户永远没有
     var canManageAgents: Bool { return isAgent && (profile?["canManageAgents"].bool ?? false) }
 

@@ -220,7 +220,6 @@ public class ActivationService {
         }
     }
     
-    private static final java.time.format.DateTimeFormatter TRIAL_CARD_TIME = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm");
 
     @Autowired
     @org.springframework.context.annotation.Lazy
@@ -353,18 +352,19 @@ public class ActivationService {
                           "，有效期至: " + expireAt.toLocalDate();
                 break;
                 
-            case 3:  // 日试用码 - 没开通的体验 1 天；已开通会员的叠加 1 天全部档位，原等级和到期不动（12-25）
+            case 3:  // 日试用码 - 没开通的体验 1 天；已开通会员的叠加 1 天全部档位，原等级和到期不动（12-25）；正在日试用的时间往后加（12-29）
                 String trialBlock = srtPointsService.dailyTrialBlockReason(user);
                 if (trialBlock != null) {
                     activationLogRepository.save(ActivationLog.fail(user.getId(), username, code, trialBlock, ipAddress, deviceInfo));
                     throw new RuntimeException(trialBlock);
                 }
-                if (user.isActivationValid()) {
+                if (SrtPointsService.opensAsCard(user)) {
                     long cardGiftMb = srtPointsService.openTrialCard(user, activationCode.getLevel(), "日卡 " + code);
                     activationCode.setTrialCard(1);
                     trialCardOnMember = true;
                     expireAt = user.getTrialCardExpireAt();
-                    message = "日试用开通成功！全部档位可用到 " + expireAt.format(TRIAL_CARD_TIME) + "，原来的" + user.getActivationLevelName()
+                    message = "日试用开通成功！" + SrtPointsService.trialText(user);
+                    if (user.isActivationValid() && !user.isTrialCardSameAsMember()) message += "，原来的" + user.getActivationLevelName()
                             + "会员不变，有效期至: " + user.getActivationExpireAt().toLocalDate();
                     if (cardGiftMb > 0) message += "，赠送 " + SrtPointsService.gbText(cardGiftMb) + " 流量";
                     break;
@@ -470,10 +470,15 @@ public class ActivationService {
         result.put("expireAt", expireAt.toString());
         result.put("message", message);
         if (trialCardOnMember) {
-            // App 会把 level / expireAt 存成会员等级和到期显示 → 给原来的，日试用到期另外带
-            result.put("level", user.getActivationLevel());
-            result.put("levelName", user.getActivationLevelName());
-            result.put("expireAt", user.getActivationExpireAt().toString());
+            // App 会把 level / expireAt 存成会员等级和到期显示 → 给原来的，日试用到期另外带；原会员已到期的按日试用给
+            if (user.isActivationValid()) {
+                result.put("level", user.getActivationLevel());
+                result.put("levelName", user.getActivationLevelName());
+                result.put("expireAt", user.getActivationExpireAt().toString());
+            } else {
+                result.put("level", user.trialCardLevelNow());
+                result.put("levelName", ActivationCodeUtil.getLevelName(user.trialCardLevelNow()));
+            }
             result.put("trialCardExpireAt", expireAt.toString());
             membershipPushService.pushAfterCommit(username, null);
         }

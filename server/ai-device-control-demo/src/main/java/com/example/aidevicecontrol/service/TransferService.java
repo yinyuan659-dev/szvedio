@@ -771,6 +771,7 @@ public class TransferService {
         userB.setActivationCodeId(oldActivationCodeIdA);
         // 过户过的会员归属记在 ownerAgentId 上，也要跟着走，不然移一次机就跑回开通它的代理名下
         userB.setOwnerAgentId(userA.getOwnerAgentId());
+        userB.setOwnerSubAccountId(userA.getOwnerSubAccountId());
         // 账号所属人备注记的是会员归谁，跟会员一起走（A 没填过就是空，不留 B 以前那份）；普通备注记的是账号谁在用，不动
         String ownerRemark = userA.getMemberOwnerRemark();
         userB.setMemberOwnerRemark(ownerRemark);
@@ -792,6 +793,7 @@ public class TransferService {
         userA.setActivationTime(null);
         userA.setActivationCodeId(null);
         userA.setOwnerAgentId(null);
+        userA.setOwnerSubAccountId(null);
         userA.setMemberOwnerRemark(null);
         // 不再给试用期，直接变成普通未激活状态
         userRepository.save(userA);
