@@ -1292,6 +1292,7 @@ public class AdminController {
             if (request.containsKey("canManageSubAccounts")) agent.setCanManageSubAccounts(Boolean.parseBoolean(String.valueOf(request.get("canManageSubAccounts"))));
             if (request.containsKey("permPcRename")) agent.setPermPcRename(Boolean.parseBoolean(String.valueOf(request.get("permPcRename"))));
             if (request.containsKey("permOwnerTransfer")) agent.setPermOwnerTransfer(Boolean.parseBoolean(String.valueOf(request.get("permOwnerTransfer"))));
+            if (request.containsKey("permOwnerTransferAll")) agent.setPermOwnerTransferAll(Boolean.parseBoolean(String.valueOf(request.get("permOwnerTransferAll"))));
             // 重置密码 / 备注 / 封禁 / 移机记录 的全网范围（默认关 = 只能操作自己名下的会员），每项单独开
             if (request.containsKey("canResetAllMembers")) agent.setCanResetAllMembers(Boolean.parseBoolean(String.valueOf(request.get("canResetAllMembers"))));
             if (request.containsKey("canRemarkAllMembers")) agent.setCanRemarkAllMembers(Boolean.parseBoolean(String.valueOf(request.get("canRemarkAllMembers"))));

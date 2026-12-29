@@ -4,7 +4,7 @@ import { ref, computed } from 'vue'
 // 总后台功能下放（默认关）：范围型 0 无 / 1 名下 / 2 全网，其余布尔
 const EXTRA_LEVEL_KEYS = ['permResetOverride', 'permStreamNode', 'permPcPassword']
 // canRechargeAllMembers = 总后台「充值·全网」（12-07）：充值流量能不能充不在自己名下的会员，只用于页面提示，接口里另有校验
-const EXTRA_BOOL_KEYS = ['permMessages', 'permAppOps', 'permSrtNodes', 'permSrtParams', 'permSrsNodes', 'permLoginMode', 'permPcRename', 'permOwnerTransfer', 'canRechargeAllMembers', 'canManageSubAccounts']
+const EXTRA_BOOL_KEYS = ['permMessages', 'permAppOps', 'permSrtNodes', 'permSrtParams', 'permSrsNodes', 'permLoginMode', 'permPcRename', 'permOwnerTransfer', 'permOwnerTransferAll', 'canRechargeAllMembers', 'canManageSubAccounts']
 // 开通第 5 级的范围：1 名下（默认）/ 2 全网（另可开不在任何代理名下的账号）
 const SCOPE_KEYS = ['permLv5Scope']
 

@@ -29,7 +29,7 @@ public final class SubAccountPerms {
 
     /** 各功能的「全网」开关：子帐户统一由 GLOBAL 决定，不单独分配 */
     public static final Set<String> GLOBAL_KEYS = Set.of("canUpgradeAllMembers", "canRemarkAllMembers", "canBanAllMembers",
-            "canResetAllMembers", "canViewAllMemberPassword", "canViewAllTransferLog", "canTransferGlobal", "canRechargeAllMembers");
+            "canResetAllMembers", "canViewAllMemberPassword", "canViewAllTransferLog", "canTransferGlobal", "canRechargeAllMembers", "permOwnerTransferAll");
     /** 0 无 / 1 名下 / 2 全网 的权限：子帐户只分配有没有，名下还是全网由 GLOBAL 决定 */
     public static final Set<String> SCOPED_KEYS = Set.of("permPcPassword", "permResetOverride", "permStreamNode");
 
@@ -113,6 +113,7 @@ public final class SubAccountPerms {
         m.put("canTransferGlobal", b(a.getCanTransferGlobal()));
         m.put("canTransferCrossPlatform", b(a.getCanTransferCrossPlatform()));
         m.put("permOwnerTransfer", b(a.getPermOwnerTransfer()));
+        m.put("permOwnerTransferAll", b(a.getPermOwnerTransferAll()));
         m.put(SRT_POINTS, b(SubAccountContext.allowed(SRT_POINTS)));
         m.put("canRechargeAllMembers", b(a.getCanRechargeAllMembers()));
         m.put("permSrtFullScope", a.getPermSrtFullScope());
@@ -133,6 +134,7 @@ public final class SubAccountPerms {
     private static boolean hasGlobal(Agent a) {
         return a.getCanUpgradeAllMembers() || a.getCanRemarkAllMembers() || a.getCanBanAllMembers() || a.getCanResetAllMembers()
                 || a.getCanViewAllMemberPassword() || a.getCanViewAllTransferLog() || a.getCanTransferGlobal() || a.getCanRechargeAllMembers()
+                || a.getPermOwnerTransferAll()
                 || a.getPermPcPassword() == 2 || a.getPermResetOverride() == 2 || a.getPermStreamNode() == 2;
     }
 

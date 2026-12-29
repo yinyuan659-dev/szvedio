@@ -123,6 +123,23 @@ public final class AgentSearchSpecifications {
         return members(agentId, q).and((root, query, cb) -> ownMember(agentId, root, query, cb));
     }
 
+    /**
+     * 过户·全网 选人用：条件和会员列表一样（昵称 / 账号搜全网），只要开通过的；
+     * 从没开通过、也没有归属的账号没什么可过的，不列出来。调用方保证写了关键词。
+     */
+    public static Specification<User> anyMembers(Long agentId, AgentSearchQuery q) {
+        return members(agentId, q).and((root, query, cb) -> openedOnce(root, cb));
+    }
+
+    private static Predicate openedOnce(Root<User> root, CriteriaBuilder cb) {
+        return cb.or(cb.isNotNull(root.get("activationCodeId")), cb.isNotNull(root.get("ownerAgentId")), cb.equal(root.get("activated"), 1));
+    }
+
+    /** 这些 id 里开通过的会员，不管在谁名下 */
+    public static Specification<User> anyMembersIn(java.util.Collection<Long> ids) {
+        return (root, query, cb) -> cb.and(root.get("id").in(ids), root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW), openedOnce(root, cb));
+    }
+
     /** 这些 id 里自己名下的会员 */
     public static Specification<User> ownMembersIn(Long agentId, java.util.Collection<Long> ids) {
         return (root, query, cb) -> cb.and(root.get("id").in(ids), root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW),

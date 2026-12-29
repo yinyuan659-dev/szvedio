@@ -713,7 +713,12 @@ public class AgentController {
                 boolean upGlobal = agent.getCanUpgradeAllMembers() || own;
                 dto.setCanUpgrade(agent.getCanUpgradeMembers() && upGlobal);
                 dto.setCanChangeLevel(agent.getCanChangeMemberLevel() && upGlobal);
-                dto.setCanTransferOwner(com.example.aidevicecontrol.service.AgentTransferService.canTransfer(agent) && memberOwnership.isOwn(agentId, usersById.get(dto.getId())));
+                if (com.example.aidevicecontrol.service.AgentTransferService.canTransfer(agent)) {
+                    User m = usersById.get(dto.getId());
+                    boolean mine = memberOwnership.isOwn(agentId, m);
+                    dto.setCanTransferOwner(mine || (agent.getPermOwnerTransferAll() && com.example.aidevicecontrol.service.AgentTransferService.openedOnce(m)));
+                    dto.setTransferForeign(!mine);
+                }
                 dto.setDailyTrialCount(trialCounts.getOrDefault(dto.getId(), 0L));
                 // 怎么开通的 / 谁开通的：只有用本代理的码开通的才给看
                 User u = usersById.get(dto.getId());

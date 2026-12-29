@@ -24,17 +24,17 @@ public class OwnerTransferController {
     @Autowired private AgentRepository agentRepository;
     @Autowired private LoginGuardService loginGuardService;
 
-    /** 能过户的会员，条件同会员列表（keyword / sub / level …），只有自己名下的 */
+    /** 能过户的会员，条件同会员列表（keyword / sub / level …），只有自己名下的；scope=all 搜全网（要有「过户·全网」，必须写关键词） */
     @GetMapping("/members")
     public ResponseEntity<?> members(@RequestParam Map<String, String> params, @RequestParam(defaultValue = "0") int page,
                                      @RequestParam(defaultValue = "20") int size) {
-        return run(() -> service.selectableMembers(agentId(), AgentSearchQuery.of(params), page, size));
+        return run(() -> service.selectableMembers(agentId(), AgentSearchQuery.of(params), "all".equals(params.get("scope")), page, size));
     }
 
     /** 全选：同样条件下的全部 id */
     @GetMapping("/ids")
     public ResponseEntity<?> ids(@RequestParam Map<String, String> params) {
-        return run(() -> Map.of("ids", service.selectableIds(agentId(), AgentSearchQuery.of(params))));
+        return run(() -> service.selectableIds(agentId(), AgentSearchQuery.of(params), "all".equals(params.get("scope"))));
     }
 
     /** 核对对方帐户 */

@@ -188,6 +188,42 @@ class OwnerTransferTest {
     }
 
     @Test
+    void globalMovesOthersAndUnowned() {
+        a.setPermOwnerTransferAll(true);
+        a.setPermOwnerTransfer(false);
+        assertFalse(a.getPermOwnerTransferAll(), "没开「过户」，全网不生效");
+        a.setPermOwnerTransfer(true);
+        member.setActivationCodeId(CODE_C);
+        assertThrows(RuntimeException.class, () -> service.transferByAgent(A, 11L, "agentC", "ip", null), "本来就在 C 名下");
+        AgentTransferLog log = service.transferByAgent(A, 11L, "agentB", "ip", null);
+        assertEquals(B, member.getOwnerAgentId());
+        assertNotEquals(A, log.getFromAgentId(), "来源记原来的代理，不是操作的代理");
+        assertEquals(A, log.getOperatorAgentId());
+        ArgumentCaptor<MemberChangeLog> c = ArgumentCaptor.forClass(MemberChangeLog.class);
+        verify(changeLogs, times(2)).save(c.capture());
+        assertEquals(List.of(log.getFromAgentId(), B), c.getAllValues().stream().map(MemberChangeLog::getAgentId).toList());
+        service.transferByAgent(A, 11L, "agentA", "ip", null);
+        assertTrue(ownership.isOwn(A, member), "能过到自己名下");
+        member.setOwnerAgentId(null);
+        member.setActivationCodeId(null);
+        assertNull(service.transferByAgent(A, 11L, "agentB", "ip", null).getFromAgentId(), "没有归属的");
+        member.setOwnerAgentId(null);
+        member.setActivated(0);
+        assertThrows(RuntimeException.class, () -> service.transferByAgent(A, 11L, "agentB", "ip", null), "从没开通过的");
+    }
+
+    @Test
+    void globalForSubAccountFollowsItsScope() {
+        a.setPermOwnerTransferAll(true);
+        member.setActivationCodeId(CODE_C);
+        SubAccountContext.set(new SubAccountContext.Current(9L, A, "小张", "agentA", Map.of("permOwnerTransfer", 1, "scopeAllStaff", 1)));
+        assertTrue(rejected("agentB").contains("全网的会员"));
+        SubAccountContext.set(new SubAccountContext.Current(9L, A, "小张", "agentA", Map.of("permOwnerTransfer", 1, "scopeAllStaff", 1, "scopeGlobal", 1)));
+        service.transferByAgent(A, 11L, "agentB", "ip", null);
+        assertEquals(B, member.getOwnerAgentId());
+    }
+
+    @Test
     void subAccountNeedsItsOwnSwitch() {
         String path = "/api/agent/members/11/owner-transfer";
         assertEquals(0, SubAccountPerms.defaults().get("permOwnerTransfer"));

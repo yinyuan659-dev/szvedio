@@ -38,7 +38,7 @@
       />
       <template v-else>
       <el-table ref="tableRef" :data="members" v-loading="loading" stripe class="clickable-table" row-key="id" @row-click="showDetail" @selection-change="rows => selectedMembers = rows">
-        <!-- 过户选人：只能选自己名下的；翻页、换搜索条件后之前选的还在 -->
+        <!-- 过户选人：只能选自己名下的（开了「过户·全网」的不限）；翻页、换搜索条件后之前选的还在 -->
         <el-table-column v-if="canOwnerTransfer" type="selection" width="45" fixed="left" reserve-selection :selectable="row => row.canTransferOwner === true" />
         <el-table-column prop="nickname" label="昵称" width="120">
           <template #default="{ row }">
@@ -1268,6 +1268,8 @@ const transferNames = computed(() => {
   const names = transferMembers.value.map(m => m.nickname || '-')
   return names.slice(0, 5).join('、') + (names.length > 5 ? ` 等 ${names.length} 个` : '')
 })
+// 靠「过户·全网」选进来的，确认时提醒一句
+const transferForeignCount = computed(() => transferMembers.value.filter(m => m.transferForeign === true).length)
 const staffOptions = ref([])
 
 const showOwnerTransferDialog = async (rows) => {
@@ -1277,7 +1279,7 @@ const showOwnerTransferDialog = async (rows) => {
   if (!userStore.hasPerm('canManageSubAccounts')) return
   try {
     const subs = (await getSubAccountOptions()).filter(s => s.enabled).map(s => ({ value: s.username, label: s.name }))
-    staffOptions.value = subs.length ? [...subs, { value: userStore.userInfo.username, label: '二级代理本人（收回来）' }] : []
+    staffOptions.value = subs.length || userStore.hasPerm('permOwnerTransferAll') ? [...subs, { value: userStore.userInfo.username, label: '二级代理本人' }] : []
   } catch (e) {
     staffOptions.value = []
   }
@@ -1294,7 +1296,7 @@ const handleOwnerTransfer = async () => {
       + (target.nickname && target.nickname !== target.username ? `${target.nickname}（${target.username}）` : target.username)
     try {
       await ElMessageBox.confirm(
-        `确定把 ${transferNames.value} 过户给 ${targetName} 吗？${target.sameAgent ? '会员还在你名下，以后归对方管。' : '过户后就不在你名下了，自己不能撤回。'}`,
+        `确定把 ${transferNames.value} 过户给 ${targetName} 吗？${transferForeignCount.value ? `其中 ${transferForeignCount.value} 个现在不在你名下。` : ''}${target.sameAgent ? '过户后在你名下，归对方管。' : '过户后就不在你名下了，自己不能撤回。'}`,
         '确认过户',
         { type: 'warning', confirmButtonText: '确认过户', cancelButtonText: '取消' }
       )

@@ -5,7 +5,6 @@ struct LoginView: View {
     @StateObject private var runner = ActionRunner()
     @State private var username = ""
     @State private var password = ""
-    @State private var remember = true
 
     var body: some View {
         NavigationView {
@@ -30,7 +29,6 @@ struct LoginView: View {
                     SecureField("密码", text: $password)
                         .textContentType(.password)
                         .onSubmit(submit)
-                    Toggle("记住密码", isOn: $remember)
                 }
 
                 Section {
@@ -54,7 +52,7 @@ struct LoginView: View {
         guard !username.trimmed.isEmpty, !password.isEmpty else { return }
         runner.run {
             do {
-                try await auth.login(username: username.trimmed, password: password, remember: remember)
+                try await auth.login(username: username.trimmed, password: password)
             } catch let error as APIError where error.message.contains("禁用") {
                 throw APIError(status: error.status, message: "请联系客服")
             }

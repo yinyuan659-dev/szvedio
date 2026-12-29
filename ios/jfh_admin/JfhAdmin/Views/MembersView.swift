@@ -214,7 +214,7 @@ struct MemberDetailView: View {
                     NavigationLink("移机记录", destination: TransferChainView(userId: member.id))
                 }
                 if member.canTransferOwner {
-                    NavigationLink("过户", destination: OwnerTransferView(ids: [member.id], member: member, onDone: changed))
+                    NavigationLink("过户", destination: OwnerTransferView(ids: [member.id], foreignCount: member.foreign ? 1 : 0, member: member, onDone: changed))
                 }
                 if member.canBan {
                     if member.banned {
@@ -426,6 +426,10 @@ struct OwnerTransferPickView: View {
     @State private var sub = ""
     /// 换搜索条件不清空，可以搜一批选一批
     @State private var selected: Set<Int> = []
+    /// 选过的里面不在自己名下的（只有「过户·全网」才会有）
+    @State private var foreign: Set<Int> = []
+    /// 搜全网，不只是自己名下的
+    @State private var wide = false
     /// 当前条件下的全部会员，点过「全选」才有
     @State private var all: Set<Int>?
     @State private var loaded = false
@@ -439,18 +443,28 @@ struct OwnerTransferPickView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if auth.isAgent { StaffBar(selected: $sub).padding(.horizontal, 16).padding(.vertical, 8) }
-            PagedList(pager: pager, emptyText: searched.isEmpty ? "名下没有会员" : "没有找到“\(searched)”") { member in
-                Button { toggle(member.id) } label: { row(member) }.buttonStyle(.plain)
+            if auth.can("permOwnerTransferAll") {
+                Picker("范围", selection: $wide) {
+                    Text("名下的会员").tag(false)
+                    Text("全网的会员").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+            }
+            if auth.isAgent && !wide { StaffBar(selected: $sub).padding(.horizontal, 16).padding(.vertical, 8) }
+            PagedList(pager: pager, emptyText: emptyText) { member in
+                Button { toggle(member) } label: { row(member) }.buttonStyle(.plain)
             }
             bottomBar
         }
-        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: "昵称 / 设备号 / 备注 / 所属人")
+        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: LocalizedStringKey(wide ? "昵称 / 完整设备号" : "昵称 / 设备号 / 备注 / 所属人"))
         .onSubmit(of: .search) { search() }
         .onChange(of: keyword) { value in
             if value.isEmpty && !searched.isEmpty { search() }
         }
         .onChange(of: sub) { _ in search() }
+        .onChange(of: wide) { _ in search() }
         .navigationTitle("过户")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -469,6 +483,11 @@ struct OwnerTransferPickView: View {
         }
     }
 
+    private var emptyText: String {
+        if !searched.isEmpty { return "没有找到“\(searched)”" }
+        return wide ? "先在上面搜索昵称或设备号" : "名下没有会员"
+    }
+
     private func row(_ member: Member) -> some View {
         let on = selected.contains(member.id)
         return HStack(spacing: 12) {
@@ -485,7 +504,7 @@ struct OwnerTransferPickView: View {
             Text("已选 \(selected.count) 个")
             if !selected.isEmpty { Button("清空") { selected = [] } }
             Spacer()
-            NavigationLink(destination: OwnerTransferView(ids: Array(selected), member: nil, onDone: finished)) {
+            NavigationLink(destination: OwnerTransferView(ids: Array(selected), foreignCount: selected.intersection(foreign).count, member: nil, onDone: finished)) {
                 Text("下一步").fontWeight(.semibold)
             }
             .disabled(selected.isEmpty)
@@ -496,14 +515,15 @@ struct OwnerTransferPickView: View {
         .overlay(alignment: .top) { Divider() }
     }
 
-    private func toggle(_ id: Int) {
-        if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
+    private func toggle(_ member: Member) {
+        if member.foreign { foreign.insert(member.id) }
+        if selected.contains(member.id) { selected.remove(member.id) } else { selected.insert(member.id) }
     }
 
     private var conditions: [String: String] {
         var query: [String: String] = [:]
         if !searched.isEmpty { query["keyword"] = searched }
-        if !sub.isEmpty { query["sub"] = sub }
+        if wide { query["scope"] = "all" } else if !sub.isEmpty { query["sub"] = sub }
         return query
     }
 
@@ -518,6 +538,7 @@ struct OwnerTransferPickView: View {
             let json = try await APIClient.shared.get("/agent/owner-transfer/ids", query)
             let ids = Set(json["ids"].array.map { $0.int })
             all = ids
+            foreign.formUnion(json["foreignIds"].array.map { $0.int })
             selected.formUnion(ids)
             return nil
         }
@@ -528,6 +549,11 @@ struct OwnerTransferPickView: View {
     private func search() {
         searched = keyword.trimmed
         all = nil
+        // 全网的必须先搜索，后端也不让空着列
+        if wide && searched.isEmpty {
+            pager.clear()
+            return
+        }
         let query = conditions
         Task {
             await pager.start { page, size in
@@ -549,6 +575,8 @@ struct OwnerTransferView: View {
     /// 后端按帐户查到的对方
     @State private var target: JSON?
     let ids: [Int]
+    /// 其中现在不在自己名下的有几个
+    let foreignCount: Int
     /// 从会员详情进来的才有
     let member: Member?
     let onDone: () -> Void
@@ -565,6 +593,7 @@ struct OwnerTransferView: View {
                     InfoRow("账号所属人备注", member.ownerRemark)
                 } else {
                     InfoRow("已选", "\(ids.count) 个")
+                    if foreignCount > 0 { InfoRow("其中不在自己名下", "\(foreignCount) 个") }
                 }
             }
             if !staff.isEmpty {
@@ -574,7 +603,7 @@ struct OwnerTransferView: View {
                         ForEach(staff) { item in Text(item.label).tag(item.value) }
                     }
                 } footer: {
-                    Text("会员还在你名下，只是换成这个子帐户来管。")
+                    Text("过户后会员在你名下，归选的这个帐户管。")
                 }
             }
             if auth.can("permOwnerTransfer") {
@@ -603,8 +632,8 @@ struct OwnerTransferView: View {
         guard auth.canManageSubAccounts, staff.isEmpty,
               let json = try? await APIClient.shared.get("/agent/sub-account-options") else { return }
         let subs = json.array.filter { $0["enabled"].bool }.map { FilterOption($0["username"].text, $0["name"].text) }
-        guard !subs.isEmpty, let me = auth.profile?["username"].string else { return }
-        staff = subs + [FilterOption(me, "二级代理本人（收回来）")]
+        guard !subs.isEmpty || auth.can("permOwnerTransferAll"), let me = auth.profile?["username"].string else { return }
+        staff = subs + [FilterOption(me, "二级代理本人")]
     }
 
     /// 先让后端核对帐户，把对方昵称亮出来确认，防止输错一个字过给别人
@@ -629,7 +658,8 @@ struct OwnerTransferView: View {
         let inside = t["sameAgent"].bool
         if t["subAccount"].bool { name = (inside ? "子帐户 " : "\(t["agentName"].text) 的子帐户 ") + name }
         runner.ask("把 \(who) 过户给 \(name)？",
-                   message: inside ? "会员还在二级代理名下，以后归对方管。" : "过户后就不在\(auth.isAgent ? "你" : "你们")名下了，自己不能撤回。",
+                   message: (foreignCount > 0 ? "其中 \(foreignCount) 个现在不在自己名下。" : "")
+                       + (inside ? "过户后在二级代理名下，归对方管。" : "过户后就不在\(auth.isAgent ? "你" : "你们")名下了，自己不能撤回。"),
                    button: "确认过户", destructive: !inside) { submit(username) }
     }
 

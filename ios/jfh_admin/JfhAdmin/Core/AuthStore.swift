@@ -101,10 +101,11 @@ final class AuthStore: ObservableObject {
 
     // MARK: - 登录
 
-    func login(username: String, password: String, remember: Bool) async throws {
+    func login(username: String, password: String) async throws {
         let json = try await APIClient.shared.login(username: username, password: password)
         UserDefaults.standard.set(username, forKey: Key.username)
-        Keychain.set(remember ? password : nil, for: Key.password)
+        // 后端凭证只有 24 小时，存着密码才能自动续登；退出登录时清掉
+        Keychain.set(password, for: Key.password)
         try accept(json)
         kickedOut = false
         await refreshProfile()
@@ -151,7 +152,7 @@ final class AuthStore: ObservableObject {
         return token != nil && Date().addingTimeInterval(300) > tokenDeadline
     }
 
-    /// 用记住的密码重新登录；同时有多个请求过期时只登录一次
+    /// 用存着的密码重新登录；同时有多个请求过期时只登录一次
     func relogin() async throws {
         if let running = reloginTask {
             return try await running.value

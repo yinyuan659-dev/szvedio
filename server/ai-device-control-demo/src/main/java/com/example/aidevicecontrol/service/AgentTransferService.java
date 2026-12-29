@@ -27,9 +27,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 用户归属转让（12-06）：总后台把某个用户从当前代理转让给另一个代理；
@@ -126,11 +128,22 @@ public class AgentTransferService {
         if (self.getStatus() == null || self.getStatus() != 1) throw new RuntimeException("代理已被禁用");
         Target to = resolveTarget(self, targetAccount);
         User user = userRepository.findById(userId).orElseThrow(() -> new RuntimeException("用户不存在"));
-        if (!memberOwnership.isOwn(agentId, user)) throw new RuntimeException(MemberOwnership.notMine(agentId, "该会员不在你的名下") + "，不能过户");
-        if (to.agent().getId().equals(agentId) && Objects.equals(staffOf(user), to.sub() == null ? null : to.sub().getId())) {
+        memberOwnership.checkMemberOp(agentId, user, self.getPermOwnerTransferAll() && openedOnce(user), "过户");
+        Agent from = fromAgent(self, user);
+        if (from != null && to.agent().getId().equals(from.getId()) && Objects.equals(staffOf(user), to.sub() == null ? null : to.sub().getId())) {
             throw new RuntimeException("这个会员已经在" + (to.sub() == null ? "二级代理本人" : "该子帐户") + "名下");
         }
         return to;
+    }
+
+    /** 开通过或有归属的才有东西可过，和 AgentSearchSpecifications.openedOnce 同一口径 */
+    public static boolean openedOnce(User u) {
+        return u.getActivationCodeId() != null || u.getOwnerAgentId() != null || Integer.valueOf(1).equals(u.getActivated());
+    }
+
+    /** 会员现在在哪个代理名下（在自己名下就是自己）；null = 没有归属 */
+    private Agent fromAgent(Agent self, User user) {
+        return memberOwnership.isOwn(self.getId(), user) ? self : currentOwnerAgent(user);
     }
 
     /** 能不能用过户：开了过户权限；或者二级代理本人（能管子帐户）在自己名下的子帐户之间换，不用另外开权限 */
@@ -161,37 +174,42 @@ public class AgentTransferService {
                 : activationCodeRepository.findById(user.getActivationCodeId()).orElse(null));
     }
 
-    /** 二级代理 / 子帐户把自己名下的会员过户给另一个二级代理，或者某个子帐户。只改归属，等级、到期、流量、备注都不动 */
+    /** 二级代理 / 子帐户把会员过户给另一个二级代理，或者某个子帐户；不在自己名下的要有「过户·全网」。只改归属，等级、到期、流量、备注都不动 */
     @Transactional
     public AgentTransferLog transferByAgent(Long agentId, Long userId, String targetAccount, String ipAddress, String remark) {
         Target to = checkByAgent(agentId, userId, targetAccount);
         Agent target = to.agent();
-        boolean inside = target.getId().equals(agentId);
         Agent self = agentRepository.findById(agentId).orElseThrow(() -> new RuntimeException("代理不存在"));
         User user = userRepository.findById(userId).orElseThrow(() -> new RuntimeException("用户不存在"));
         String note = remark == null || remark.isBlank() ? null : remark.trim();
         if (note != null && note.length() > 200) throw new RuntimeException("过户备注最多 200 字");
 
         String selfName = agentDisplayName(self);
+        Agent from = fromAgent(self, user);
+        Long fromId = from == null ? null : from.getId();
+        String fromName = from == null ? NO_OWNER : agentDisplayName(from);
+        boolean inside = target.getId().equals(fromId);
         String member = user.getNickname() != null ? user.getNickname() : user.getUsername();
         String tail = note == null ? "" : "，备注：" + note;
         if (inside) {
             String text = "子帐户过户：" + staffName(staffOf(user)) + " → " + staffName(to.sub()) + tail;
-            memberChangeLogRepository.save(MemberChangeLog.staffMove(userId, member, agentId, selfName, false, text, ipAddress));
+            memberChangeLogRepository.save(MemberChangeLog.staffMove(userId, member, fromId, selfName, false, text, ipAddress));
         } else {
-            String text = "过户：" + selfName + " → " + to.text() + tail;
-            memberChangeLogRepository.save(MemberChangeLog.ownerTransfer(userId, member, true, agentId, selfName, text, ipAddress));
+            String text = "过户：" + fromName + " → " + to.text() + tail;
+            if (fromId != null) memberChangeLogRepository.save(MemberChangeLog.ownerTransfer(userId, member, true, fromId, selfName, text, ipAddress));
             memberChangeLogRepository.save(MemberChangeLog.ownerTransfer(userId, member, false, target.getId(), selfName, text, ipAddress));
         }
         user.setOwnerAgentId(target.getId());
         user.setOwnerSubAccountId(to.staffId());
         userRepository.save(user);
 
-        AgentTransferLog log = new AgentTransferLog(userId, user.getUsername(), agentId, selfName,
+        AgentTransferLog log = new AgentTransferLog(userId, user.getUsername(), fromId, from == null ? null : fromName,
                 target.getId(), cut50(inside ? staffName(to.sub()) : to.text()), null, selfName, ipAddress, note);
         log.setOperatorAgentId(agentId);
         return agentTransferLogRepository.save(log);
     }
+
+    private static final String NO_OWNER = "没有归属";
 
     private static String cut50(String s) { return s.length() > 50 ? s.substring(0, 50) : s; }
 
@@ -213,16 +231,25 @@ public class AgentTransferService {
         return self;
     }
 
-    /** 能过户的会员（自己名下的，含已到期的），条件见 AgentSearchQuery。没有「会员列表」权限的必须先搜索 */
-    private Specification<User> selectable(Long agentId, AgentSearchQuery q) {
+    /**
+     * 能过户的会员（含已到期的），条件见 AgentSearchQuery。没有「会员列表」权限的必须先搜索。
+     * all = 全网：要有「过户·全网」，而且必须先搜索，不让把全网会员整个翻出来或一次全选。
+     */
+    private Specification<User> selectable(Long agentId, AgentSearchQuery q, boolean all) {
         Agent self = activeSelf(agentId);
+        if (all) {
+            if (!self.getPermOwnerTransferAll()) throw new RuntimeException("没有「过户」的全网权限，只能过自己名下的会员");
+            if (q.keyword() == null) throw new RuntimeException("全网的会员请先搜索昵称或设备号");
+            return AgentSearchSpecifications.anyMembers(agentId, q);
+        }
         if (q.keyword() == null && !self.getCanViewMemberList()) throw new RuntimeException("您没有查看会员列表的权限，请先搜索");
         return AgentSearchSpecifications.ownMembers(agentId, q);
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> selectableMembers(Long agentId, AgentSearchQuery q, int page, int size) {
-        Page<User> users = userRepository.findAll(selectable(agentId, q), AgentLogService.newest(page, size));
+    public Map<String, Object> selectableMembers(Long agentId, AgentSearchQuery q, boolean all, int page, int size) {
+        Page<User> users = userRepository.findAll(selectable(agentId, q, all), AgentLogService.newest(page, size));
+        Set<Long> foreign = all ? foreignIds(agentId, users.getContent()) : Set.of();
         Map<Long, ActivationCode> codes = codesOf(users.getContent());
         Map<Long, String> names = new HashMap<>();
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -237,22 +264,38 @@ public class AgentTransferService {
             m.put("activationTime", u.getActivationTime());
             m.put("activationExpireAt", u.getActivationExpireAt());
             m.put("createdAt", u.getCreatedAt());
-            m.put("ownerRemark", u.getMemberOwnerRemark());
-            m.put("remark", u.getRemark());
-            m.put("heldBy", nameIn(names, MemberOwnership.staffOf(u, codes.get(u.getActivationCodeId()))));
+            ActivationCode code = codes.get(u.getActivationCodeId());
+            boolean other = foreign.contains(u.getId());
+            m.put("foreign", other);
+            // 别的代理名下的：只说在别人名下，不说是哪个代理，备注也不给看
+            m.put("ownerRemark", other ? null : u.getMemberOwnerRemark());
+            m.put("remark", other ? null : u.getRemark());
+            m.put("heldBy", !other ? nameIn(names, MemberOwnership.staffOf(u, code))
+                    : MemberOwnership.effectiveAgentId(u, code == null ? null : code.getAgentId()) == null ? NO_OWNER : "别的二级代理");
             rows.add(m);
         }
         return Map.of("content", rows, "totalElements", users.getTotalElements());
     }
 
-    /** 「全选」用：符合条件的全部会员 id，不分页 */
+    /** 这些会员里不在自己名下的 */
+    private Set<Long> foreignIds(Long agentId, List<User> users) {
+        Set<Long> ids = new HashSet<>();
+        for (User u : users) ids.add(u.getId());
+        for (List<Long> part : parts(List.copyOf(ids))) {
+            for (User u : userRepository.findAll(AgentSearchSpecifications.ownMembersIn(agentId, part))) ids.remove(u.getId());
+        }
+        return ids;
+    }
+
+    /** 「全选」用：符合条件的全部会员 id，不分页；foreignIds = 其中不在自己名下的 */
     @Transactional(readOnly = true)
-    public List<Long> selectableIds(Long agentId, AgentSearchQuery q) {
-        Page<User> users = userRepository.findAll(selectable(agentId, q), AgentLogService.newest(0, MAX_BATCH));
+    public Map<String, Object> selectableIds(Long agentId, AgentSearchQuery q, boolean all) {
+        Page<User> users = userRepository.findAll(selectable(agentId, q, all), AgentLogService.newest(0, MAX_BATCH));
         if (users.getTotalElements() > MAX_BATCH) {
             throw new RuntimeException("符合条件的有 " + users.getTotalElements() + " 个，一次最多过户 " + MAX_BATCH + " 个，请先搜索缩小范围");
         }
-        return users.getContent().stream().map(User::getId).toList();
+        return Map.of("ids", users.getContent().stream().map(User::getId).toList(),
+                "foreignIds", all ? foreignIds(agentId, users.getContent()) : Set.of());
     }
 
     /** 批量过户前核对对方是谁 */
@@ -261,7 +304,7 @@ public class AgentTransferService {
         return resolveTarget(activeSelf(agentId), targetAccount);
     }
 
-    /** 把选中的会员一起过户。有一个不在自己名下就整批不动；本来就在对方名下的跳过 */
+    /** 把选中的会员一起过户。有一个不归自己管就整批不动（开了「过户·全网」的不限归属）；本来就在对方名下的跳过 */
     @Transactional
     public Map<String, Object> transferBatch(Long agentId, List<Long> rawIds, String targetAccount, String ipAddress, String remark) {
         Agent self = activeSelf(agentId);
@@ -271,18 +314,21 @@ public class AgentTransferService {
         String note = remark == null || remark.isBlank() ? null : remark.trim();
         if (note != null && note.length() > 100) throw new RuntimeException("过户备注最多 100 字");
         Target to = resolveTarget(self, targetAccount);
-        boolean inside = to.agent().getId().equals(agentId);
+        boolean global = self.getPermOwnerTransferAll();
+        Long targetId = to.agent().getId();
         Long toStaff = to.sub() == null ? null : to.sub().getId();
 
         List<User> users = new ArrayList<>();
-        for (List<Long> part : parts(ids)) users.addAll(userRepository.findAll(AgentSearchSpecifications.ownMembersIn(agentId, part)));
+        for (List<Long> part : parts(ids)) users.addAll(userRepository.findAll(
+                global ? AgentSearchSpecifications.anyMembersIn(part) : AgentSearchSpecifications.ownMembersIn(agentId, part)));
         if (users.size() != ids.size()) {
             throw new RuntimeException("选中的会员里有 " + (ids.size() - users.size()) + " 个不归你管，不能过户，请刷新后重新选择");
         }
         Map<Long, ActivationCode> codes = codesOf(users);
         Map<Long, String> names = new HashMap<>();
         String selfName = agentDisplayName(self);
-        String toName = inside ? staffName(to.sub()) : to.text();
+        Set<Long> foreign = global ? foreignIds(agentId, users) : Set.of();
+        Map<Long, String> agentNames = new HashMap<>();
         String tail = note == null ? "" : "，备注：" + note;
         List<Long> moved = new ArrayList<>(), needAgent = new ArrayList<>();
         List<MemberChangeLog> logs = new ArrayList<>();
@@ -290,30 +336,36 @@ public class AgentTransferService {
         for (User u : users) {
             ActivationCode code = codes.get(u.getActivationCodeId());
             Long from = MemberOwnership.staffOf(u, code);
+            Long owner = MemberOwnership.effectiveAgentId(u, code == null ? null : code.getAgentId());
+            Long fromId = foreign.contains(u.getId()) ? owner : agentId;   // null = 没有归属
+            boolean inside = targetId.equals(fromId);
             if (inside && Objects.equals(from, toStaff)) continue;
             // 只靠用过本代理 SRT码 算名下的，激活码不是本代理的，要把归属也写上
-            boolean ownAgent = agentId.equals(MemberOwnership.effectiveAgentId(u, code == null ? null : code.getAgentId()));
-            (inside && ownAgent ? moved : needAgent).add(u.getId());
+            (inside && targetId.equals(owner) ? moved : needAgent).add(u.getId());
+            String fromName = fromId == null ? NO_OWNER : agentNames.computeIfAbsent(fromId, k -> fromId.equals(agentId) ? selfName
+                    : agentRepository.findById(fromId).map(this::agentDisplayName).orElse("已删除的代理"));
+            String toName = inside ? staffName(to.sub()) : to.text();
             String member = u.getNickname() != null ? u.getNickname() : u.getUsername();
             if (inside) {
-                logs.add(MemberChangeLog.staffMove(u.getId(), member, agentId, selfName, false,
+                logs.add(MemberChangeLog.staffMove(u.getId(), member, fromId, selfName, false,
                         "子帐户过户：" + nameIn(names, from) + " → " + toName + tail, ipAddress));
             } else {
-                String text = "过户：" + selfName + " → " + toName + tail;
-                logs.add(MemberChangeLog.ownerTransfer(u.getId(), member, true, agentId, selfName, text, ipAddress));
-                logs.add(MemberChangeLog.ownerTransfer(u.getId(), member, false, to.agent().getId(), selfName, text, ipAddress));
+                String text = "过户：" + fromName + " → " + toName + tail;
+                if (fromId != null) logs.add(MemberChangeLog.ownerTransfer(u.getId(), member, true, fromId, selfName, text, ipAddress));
+                logs.add(MemberChangeLog.ownerTransfer(u.getId(), member, false, targetId, selfName, text, ipAddress));
             }
-            AgentTransferLog log = new AgentTransferLog(u.getId(), u.getUsername(), agentId, selfName,
-                    to.agent().getId(), cut50(toName), null, selfName, ipAddress, note);
+            AgentTransferLog log = new AgentTransferLog(u.getId(), u.getUsername(), fromId, fromId == null ? null : fromName,
+                    targetId, cut50(toName), null, selfName, ipAddress, note);
             log.setOperatorAgentId(agentId);
             history.add(log);
         }
+        String toName = targetId.equals(agentId) ? staffName(to.sub()) : to.text();
         int count = moved.size() + needAgent.size(), skipped = users.size() - count;
         if (count == 0) throw new RuntimeException("选中的会员本来就在「" + toName + "」名下");
         memberChangeLogRepository.saveAll(logs);
         agentTransferLogRepository.saveAll(history);
         for (List<Long> part : parts(moved)) userRepository.moveToStaff(part, to.staffId());
-        for (List<Long> part : parts(needAgent)) userRepository.moveToAgent(part, to.agent().getId(), to.staffId());
+        for (List<Long> part : parts(needAgent)) userRepository.moveToAgent(part, targetId, to.staffId());
         logger.info("[过户] {} 把 {} 个会员过户给 {}", SubAccountContext.operatorOr(selfName), count, toName);
         return Map.of("success", true, "count", count, "skipped", skipped, "message",
                 "已把 " + count + " 个会员过户给「" + toName + "」" + (skipped > 0 ? "，另外 " + skipped + " 个本来就在对方名下" : ""));
