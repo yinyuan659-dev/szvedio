@@ -22,8 +22,10 @@
                 <span class="code-text">{{ row.activationCode }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="level" label="等级" width="80">
+            <el-table-column prop="level" label="等级" width="160">
               <template #default="{ row }">
+                <!-- 升级来的：从哪个等级升上来 -->
+                <span v-if="row.oldLevel">{{ getActivationLevelName(row.oldLevel) }} → </span>
                 <el-tag :type="getActivationLevelType(row.level)" size="small">
                   {{ getActivationLevelName(row.level) }}
                 </el-tag>

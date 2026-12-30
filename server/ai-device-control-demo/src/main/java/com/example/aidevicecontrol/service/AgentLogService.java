@@ -41,6 +41,9 @@ public class AgentLogService {
     @Autowired private ActivationCodeRepository activationCodeRepository;
     @Autowired private UserRepository userRepository;
 
+    /** 升级码、OTG升级码 */
+    private static final Set<Integer> UPGRADE_CODES = Set.of(2, 6);
+
     /** 新的在前 */
     public static Pageable newest(int page, int size) {
         return PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
@@ -53,12 +56,22 @@ public class AgentLogService {
         for (ActivationCode c : activationCodeRepository.findAllById(ids(logs.getContent().stream().map(ActivationLog::getActivationCodeId).toList()))) {
             codeTypes.put(c.getId(), c.getCodeType());
         }
+        // 升级的：从哪个等级升上来。12-30 以前激活日志没记，后台升级的能从会员变更日志补，App 里自己输升级码的补不到
+        List<Long> noOldLevel = logs.getContent().stream()
+                .filter(l -> l.getOldLevel() == null && l.getSuccess() == 1 && l.getActivationCodeId() != null && UPGRADE_CODES.contains(codeTypes.getOrDefault(l.getActivationCodeId(), 0)))
+                .map(ActivationLog::getActivationCodeId).distinct().toList();
+        Map<Long, Integer> oldLevels = new HashMap<>();
+        if (!noOldLevel.isEmpty()) {
+            for (MemberChangeLog c : memberChangeLogRepository.findByActivationCodeIdInAndOldLevelNotNull(noOldLevel)) oldLevels.put(c.getActivationCodeId(), c.getOldLevel());
+        }
         Map<Long, String> openers = openers(agentId, users.values());
         return result(logs, log -> {
             Map<String, Object> item = member(users.get(log.getUserId()), log.getUsername(), openers);
             item.put("id", log.getId());
             item.put("userId", log.getUserId());
             item.put("username", log.getUsername());
+            item.put("oldLevel", log.getOldLevel() != null ? log.getOldLevel()
+                    : log.getActivationCodeId() == null || log.getSuccess() != 1 ? null : oldLevels.get(log.getActivationCodeId()));
             item.put("activationCode", log.getActivationCode());
             item.put("codeType", log.getActivationCodeId() == null ? null : codeTypes.get(log.getActivationCodeId()));
             item.put("level", log.getLevel());

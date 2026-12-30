@@ -38,6 +38,10 @@ public class ActivationLog extends SubAccountStamped {
     @Column
     private Integer level;  // 等级: 1=高清, 2=4K
     
+    /** 从哪个等级升上来的（升级码、没到期时改成别的等级）。新开通、续费、日试用，以及 12-30 以前的日志为空 */
+    @Column(name = "old_level")
+    private Integer oldLevel;
+    
     @Column(name = "agent_id")
     private Long agentId;  // 代理ID
     
@@ -92,7 +96,16 @@ public class ActivationLog extends SubAccountStamped {
         return log;
     }
     
+    /** 记下原等级，和新等级一样的不记 */
+    public ActivationLog from(Integer oldLevel) {
+        this.oldLevel = oldLevel != null && oldLevel > 0 && !oldLevel.equals(level) ? oldLevel : null;
+        return this;
+    }
+    
     // Getters and Setters
+    public Integer getOldLevel() { return oldLevel; }
+    public void setOldLevel(Integer oldLevel) { this.oldLevel = oldLevel; }
+    
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     

@@ -68,6 +68,8 @@ struct LogRow: Identifiable {
     let tag: String
     let tagColor: Color
     let detail: String?
+    /// 升级 / 改等级的：从哪个等级到哪个等级
+    let levelMove: String?
     /// 子帐户(xx)-二级代理(yy)；不是子帐户操作的显示原来的操作人
     let operatorText: String?
     let bySubAccount: Bool
@@ -89,6 +91,7 @@ struct LogRow: Identifiable {
         let sub = j["subOperator"].string
         bySubAccount = sub != nil
         let name = j["nickname"].string ?? j["username"].string ?? "-"
+        levelMove = LogRow.levelMove(kind, j)
         switch kind {
         case .activation:
             let ok = j["success"].bool
@@ -122,6 +125,24 @@ struct LogRow: Identifiable {
             tagColor = .blue
             detail = LogRow.pcLevel(j["newLevel"].int) + "，到期 " + Format.time(j["newExpireAt"].string)
             operatorText = sub ?? j["operator"].string ?? j["agentUsername"].string
+        }
+    }
+
+    private static func levelMove(_ kind: LogKind, _ j: JSON) -> String? {
+        let old = j["oldLevel"].int
+        switch kind {
+        case .activation:
+            guard j["success"].bool else { return nil }
+            let new = j["level"].int
+            // 以前 App 里自己输升级码的，后台没记原等级
+            guard old > 0, old != new else { return [2, 6].contains(j["codeType"].int) ? "升级（原等级没有记录）" : nil }
+            return (new > old ? "升级：" : "改等级：") + Level.name(old) + " → " + Level.name(new)
+        case .member:
+            let new = j["newLevel"].int
+            // 说明里已经写了的不重复
+            guard old > 0, new > 0, old != new, !j["remark"].text.contains("→") else { return nil }
+            return (new > old ? "升级：" : "改等级：") + Level.name(old) + " → " + Level.name(new)
+        default: return nil
         }
     }
 
@@ -403,6 +424,9 @@ struct LogRowView: View {
                     }
                 }
             }
+            if let move = row.levelMove {
+                Text(move).font(.subheadline.bold()).foregroundColor(.blue)
+            }
             if let detail = row.detail {
                 Text(detail).font(.subheadline).lineLimit(2)
             }
@@ -487,6 +511,7 @@ struct LogDetailView: View {
                     ("结果", j["success"].bool ? "成功" : "失败"),
                     ("失败原因", j["failReason"].string),
                     ("开通等级", Level.name(j["level"].int)),
+                    ("原等级", j["oldLevel"].int > 0 ? Level.name(j["oldLevel"].int) : nil),
                     ("激活码", j["activationCode"].string),
                     ("码类型", Level.codeTypeName(j["codeType"].int)),
                     ("方式", j["deviceInfo"].string),

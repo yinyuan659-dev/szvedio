@@ -1212,7 +1212,7 @@ public class MemberService {
                 agentId, 
                 ipAddress, 
                 deviceInfo
-        );
+        ).from(isLevelChange ? oldLevel : null);
         activationLogRepository.save(activationLog);
         
         // 记录会员变更日志（MemberChangeLog）
@@ -1228,6 +1228,7 @@ public class MemberService {
         log.setOperatorName(agent.getNickname() != null ? agent.getNickname() : agent.getUsername());
         log.setOperatorType("AGENT");
         log.setIpAddress(ipAddress);
+        if (reopen) log.setOldLevel(oldLevel);
         String remarkStr;
         if (codeType == ActivationCode.CODE_TYPE_DAILY_TRIAL) {
             String kind = level >= 5 ? "原画质日试用，不扣流量" : "日试用，送流量";
@@ -1402,7 +1403,7 @@ public class MemberService {
 
         // 激活日志也记一条（11-11 以前这条路只记会员变更日志，月开通明细「升级」里看不到）
         activationLogRepository.save(ActivationLog.success(user.getId(), user.getUsername(), code.getCode(),
-                code.getId(), newLevel, agentId, ipAddress, "代理后台升级码升级"));
+                code.getId(), newLevel, agentId, ipAddress, "代理后台升级码升级").from(oldLevel));
         
         logger.info("代理 {} 使用{}({})升级用户(ID:{} 昵称:{}), 等级: {}", 
                 agent.getUsername(), usedCodeName, code.getCode(), userId, user.getNickname(), upgradeDesc(oldLevel, newLevel));
@@ -1549,7 +1550,7 @@ public class MemberService {
                 agentId,
                 ipAddress,
                 "代理后台升级"
-        );
+        ).from(oldLevel);
         activationLogRepository.save(activationLog);
         
         // 5. 记录会员变更日志（MemberChangeLog）

@@ -22,7 +22,7 @@ export const activationItems = (row) => [
   ['昵称', row.nickname],
   ['时间', formatTime(row.createdAt)],
   ['结果', row.success ? '成功' : '失败：' + (row.failReason || '-')],
-  ['开通等级', levelName(row.level)],
+  ['开通等级', (row.oldLevel ? levelName(row.oldLevel) + ' → ' : '') + levelName(row.level)],
   ['激活码', row.activationCode],
   ['码类型', codeTypeName(row.codeType)],
   ['方式', row.deviceInfo],

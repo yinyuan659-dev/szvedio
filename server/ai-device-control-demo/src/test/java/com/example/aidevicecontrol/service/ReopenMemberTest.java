@@ -25,6 +25,7 @@ class ReopenMemberTest {
     private final UserRepository users = mock(UserRepository.class);
     private final MemberOwnership ownership = mock(MemberOwnership.class);
     private final MemberChangeLogRepository changes = mock(MemberChangeLogRepository.class);
+    private final ActivationLogRepository opens = mock(ActivationLogRepository.class);
     private final Agent agent = new Agent("shiji001", "x", "shiji");
 
     private void set(String f, Object v) { ReflectionTestUtils.setField(members, f, v); }
@@ -45,7 +46,7 @@ class ReopenMemberTest {
         set("userRepository", users);
         set("agentRepository", agents);
         set("activationCodeRepository", codes);
-        set("activationLogRepository", mock(ActivationLogRepository.class));
+        set("activationLogRepository", opens);
         set("memberChangeLogRepository", changes);
         set("quotaLogRepository", mock(QuotaLogRepository.class));
         set("referralService", mock(ReferralService.class));
@@ -80,6 +81,23 @@ class ReopenMemberTest {
         return c.getValue().getRemark();
     }
 
+    private Integer openedFrom() {
+        ArgumentCaptor<ActivationLog> c = ArgumentCaptor.forClass(ActivationLog.class);
+        verify(opens, atLeastOnce()).save(c.capture());
+        return c.getValue().getOldLevel();
+    }
+
+    @Test
+    void upgradeLogsOldLevel() {
+        member(1, LocalDateTime.now().plusDays(100));
+        agent.setQuotaUpgradeFhd(5);
+        agent.setCanUpgradeMembers(true);
+        members.upgradeByAgentWithLevel(5L, 10L, 3, "1.1.1.1");
+        assertEquals(1, openedFrom());
+        assertNull(ActivationLog.success(1L, "u", "c", 1L, 2, 5L, null, null).from(2).getOldLevel(), "等级没变不记");
+        assertNull(ActivationLog.success(1L, "u", "c", 1L, 2, 5L, null, null).from(0).getOldLevel(), "试用不算");
+    }
+
     private static void assertFromNow(User u) {
         assertTrue(Duration.between(u.getActivationExpireAt(), LocalDateTime.now().plusDays(365)).abs().toMinutes() < 1);
     }
@@ -94,6 +112,7 @@ class ReopenMemberTest {
         assertEquals(4, agent.getQuotaHd());
         assertTrue(r.get("message").toString().startsWith("续费成功"));
         assertTrue(logRemark().startsWith("代理后台续费"));
+        assertNull(openedFrom());
     }
 
     @Test
@@ -104,6 +123,7 @@ class ReopenMemberTest {
         assertEquals(3, u.getActivationLevel());
         assertEquals(4, agent.getQuotaFhd());
         assertTrue(logRemark().startsWith("代理后台改等级（原超清→超高清"), logRemark());
+        assertEquals(2, openedFrom());
     }
 
     @Test

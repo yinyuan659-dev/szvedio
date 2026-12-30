@@ -401,6 +401,7 @@ public class ActivationService {
                         throw new RuntimeException("您已是" + activationCode.getLevelName() + "会员，有效期至: "
                                 + user.getActivationExpireAt().toLocalDate());
                     }
+                    upgradedFrom = user.getActivationLevel();
                     user.setActivationLevel(5);
                     expireAt = user.getActivationExpireAt();
                     message = "开通成功！等级: " + activationCode.getLevelName() + "，有效期至: " + expireAt.toLocalDate()
@@ -452,7 +453,7 @@ public class ActivationService {
         // 记录成功日志
         ActivationLog log = ActivationLog.success(user.getId(), username, code, 
                 activationCode.getId(), activationCode.getLevel(), activationCode.getAgentId(),
-                ipAddress, deviceInfo);
+                ipAddress, deviceInfo).from(upgradedFrom);
         activationLogRepository.save(log);
         
         logger.info("用户 {} {}成功，等级: {}{}, 码类型: {}, 码: {}", 
