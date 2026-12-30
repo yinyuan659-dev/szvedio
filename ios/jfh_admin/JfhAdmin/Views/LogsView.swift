@@ -446,6 +446,9 @@ struct LogDetailView: View {
                     ForEach(lines(memberInfo)) { line in InfoRow(line.title, line.value) }
                     // 会员详情里能接着改备注、升级、封禁
                     if row.kind != .pc {
+                        if auth.can("canViewTransferLog") {
+                            NavigationLink("移机记录", destination: TransferChainView(userId: row.json["userId"].int))
+                        }
                         NavigationLink("打开会员详情", destination: MemberLoaderView(userId: row.json["userId"].int))
                     } else if auth.can("canUsePc") {
                         NavigationLink("打开 PC 账号", destination: PcUserLoaderView(userId: row.json["userId"].int))
