@@ -1,4 +1,4 @@
-import { levelName, quotaTypeName } from '@/utils/levels'
+import { levelName, quotaTypeName, levelPathText, levelPathNote } from '@/utils/levels'
 import { changeTypeName, codeTypeName, formatTime } from '@/utils/search'
 
 // 日志详情里的「会员现在的资料」，后端每一行都带（AgentLogService）
@@ -22,7 +22,9 @@ export const activationItems = (row) => [
   ['昵称', row.nickname],
   ['时间', formatTime(row.createdAt)],
   ['结果', row.success ? '成功' : '失败：' + (row.failReason || '-')],
-  ['开通等级', (row.oldLevel ? levelName(row.oldLevel) + ' → ' : '') + levelName(row.level)],
+  ['等级', row.levelPath?.length ? levelPathText(row.levelPath) : levelName(row.level)],
+  ...(levelPathNote(row.levelPath) ? [['升级说明', levelPathNote(row.levelPath)]] : []),
+  ...(row.movedTo ? [['已移机到', row.movedTo]] : []),
   ['激活码', row.activationCode],
   ['码类型', codeTypeName(row.codeType)],
   ['方式', row.deviceInfo],

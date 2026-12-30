@@ -68,8 +68,12 @@ struct LogRow: Identifiable {
     let tag: String
     let tagColor: Color
     let detail: String?
-    /// 升级 / 改等级的：从哪个等级到哪个等级
+    /// 升级 / 改等级的：高清 → 超清 → 超高清。首次开通的从首次开通的等级开始，每升一次加一级
     let levelMove: String?
+    /// 只有一步的写明从几级到几级
+    let levelNote: String?
+    /// 首次开通后又移过机的：会员现在在哪个账号上
+    let movedTo: String?
     /// 子帐户(xx)-二级代理(yy)；不是子帐户操作的显示原来的操作人
     let operatorText: String?
     let bySubAccount: Bool
@@ -91,12 +95,15 @@ struct LogRow: Identifiable {
         let sub = j["subOperator"].string
         bySubAccount = sub != nil
         let name = j["nickname"].string ?? j["username"].string ?? "-"
-        levelMove = LogRow.levelMove(kind, j)
+        let path = LogRow.levelPath(kind, j)
+        levelMove = path.count > 1 ? path.map { Level.name($0) }.joined(separator: " → ") : nil
+        levelNote = LogRow.levelNote(kind, j, path)
+        movedTo = kind == .activation ? j["movedTo"].string : nil
         switch kind {
         case .activation:
             let ok = j["success"].bool
             title = name
-            tag = ok ? Level.name(j["level"].int) : "失败"
+            tag = !ok ? "失败" : LogRow.isUpgrade(j) ? "升级" : Level.name(j["level"].int)
             tagColor = ok ? .orange : .red
             detail = ok ? j["activationCode"].string : j["failReason"].string
             operatorText = sub
@@ -128,22 +135,32 @@ struct LogRow: Identifiable {
         }
     }
 
-    private static func levelMove(_ kind: LogKind, _ j: JSON) -> String? {
-        let old = j["oldLevel"].int
+    private static func levelPath(_ kind: LogKind, _ j: JSON) -> [Int] {
         switch kind {
         case .activation:
-            guard j["success"].bool else { return nil }
-            let new = j["level"].int
-            // 以前 App 里自己输升级码的，后台没记原等级
-            guard old > 0, old != new else { return [2, 6].contains(j["codeType"].int) ? "升级（原等级没有记录）" : nil }
-            return (new > old ? "升级：" : "改等级：") + Level.name(old) + " → " + Level.name(new)
-        case .member:
-            let new = j["newLevel"].int
-            // 说明里已经写了的不重复
-            guard old > 0, new > 0, old != new, !j["remark"].text.contains("→") else { return nil }
-            return (new > old ? "升级：" : "改等级：") + Level.name(old) + " → " + Level.name(new)
-        default: return nil
+            guard j["success"].bool else { return [] }
+            let path = j["levelPath"].array.map { $0.int }
+            // 后端没更新时没有升级路径，只有原等级
+            return path.isEmpty ? step(j["oldLevel"].int, j["level"].int) : path
+        // 说明里已经写了的不重复
+        case .member: return j["remark"].text.contains("→") ? [] : step(j["oldLevel"].int, j["newLevel"].int)
+        default: return []
         }
+    }
+
+    private static func step(_ old: Int, _ new: Int) -> [Int] { return old > 0 && new > 0 && old != new ? [old, new] : [] }
+
+    private static func levelNote(_ kind: LogKind, _ j: JSON, _ path: [Int]) -> String? {
+        if path.count == 2 {
+            return "从 " + Level.name(path[0]) + (path[1] > path[0] ? " 升级到 " : " 改成 ") + Level.name(path[1])
+        }
+        return kind == .activation && path.count < 2 && isUpgrade(j) ? "升级到 " + Level.name(j["level"].int) + "（原等级没有记录）" : nil
+    }
+
+    /// 用升级码升的，或者没到期时用开通码改高等级的
+    private static func isUpgrade(_ j: JSON) -> Bool {
+        let old = j["oldLevel"].int
+        return j["success"].bool && ([2, 6].contains(j["codeType"].int) || (old > 0 && old < j["level"].int))
     }
 
     /// 配额日志不对应某个会员；账号已经删除的也没有资料
@@ -427,6 +444,12 @@ struct LogRowView: View {
             if let move = row.levelMove {
                 Text(move).font(.subheadline.bold()).foregroundColor(.blue)
             }
+            if let note = row.levelNote {
+                Text(note).font(.footnote).foregroundColor(.blue)
+            }
+            if let name = row.movedTo {
+                Text("已移机到：" + name).font(.footnote).foregroundColor(.purple).lineLimit(1)
+            }
             if let detail = row.detail {
                 Text(detail).font(.subheadline).lineLimit(2)
             }
@@ -510,8 +533,9 @@ struct LogDetailView: View {
             return [("昵称", row.title), time,
                     ("结果", j["success"].bool ? "成功" : "失败"),
                     ("失败原因", j["failReason"].string),
-                    ("开通等级", Level.name(j["level"].int)),
-                    ("原等级", j["oldLevel"].int > 0 ? Level.name(j["oldLevel"].int) : nil),
+                    ("等级", row.levelMove ?? Level.name(j["level"].int)),
+                    ("升级说明", row.levelNote),
+                    ("已移机到", row.movedTo),
                     ("激活码", j["activationCode"].string),
                     ("码类型", Level.codeTypeName(j["codeType"].int)),
                     ("方式", j["deviceInfo"].string),

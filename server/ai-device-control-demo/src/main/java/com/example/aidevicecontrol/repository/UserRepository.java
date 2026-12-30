@@ -28,11 +28,6 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     @Query("UPDATE User u SET u.assignedStreamIpId = NULL, u.assignedStreamIpExpireAt = NULL WHERE u.assignedStreamIpExpireAt < :t")
     int clearExpiredStreamIpAssignments(@Param("t") java.time.LocalDateTime t);
 
-    /** 会员正在用的开通码（普通 / 日试用 / OTG）：[码 id, 会员现在的等级, 码自己的等级]；agentId 为空 = 全部代理（CodeLevelService） */
-    @Query("SELECT c.id, u.activationLevel, c.level FROM User u JOIN ActivationCode c ON c.id = u.activationCodeId " +
-           "WHERE u.activated = 1 AND c.codeType IN (1, 3, 4) AND (:agentId IS NULL OR c.agentId = :agentId)")
-    List<Object[]> findCurrentCodeLevels(@Param("agentId") Long agentId);
-
     /** 会员叠加的日试用已到期、还没清掉的（MembershipPushService 定时清） */
     @Query("SELECT u FROM User u WHERE u.trialCardExpireAt <= :now")
     List<User> findExpiredTrialCards(@Param("now") java.time.LocalDateTime now);

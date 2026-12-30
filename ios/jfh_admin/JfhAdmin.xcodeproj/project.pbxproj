@@ -13,6 +13,7 @@
 		2A137E0F3B15243F80B9B1C7 /* AuthStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02E2A4A5AC83457686BCAFD /* AuthStore.swift */; };
 		48A41EB5BCB1EEB3F25C3B1B /* Pager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD8474EB9E07FE0EE5452888 /* Pager.swift */; };
 		6A687986F48A4079BBB3AB64 /* LogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39DB1B84CE5562F90ACA7930 /* LogsView.swift */; };
+		3E9C5A17D24B4F60A8B71C52 /* NotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91D7F3B06C5E4A2D8F10E7A4 /* NotesView.swift */; };
 		7A84BC86F4DFAF3A5BCA6644 /* MessagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78A24D48D769990B77E72AA0 /* MessagesView.swift */; };
 		7A871E2353E7F9EE9E0F17FB /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7964C01F161E6DFEBCF4F14 /* Keychain.swift */; };
 		7AB780DB9AC7C213A548CA17 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F59A55B1B7D853F0372F4F2C /* Assets.xcassets */; };
@@ -38,6 +39,7 @@
 		20A1CA9007155244DFBE7A91 /* HomeView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		350F005C0B409B6DCF269BC7 /* SettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		39DB1B84CE5562F90ACA7930 /* LogsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LogsView.swift; sourceTree = "<group>"; };
+		91D7F3B06C5E4A2D8F10E7A4 /* NotesView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = NotesView.swift; sourceTree = "<group>"; };
 		4D53927D7AA015B882ECCF65 /* TransferView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TransferView.swift; sourceTree = "<group>"; };
 		5E32DB50D3E3C16477723616 /* TrafficView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TrafficView.swift; sourceTree = "<group>"; };
 		60630F32B8E6B29300410777 /* JfhAdminApp.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JfhAdminApp.swift; sourceTree = "<group>"; };
@@ -81,6 +83,7 @@
 				F19C7E26DDCC317697AE3F45 /* LoginView.swift */,
 				8E41B6D7A25F4C0398EC7F52 /* FilterView.swift */,
 				39DB1B84CE5562F90ACA7930 /* LogsView.swift */,
+				91D7F3B06C5E4A2D8F10E7A4 /* NotesView.swift */,
 				BC1F3499AA2F6D568B693E47 /* MainTabView.swift */,
 				69141FE1C7ADEB0F4A3F3AD2 /* MembersView.swift */,
 				78A24D48D769990B77E72AA0 /* MessagesView.swift */,
@@ -218,6 +221,7 @@
 				CF3196A945C673BEA6FF6A86 /* LoginView.swift in Sources */,
 				C3F27A9051D84E6BB0A7D219 /* FilterView.swift in Sources */,
 				6A687986F48A4079BBB3AB64 /* LogsView.swift in Sources */,
+				3E9C5A17D24B4F60A8B71C52 /* NotesView.swift in Sources */,
 				B3AFF486FC6C0BC12F41799D /* MainTabView.swift in Sources */,
 				9C6E0127181AC7B9FFE9D6CF /* MembersView.swift in Sources */,
 				7A84BC86F4DFAF3A5BCA6644 /* MessagesView.swift in Sources */,
@@ -239,7 +243,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = 89V3HHXY9F;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -252,7 +256,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 6.0;
+				MARKETING_VERSION = 7.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ai.yql.admin;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -289,7 +293,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = 89V3HHXY9F;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -302,7 +306,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 6.0;
+				MARKETING_VERSION = 7.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ai.yql.admin;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

@@ -15,6 +15,10 @@ public interface TransferLogRepository extends JpaRepository<TransferLog, Long>,
     
     long countByAgentId(Long agentId);
 
+    /** 这些账号移出或移入的记录，算升级路径用（LevelPathService） */
+    @org.springframework.data.jpa.repository.Query("SELECT t FROM TransferLog t WHERE t.userAId IN :ids OR t.userBId IN :ids")
+    java.util.List<TransferLog> findTouching(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
+
     // §59 移机链追溯：某账号作为「转入方(B)」的移机记录（最新在前，用于回溯"从谁来"）
     java.util.List<TransferLog> findByUserBIdOrderByCreatedAtDesc(Long userBId);
 

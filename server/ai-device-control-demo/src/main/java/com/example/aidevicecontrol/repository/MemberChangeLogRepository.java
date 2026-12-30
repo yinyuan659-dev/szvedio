@@ -25,8 +25,9 @@ public interface MemberChangeLogRepository extends JpaRepository<MemberChangeLog
     // 根据用户ID和变更类型查询（用于获取激活方式）
     List<MemberChangeLog> findByUserIdAndChangeTypeInOrderByCreatedAtDesc(Long userId, List<String> changeTypes);
     
-    /** 用这些激活码改等级的记录：激活日志老数据没存原等级，从这里补 */
-    List<MemberChangeLog> findByActivationCodeIdInAndOldLevelNotNull(java.util.Collection<Long> activationCodeIds);
+    /** 算升级路径用（LevelPathService） */
+    @Query("SELECT m FROM MemberChangeLog m WHERE m.userId IN :userIds AND m.changeType IN ('LEVEL_CHANGE', 'BACKEND_ACTIVATE', 'TO_TRIAL')")
+    List<MemberChangeLog> findForLevelPath(@Param("userIds") java.util.Collection<Long> userIds);
     
     // 按代理ID查询（带关键词搜索）
     @Query("SELECT m FROM MemberChangeLog m WHERE m.agentId = :agentId AND (m.username LIKE %:keyword% OR m.operatorName LIKE %:keyword%) ORDER BY m.createdAt DESC")

@@ -27,6 +27,8 @@ struct RootView: View {
     var body: some View {
         if !auth.isLoggedIn {
             LoginView()
+        } else if !auth.unlocked {
+            NotesView()
         } else if auth.profile == nil {
             ProfileLoadingView()
         } else {

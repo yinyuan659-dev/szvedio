@@ -8,6 +8,14 @@ export const LEVELS = [1, 2, 3, 4, 5]
 
 export const levelName = (l) => LEVEL_NAMES[l] ?? (l ?? '-')
 
+// 升级路径 [首次开通等级, 升到的每一级…]（后端 LevelPathService）
+export const levelPathText = (path) => path.map(levelName).join(' → ')
+
+// 只升一次的写明从几级到几级；连续升级的看箭头
+export const levelPathNote = (path) => path?.length === 2
+  ? (path[1] > path[0] ? `从 ${levelName(path[0])} 升级到 ${levelName(path[1])}` : `从 ${levelName(path[0])} 改成 ${levelName(path[1])}`)
+  : ''
+
 export const loadLevelNames = async () => {
   try {
     const { data } = await axios.get('/api/auth/level-names')

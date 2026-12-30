@@ -23,23 +23,24 @@
             <span style="font-family: monospace">{{ row.code }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="level" label="等级" width="100">
+        <el-table-column prop="level" label="等级" width="230">
           <template #default="{ row }">
-            <!-- OTG 等级码 OTG-1~OTG-4（只能在 OTG 专版用），单独显示和主版码区分 -->
-            <el-tag v-if="row.codeType === 4" color="#7c3aed" style="color: #fff; border: none;">
-              OTG-{{ row.level || 1 }} {{ getLevelName(row.level) }}
-            </el-tag>
-            <el-tag v-else-if="row.codeType === 6" color="#7c3aed" style="color: #fff; border: none;">
-              OTG-{{ row.level || 2 }} 升级码
-            </el-tag>
-            <el-tag v-else-if="row.codeType === 5" color="#0891b2" style="color: #fff; border: none;">
-              SRT码
-            </el-tag>
-            <el-tag v-else :type="getLevelType(row.level)">
-              {{ getLevelName(row.level, row.codeType) }}
-            </el-tag>
-            <!-- 使用者后来升级了：这张码归到升级后的等级，搜那个等级能搜到 -->
-            <div v-if="row.belongLevel && row.belongLevel !== row.level" class="belong">现在{{ getLevelName(row.belongLevel) }}</div>
+            <!-- 开通码留在首次开通的等级，后面标升到了哪 -->
+            <LevelPath :level="row.level" :path="row.levelPath" :moved-to="row.movedTo">
+              <!-- OTG 等级码 OTG-1~OTG-4（只能在 OTG 专版用），单独显示和主版码区分 -->
+              <el-tag v-if="row.codeType === 4" color="#7c3aed" style="color: #fff; border: none;">
+                OTG-{{ row.level || 1 }} {{ getLevelName(row.level) }}
+              </el-tag>
+              <el-tag v-else-if="row.codeType === 6" color="#7c3aed" style="color: #fff; border: none;">
+                OTG-{{ row.level || 2 }} 升级码
+              </el-tag>
+              <el-tag v-else-if="row.codeType === 5" color="#0891b2" style="color: #fff; border: none;">
+                SRT码
+              </el-tag>
+              <el-tag v-else :type="getLevelType(row.level)">
+                {{ getLevelName(row.level, row.codeType) }}
+              </el-tag>
+            </LevelPath>
           </template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100">
@@ -136,6 +137,7 @@ import { InfoFilled, CopyDocument, Download } from '@element-plus/icons-vue'
 import QRCode from 'qrcode'
 import SearchBar from '@/components/SearchBar.vue'
 import { CODE_TYPES } from '@/utils/search'
+import LevelPath from '@/components/LevelPath.vue'
 
 const STATUSES = [{ value: 0, label: '未使用' }, { value: 1, label: '已使用' }, { value: 2, label: '已过期' }]
 const TIME_FIELDS = [{ value: 'activated', label: '使用时间' }, { value: 'created', label: '创建时间' }, { value: 'expire', label: '过期时间' }]
@@ -287,11 +289,6 @@ onMounted(() => {
   :deep(.el-card__body) {
     padding-bottom: 8px;
   }
-}
-
-.belong {
-  font-size: 12px;
-  color: #909399;
 }
 
 .pagination-container {

@@ -73,18 +73,10 @@ public interface ActivationCodeRepository extends JpaRepository<ActivationCode, 
            "AND YEAR(ac.usedAt) = :year AND MONTH(ac.usedAt) = :month")
     long countOtgUsedByLevelAndMonth(@Param("level") int level, @Param("year") int year, @Param("month") int month);
 
-    // ---------- 归属等级（CodeLevelService）----------
-
-    /** 用掉的升级码：[使用者 id, 等级, 使用时间] */
-    @Query("SELECT c.usedByUserId, c.level, c.usedAt FROM ActivationCode c WHERE c.codeType IN (2, 6) AND c.status = 1 " +
-           "AND c.usedByUserId IS NOT NULL AND c.usedAt IS NOT NULL")
-    List<Object[]> findUsedUpgrades();
-
-    /** 用过升级码的人，用掉的开通码（普通 / 日试用 / OTG，不含叠加在会员上的日试用）：[码 id, 使用者 id, 等级, 使用时间, 代理 id] */
-    @Query("SELECT c.id, c.usedByUserId, c.level, c.usedAt, c.agentId FROM ActivationCode c WHERE c.codeType IN (1, 3, 4) AND c.status = 1 AND c.trialCard IS NULL " +
-           "AND c.usedAt IS NOT NULL AND c.usedByUserId IN (SELECT up.usedByUserId FROM ActivationCode up " +
-           "WHERE up.codeType IN (2, 6) AND up.status = 1 AND up.usedByUserId IS NOT NULL AND up.usedAt IS NOT NULL)")
-    List<Object[]> findOpenCodesOfUpgradedUsers();
+    /** 这些账号用掉的开通码、升级码（不含叠加在会员上的日试用、SRT码），算升级路径用（LevelPathService） */
+    @Query("SELECT c FROM ActivationCode c WHERE c.usedByUserId IN :userIds AND c.status = 1 AND c.usedAt IS NOT NULL AND c.level IS NOT NULL " +
+           "AND c.trialCard IS NULL AND c.codeType IN (1, 2, 3, 4, 6)")
+    List<ActivationCode> findUsedForLevelPath(@Param("userIds") java.util.Collection<Long> userIds);
 
     /** 某代理的码数量：[等级, 状态, 码类型, 数量] */
     @Query("SELECT c.level, c.status, c.codeType, COUNT(c) FROM ActivationCode c WHERE c.agentId = :agentId GROUP BY c.level, c.status, c.codeType")

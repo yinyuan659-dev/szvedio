@@ -9,7 +9,6 @@ import org.springframework.data.jpa.domain.Specification;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 激活码查询动态条件构建器（对齐 UserSpecifications 风格）
@@ -26,7 +25,6 @@ public class ActivationCodeSpecifications {
      * @param codeType  码类型: 1=普通激活码, 2=升级码, 3=日试用码
      * @param usedAtStart 使用时间（=激活时间，升级码除外）范围起点，精确到分
      * @param usedAtEnd   使用时间范围终点，精确到分
-     * @param belong      归属等级和生成时等级不一样的码（CodeLevelService），按等级筛时按归属算
      */
     public static Specification<ActivationCode> buildFilter(
             Long agentId,
@@ -34,8 +32,7 @@ public class ActivationCodeSpecifications {
             List<Integer> levels,
             Integer codeType,
             LocalDateTime usedAtStart,
-            LocalDateTime usedAtEnd,
-            Map<Long, Integer> belong
+            LocalDateTime usedAtEnd
     ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -47,7 +44,7 @@ public class ActivationCodeSpecifications {
                 predicates.add(cb.equal(root.get("status"), status));
             }
             if (levels != null && !levels.isEmpty()) {
-                predicates.add(belongsTo(root, cb, levels, belong));
+                predicates.add(ofLevels(root, cb, levels, codeType != null));
             }
             if (codeType != null) {
                 predicates.add(cb.equal(root.get("codeType"), codeType));
@@ -66,12 +63,9 @@ public class ActivationCodeSpecifications {
         };
     }
 
-    /** 归属等级在 levels 里：换过归属的按归属算，其余按码自己的等级 */
-    static Predicate belongsTo(Root<ActivationCode> root, CriteriaBuilder cb, List<Integer> levels, Map<Long, Integer> belong) {
+    /** 按等级筛：开通码按首次开通的等级，升级、移机都不挪走；没指定码类型时不含升级码，升级过来的不出现在新等级里 */
+    static Predicate ofLevels(Root<ActivationCode> root, CriteriaBuilder cb, List<Integer> levels, boolean typed) {
         Predicate own = root.get("level").in(levels);
-        if (belong.isEmpty()) return own;
-        List<Long> movedIn = belong.entrySet().stream().filter(e -> levels.contains(e.getValue())).map(Map.Entry::getKey).toList();
-        Predicate stay = cb.and(own, cb.not(root.get("id").in(belong.keySet())));
-        return movedIn.isEmpty() ? stay : cb.or(stay, root.get("id").in(movedIn));
+        return typed ? own : cb.and(own, cb.not(root.get("codeType").in(ActivationCode.CODE_TYPE_UPGRADE, ActivationCode.CODE_TYPE_OTG_UPGRADE)));
     }
 }

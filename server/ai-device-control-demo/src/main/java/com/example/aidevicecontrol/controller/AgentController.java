@@ -84,7 +84,7 @@ public class AgentController {
     private com.example.aidevicecontrol.service.AgentLogService agentLogService;
 
     @Autowired
-    private com.example.aidevicecontrol.service.CodeLevelService codeLevelService;
+    private com.example.aidevicecontrol.service.LevelPathService levelPathService;
 
     @Autowired
     private com.example.aidevicecontrol.repository.PcActivationLogRepository pcActivationLogRepository;
@@ -379,9 +379,9 @@ public class AgentController {
     }
     
     /**
-     * 获取我的激活码列表。条件见 AgentSearchQuery：status 状态 / level 归属等级 / type 码类型（可多个）/ keyword / sub / 时间
+     * 获取我的激活码列表。条件见 AgentSearchQuery：status 状态 / level 等级 / type 码类型（可多个）/ keyword / sub / 时间
      *   （timeField：created 生成 / activated 使用 / expire 过期）…
-     * level 按归属等级算（CodeLevelService）：高清码的主人升到超清，这张码在超清里；升级码按自己的等级。
+     * level = 首次开通的等级，主人升级、移机后也不变；没选码类型时不含升级码。每张码带 levelPath（升级路径，见 LevelPathService）。
      */
     @GetMapping("/codes")
     public ResponseEntity<?> getMyCodes(
@@ -392,14 +392,13 @@ public class AgentController {
         try {
             Long agentId = getAgentIdFromToken(authHeader);
             AgentSearchQuery q = AgentSearchQuery.of(params);
-            Map<Long, Integer> belong = com.example.aidevicecontrol.service.CodeLevelService.belong(codeLevelService.moved(agentId));
             Page<ActivationCode> codes = activationCodeRepository.findAll(
-                    AgentSearchSpecifications.codes(agentId, q, belong), AgentLogService.newest(page, size));
+                    AgentSearchSpecifications.codes(agentId, q), AgentLogService.newest(page, size));
+            levelPathService.fill(codes.getContent());
             Map<Long, User> users = new HashMap<>();
             List<Long> userIds = codes.getContent().stream().map(ActivationCode::getUsedByUserId).filter(java.util.Objects::nonNull).distinct().toList();
             if (!userIds.isEmpty()) for (User u : userRepository.findAllById(userIds)) users.put(u.getId(), u);
             for (ActivationCode c : codes.getContent()) {
-                c.setBelongLevel(belong.get(c.getId()));
                 User u = c.getUsedByUserId() == null ? null : users.get(c.getUsedByUserId());
                 if (u != null) {
                     c.setUsedByNickname(u.getNickname());

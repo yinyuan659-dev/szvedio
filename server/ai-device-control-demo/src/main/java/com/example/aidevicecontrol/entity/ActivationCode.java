@@ -72,9 +72,13 @@ public class ActivationCode extends SubAccountStamped {
     @Transient
     private LocalDateTime usedByRegisteredAt;
 
-    // 归属等级：会员升级后这张码算在哪一级（非持久化，列表查询时由 CodeLevelService 算好回填；没变过 = level）
+    // 升级路径（非持久化，列表查询时由 LevelPathService 回填）：开通码 = [首次开通等级, 升到的每一级…]，升级码 = [原等级, 新等级]
     @Transient
-    private Integer belongLevel;
+    private java.util.List<Integer> levelPath;
+
+    // 移过机的：会员现在在哪个账号上（非持久化，昵称）
+    @Transient
+    private String movedTo;
 
     // 使用者的昵称 / 备注（非持久化，二级代理「我的激活码」列表回填）
     @Transient
@@ -153,8 +157,15 @@ public class ActivationCode extends SubAccountStamped {
     public LocalDateTime getUsedByRegisteredAt() { return usedByRegisteredAt; }
     public void setUsedByRegisteredAt(LocalDateTime usedByRegisteredAt) { this.usedByRegisteredAt = usedByRegisteredAt; }
     
-    public Integer getBelongLevel() { return belongLevel != null ? belongLevel : level; }
-    public void setBelongLevel(Integer belongLevel) { this.belongLevel = belongLevel; }
+    public static boolean isUpgrade(Integer codeType) {
+        return codeType != null && (codeType == CODE_TYPE_UPGRADE || codeType == CODE_TYPE_OTG_UPGRADE);
+    }
+
+    public java.util.List<Integer> getLevelPath() { return levelPath; }
+    public void setLevelPath(java.util.List<Integer> levelPath) { this.levelPath = levelPath; }
+
+    public String getMovedTo() { return movedTo; }
+    public void setMovedTo(String movedTo) { this.movedTo = movedTo; }
 
     public String getUsedByNickname() { return usedByNickname; }
     public void setUsedByNickname(String usedByNickname) { this.usedByNickname = usedByNickname; }

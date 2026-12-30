@@ -242,19 +242,42 @@ public final class AgentSearchSpecifications {
     public static Specification<ActivationLog> activationLogs(Long agentId, AgentSearchQuery q) {
         return (root, query, cb) -> {
             List<Predicate> and = logBase(agentId, root, cb, q);
-            if (q.level() != null) and.add(cb.equal(root.get("level"), q.level()));
+            if (q.level() != null) {
+                and.add(cb.equal(root.get("level"), q.level()));
+                // 按等级看的是首次开通的等级；没指定码类型时不含升级来的，那些在「升级码」里看
+                if (q.typeNumbers().isEmpty()) {
+                    and.add(cb.or(cb.isNull(root.get("activationCodeId")), cb.not(root.get("activationCodeId").in(codesOfType(UPGRADE_CODES, query)))));
+                    and.add(notRaised(root, cb));
+                }
+            }
             if (q.success() != null) and.add(cb.equal(root.get("success"), q.success()));
             if (!q.typeNumbers().isEmpty()) {
-                Subquery<Long> codes = query.subquery(Long.class);
-                Root<ActivationCode> c = codes.from(ActivationCode.class);
-                codes.select(c.get("id")).where(c.get("codeType").in(q.typeNumbers()));
-                and.add(root.get("activationCodeId").in(codes));
+                List<Integer> types = q.typeNumbers();
+                List<Integer> raisedBy = new ArrayList<>(types.stream().filter(UPGRADE_CODES::contains).toList());
+                if (types.contains(ActivationCode.CODE_TYPE_UPGRADE)) raisedBy.add(ActivationCode.CODE_TYPE_NORMAL);
+                if (types.contains(ActivationCode.CODE_TYPE_OTG_UPGRADE)) raisedBy.add(ActivationCode.CODE_TYPE_OTG);
+                Predicate opened = cb.and(notRaised(root, cb), root.get("activationCodeId").in(codesOfType(types, query)));
+                and.add(raisedBy.isEmpty() ? opened
+                        : cb.or(opened, cb.and(cb.lessThan(root.<Integer>get("oldLevel"), root.<Integer>get("level")), root.get("activationCodeId").in(codesOfType(raisedBy, query)))));
             }
             addUser(and, List.of(root.get("userId")), query, cb, q);
-            addKeyword(and, List.of(root.get("userId")), query, cb, q,
+            addKeyword(and, List.of(root.get("userId")), root.get("activationCodeId"), query, cb, q,
                     root.get("username"), root.get("activationCode"), root.get("subOperator"), root.get("failReason"));
             return cb.and(and.toArray(new Predicate[0]));
         };
+    }
+
+    private static final List<Integer> UPGRADE_CODES = List.of(ActivationCode.CODE_TYPE_UPGRADE, ActivationCode.CODE_TYPE_OTG_UPGRADE);
+
+    /** 不是升上来的。没到期时改高等级、用原画质码升上去的，用的虽是开通码（日志记了原等级），也算升级，归到升级码里 */
+    private static Predicate notRaised(Root<ActivationLog> root, CriteriaBuilder cb) {
+        return cb.or(cb.isNull(root.get("oldLevel")), cb.greaterThanOrEqualTo(root.<Integer>get("oldLevel"), root.<Integer>get("level")));
+    }
+
+    private static Subquery<Long> codesOfType(List<Integer> types, CriteriaQuery<?> query) {
+        Subquery<Long> codes = query.subquery(Long.class);
+        Root<ActivationCode> c = codes.from(ActivationCode.class);
+        return codes.select(c.get("id")).where(c.get("codeType").in(types));
     }
 
     public static Specification<MemberChangeLog> memberChangeLogs(Long agentId, AgentSearchQuery q) {
@@ -312,20 +335,17 @@ public final class AgentSearchSpecifications {
 
     // ==================== 激活码 ====================
 
-    /**
-     * @param belong 归属等级和生成时等级不一样的码（CodeLevelService）。按等级筛时按归属算：
-     *               高清码的主人升到超清了，这张码在「超清」里、不在「高清」里；升级码本身按它自己的等级
-     */
-    public static Specification<ActivationCode> codes(Long agentId, AgentSearchQuery q, java.util.Map<Long, Integer> belong) {
+    /** 按等级筛时按首次开通的等级，见 ActivationCodeSpecifications.ofLevels */
+    public static Specification<ActivationCode> codes(Long agentId, AgentSearchQuery q) {
         return (root, query, cb) -> {
             List<Predicate> and = new ArrayList<>();
             and.add(cb.equal(root.get("agentId"), agentId));
             if (q.status() != null) and.add(cb.equal(root.get("status"), q.statusNumber()));
             if (!q.typeNumbers().isEmpty()) and.add(root.get("codeType").in(q.typeNumbers()));
-            if (q.level() != null) and.add(ActivationCodeSpecifications.belongsTo(root, cb, List.of(q.level()), belong));
+            if (q.level() != null) and.add(ActivationCodeSpecifications.ofLevels(root, cb, List.of(q.level()), !q.typeNumbers().isEmpty()));
             if (q.sub() != null) and.add(sub(root, cb, q));
             addUser(and, List.of(root.get("usedByUserId")), query, cb, q);
-            addKeyword(and, List.of(root.get("usedByUserId")), query, cb, q, root.get("code"), root.get("usedByUsername"), root.get("subOperator"));
+            addKeyword(and, List.of(root.get("usedByUserId")), root.get("id"), query, cb, q, root.get("code"), root.get("usedByUsername"), root.get("subOperator"));
             addTime(and, cb, root.get("activated".equals(q.timeField()) ? "usedAt" : "expire".equals(q.timeField()) ? "expireAt" : "createdAt"), q);
             return cb.and(and.toArray(new Predicate[0]));
         };
@@ -381,8 +401,24 @@ public final class AgentSearchSpecifications {
     @SafeVarargs
     private static void addKeyword(List<Predicate> and, List<Expression<Long>> userIds, CriteriaQuery<?> query, CriteriaBuilder cb,
                                    AgentSearchQuery q, Expression<String>... ownColumns) {
+        addKeyword(and, userIds, null, query, cb, q, ownColumns);
+    }
+
+    /** codeId 不为空：搜移机后的账号，也能找到它现在用的那张码（首次开通在移机前的账号上） */
+    @SafeVarargs
+    private static void addKeyword(List<Predicate> and, List<Expression<Long>> userIds, Expression<Long> codeId, CriteriaQuery<?> query, CriteriaBuilder cb,
+                                   AgentSearchQuery q, Expression<String>... ownColumns) {
         if (q.keyword() == null) return;
         String field = q.keywordField();
+        List<Predicate> or = new ArrayList<>();
+        for (Expression<Long> id : userIds) or.add(id.in(usersMatching("id", field, query, cb, q)));
+        if (codeId != null) or.add(codeId.in(usersMatching("activationCodeId", field, query, cb, q)));
+        if (field == null) for (Expression<String> column : ownColumns) or.add(like(cb, column, q.keyword()));
+        and.add(cb.or(or.toArray(new Predicate[0])));
+    }
+
+    /** 昵称 / 设备号 / 备注对得上关键词的会员，取它的 column 这一列 */
+    private static Subquery<Long> usersMatching(String column, String field, CriteriaQuery<?> query, CriteriaBuilder cb, AgentSearchQuery q) {
         Subquery<Long> users = query.subquery(Long.class);
         Root<User> u = users.from(User.class);
         List<Predicate> match = new ArrayList<>();
@@ -396,11 +432,7 @@ public final class AgentSearchSpecifications {
         }
         if (field == null || field.equals("remark")) match.add(like(cb, u.get("remark"), q.keyword()));
         if (field == null || field.equals("ownerRemark")) match.add(like(cb, u.get("memberOwnerRemark"), q.keyword()));
-        users.select(u.get("id")).where(cb.or(match.toArray(new Predicate[0])));
-        List<Predicate> or = new ArrayList<>();
-        for (Expression<Long> id : userIds) or.add(id.in(users));
-        if (field == null) for (Expression<String> column : ownColumns) or.add(like(cb, column, q.keyword()));
-        and.add(cb.or(or.toArray(new Predicate[0])));
+        return users.select(u.get(column)).where(cb.isNotNull(u.get(column)), cb.or(match.toArray(new Predicate[0])));
     }
 
     private static Subquery<Long> usersWithLevel(int level, CriteriaQuery<?> query, CriteriaBuilder cb) {

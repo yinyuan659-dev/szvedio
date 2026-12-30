@@ -347,7 +347,7 @@ public class AdminController {
     private ActivationCodeRepository activationCodeRepository;
 
     @Autowired
-    private com.example.aidevicecontrol.service.CodeLevelService codeLevelService;
+    private com.example.aidevicecontrol.service.LevelPathService levelPathService;
     
     @Autowired
     private ActivationLogRepository activationLogRepository;
@@ -4452,6 +4452,7 @@ public class AdminController {
                 agentNameMap.put(a.getId(), a.getNickname() != null ? a.getNickname() : a.getUsername());
             }
             
+            var paths = levelPathService.of(logs.getContent().stream().filter(l -> l.getSuccess() == 1).map(ActivationLog::getUserId).toList());
             var content = logs.getContent().stream().map(log -> {
                 Map<String, Object> m = new HashMap<>();
                 m.put("id", log.getId());
@@ -4459,6 +4460,12 @@ public class AdminController {
                 m.put("username", log.getUsername());
                 m.put("activationCode", log.getActivationCode());
                 m.put("level", log.getLevel());
+                // 升级路径：开通的 = 首次开通等级到现在，升级的 = 从几级到几级
+                Long codeId = log.getSuccess() == 1 ? log.getActivationCodeId() : null;
+                var path = codeId == null ? null : paths.opened().get(codeId);
+                Integer from = log.getOldLevel() != null || codeId == null ? log.getOldLevel() : paths.upgradedFrom().get(codeId);
+                m.put("levelPath", path != null ? path.levels() : com.example.aidevicecontrol.service.LevelPathService.step(from, log.getLevel()));
+                m.put("movedTo", path == null || java.util.Objects.equals(path.holderId(), log.getUserId()) ? null : path.holderName());
                 m.put("levelName", log.getLevelName());
                 m.put("agentId", log.getAgentId());
                 m.put("agentName", log.getAgentId() != null ? agentNameMap.getOrDefault(log.getAgentId(), "未知") : "-");
@@ -4680,12 +4687,11 @@ public class AdminController {
                 end = LocalDateTime.parse(usedAtEnd.replace('T', ' '), minuteFmt).withSecond(59);
             }
 
-            // 等级按归属算：高清码的主人升到超清，这张码算超清（升级码按自己的等级）
-            Map<Long, Integer> belong = com.example.aidevicecontrol.service.CodeLevelService.belong(codeLevelService.moved(agentId));
+            // 等级 = 首次开通的等级，主人升级、移机后也不变；没选码类型时不含升级码
             Specification<ActivationCode> spec = com.example.aidevicecontrol.repository.ActivationCodeSpecifications
-                    .buildFilter(agentId, status, levelList, codeType, start, end, belong);
+                    .buildFilter(agentId, status, levelList, codeType, start, end);
             Page<ActivationCode> codes = activationCodeRepository.findAll(spec, pageable);
-            for (ActivationCode c : codes.getContent()) c.setBelongLevel(belong.get(c.getId()));
+            levelPathService.fill(codes.getContent());
 
             // ⭐ 批量回填「使用者账号注册时间」：收集本页 usedByUserId，一次性查 User.createdAt
             List<Long> usedByUserIds = new ArrayList<>();
@@ -4806,27 +4812,20 @@ public class AdminController {
 
             // ⭐ iOS 按挡位明细（用户反馈"数据不够明确"的核心补充）：
             //   每个等级一行 = 剩余配额 + 已生成总数 + 已用/未用/已过期 + 选定时间段内新增激活数
-            //   开通码按归属等级算（会员从高清升到超清，那张码就算在超清里），升级码单独一列，不混在开通数里
+            //   开通码按首次开通的等级算（会员后来升级也不挪走），升级码单独一列，不混在开通数里
             List<Map<String, Object>> levelBreakdown = new ArrayList<>();
             long iosUnusedTotal = 0, iosUsedTotal = 0, iosExpiredTotal = 0;
-            Map<Long, com.example.aidevicecontrol.service.CodeLevelService.Moved> moved = codeLevelService.moved(id);
             int maxLevel = com.example.aidevicecontrol.util.LevelNames.MAX_LEVEL;
             long[][] openCodes = new long[maxLevel + 1][3], upgradeCodes = new long[maxLevel + 1][3];   // [等级][状态 0 未用 / 1 已用 / 2 过期]
             for (Object[] r : activationCodeRepository.countByLevelStatusType(id)) {
                 Integer lv = (Integer) r[0], st = (Integer) r[1];
                 if (lv == null || lv < 1 || lv > maxLevel || st == null || st < 0 || st > 2) continue;
-                (isUpgradeCode((Integer) r[2]) ? upgradeCodes : openCodes)[lv][st] += (Long) r[3];
-            }
-            for (var m : moved.values()) {
-                if (m.level() < 1 || m.level() > maxLevel || m.belong() < 1 || m.belong() > maxLevel) continue;
-                openCodes[m.level()][1]--;
-                openCodes[m.belong()][1]++;
+                (ActivationCode.isUpgrade((Integer) r[2]) ? upgradeCodes : openCodes)[lv][st] += (Long) r[3];
             }
             long[] openedInPeriod = new long[maxLevel + 1], upgradedInPeriod = new long[maxLevel + 1];
             for (Object[] r : activationLogRepository.findSuccessLevels(id, startTime, endTime)) {
                 Integer lv = (Integer) r[0];
-                boolean up = isUpgradeCode((Integer) r[2]);
-                if (!up && r[1] != null && moved.containsKey((Long) r[1])) lv = moved.get((Long) r[1]).belong();
+                boolean up = ActivationCode.isUpgrade((Integer) r[2]);
                 if (lv == null || lv < 1 || lv > maxLevel) continue;
                 (up ? upgradedInPeriod : openedInPeriod)[lv]++;
             }
@@ -4871,10 +4870,6 @@ public class AdminController {
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
-    }
-
-    private static boolean isUpgradeCode(Integer codeType) {
-        return codeType != null && (codeType == ActivationCode.CODE_TYPE_UPGRADE || codeType == ActivationCode.CODE_TYPE_OTG_UPGRADE);
     }
 
     /**

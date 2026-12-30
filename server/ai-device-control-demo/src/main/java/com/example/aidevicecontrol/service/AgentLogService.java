@@ -40,9 +40,7 @@ public class AgentLogService {
     @Autowired private PcActivationLogRepository pcActivationLogRepository;
     @Autowired private ActivationCodeRepository activationCodeRepository;
     @Autowired private UserRepository userRepository;
-
-    /** 升级码、OTG升级码 */
-    private static final Set<Integer> UPGRADE_CODES = Set.of(2, 6);
+    @Autowired private LevelPathService levelPathService;
 
     /** 新的在前 */
     public static Pageable newest(int page, int size) {
@@ -56,22 +54,26 @@ public class AgentLogService {
         for (ActivationCode c : activationCodeRepository.findAllById(ids(logs.getContent().stream().map(ActivationLog::getActivationCodeId).toList()))) {
             codeTypes.put(c.getId(), c.getCodeType());
         }
-        // 升级的：从哪个等级升上来。12-30 以前激活日志没记，后台升级的能从会员变更日志补，App 里自己输升级码的补不到
-        List<Long> noOldLevel = logs.getContent().stream()
-                .filter(l -> l.getOldLevel() == null && l.getSuccess() == 1 && l.getActivationCodeId() != null && UPGRADE_CODES.contains(codeTypes.getOrDefault(l.getActivationCodeId(), 0)))
-                .map(ActivationLog::getActivationCodeId).distinct().toList();
-        Map<Long, Integer> oldLevels = new HashMap<>();
-        if (!noOldLevel.isEmpty()) {
-            for (MemberChangeLog c : memberChangeLogRepository.findByActivationCodeIdInAndOldLevelNotNull(noOldLevel)) oldLevels.put(c.getActivationCodeId(), c.getOldLevel());
-        }
-        Map<Long, String> openers = openers(agentId, users.values());
+        LevelPathService.Paths paths = levelPathService.of(logs.getContent().stream().filter(l -> l.getSuccess() == 1).map(ActivationLog::getUserId).toList());
+        Set<User> shown = new LinkedHashSet<>(users.values());
+        shown.addAll(paths.holders().values());
+        Map<Long, String> openers = openers(agentId, shown);
         return result(logs, log -> {
             Map<String, Object> item = member(users.get(log.getUserId()), log.getUsername(), openers);
             item.put("id", log.getId());
             item.put("userId", log.getUserId());
             item.put("username", log.getUsername());
-            item.put("oldLevel", log.getOldLevel() != null ? log.getOldLevel()
-                    : log.getActivationCodeId() == null || log.getSuccess() != 1 ? null : oldLevels.get(log.getActivationCodeId()));
+            Integer oldLevel = log.getOldLevel();
+            item.put("oldLevel", oldLevel);
+            if (log.getSuccess() == 1 && log.getActivationCodeId() != null) {
+                if (ActivationCode.isUpgrade(codeTypes.get(log.getActivationCodeId()))) {
+                    if (oldLevel == null) oldLevel = paths.upgradedFrom().get(log.getActivationCodeId());
+                    item.put("oldLevel", oldLevel);
+                    item.put("levelPath", LevelPathService.step(oldLevel, log.getLevel()));
+                } else {
+                    putPath(item, log, paths, openers);
+                }
+            }
             item.put("activationCode", log.getActivationCode());
             item.put("codeType", log.getActivationCodeId() == null ? null : codeTypes.get(log.getActivationCodeId()));
             item.put("level", log.getLevel());
@@ -83,6 +85,20 @@ public class AgentLogService {
             item.put("createdAt", log.getCreatedAt());
             return item;
         });
+    }
+
+    /** 首次开通的日志：等级后面带上升到的每一级；移过机的写移到了谁，开通 / 到期时间、所属人跟着会员走（原账号上已经清空了） */
+    private static void putPath(Map<String, Object> item, ActivationLog log, LevelPathService.Paths paths, Map<Long, String> openers) {
+        LevelPathService.Path path = paths.opened().get(log.getActivationCodeId());
+        if (path == null) return;
+        item.put("levelPath", path.levels());
+        if (item.get("oldLevel") == null) item.put("oldLevel", paths.upgradedFrom().get(log.getActivationCodeId()));
+        if (Objects.equals(path.holderId(), log.getUserId())) return;
+        item.put("movedTo", path.holderName());
+        User holder = path.inUse() ? paths.holders().get(log.getActivationCodeId()) : null;
+        if (holder == null) return;
+        Map<String, Object> now = member(holder, holder.getUsername(), openers);
+        for (String k : List.of("openedAt", "expireAt", "ownerRemark", "openedBy", "currentLevel")) item.put(k, now.get(k));
     }
 
     public Map<String, Object> memberChangeLogs(Long agentId, AgentSearchQuery q, int page, int size) {

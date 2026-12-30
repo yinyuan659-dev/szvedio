@@ -124,9 +124,11 @@
                 <span class="code-text">{{ row.activationCode || '-' }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="等级" width="80">
+            <el-table-column label="等级" width="230">
               <template #default="{ row }">
-                <el-tag :type="getLevelType(row.level)" size="small">{{ row.levelName }}</el-tag>
+                <LevelPath :level="row.level" :path="row.levelPath" :moved-to="row.movedTo">
+                  <el-tag :type="getLevelType(row.level)" size="small">{{ row.levelName }}</el-tag>
+                </LevelPath>
               </template>
             </el-table-column>
             <el-table-column label="结果" width="70">
@@ -478,7 +480,7 @@
                   <el-table-column prop="upgradesInPeriod" label="时间段内升级" min-width="110" align="center" />
                 </el-table>
                 <div style="color: #909399; font-size: 12px; margin-bottom: 8px;">
-                  会员升级后算在升级后的挡位里：高清升到超清，那张开通码计入「超清」，不再计入「高清」。升级码单独统计。
+                  开通码按首次开通的挡位算，会员后来升级、移机也不变：高清升到超清，那张开通码还在「高清」。升级码单独统计。
                 </div>
                 
                 <el-divider>PC端统计</el-divider>
@@ -574,13 +576,12 @@
                 <span class="code-text">{{ row.code }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="等级" width="150">
+            <el-table-column label="等级" width="230">
               <template #default="{ row }">
-                <el-tag :type="getLevelType(row.level)" size="small">{{ getLevelName(row.level) }}</el-tag>
-                <!-- 使用者后来升级了：这张码归到升级后的等级，按那个等级搜能搜到 -->
-                <template v-if="row.belongLevel && row.belongLevel !== row.level">
-                  → <el-tag :type="getLevelType(row.belongLevel)" size="small">{{ getLevelName(row.belongLevel) }}</el-tag>
-                </template>
+                <!-- 开通码留在首次开通的等级，后面标升到了哪 -->
+                <LevelPath :level="row.level" :path="row.levelPath" :moved-to="row.movedTo">
+                  <el-tag :type="getLevelType(row.level)" size="small">{{ getLevelName(row.level) }}</el-tag>
+                </LevelPath>
               </template>
             </el-table-column>
             <el-table-column label="码类型" width="90">
@@ -649,6 +650,7 @@ import {
 } from '@/api/admin'
 import { ElMessage } from 'element-plus'
 import { Warning } from '@element-plus/icons-vue'
+import LevelPath from '@/components/LevelPath.vue'
 
 const loading = ref(false)
 const activeTab = ref('subUsers')

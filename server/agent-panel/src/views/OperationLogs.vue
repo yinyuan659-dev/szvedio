@@ -22,13 +22,14 @@
                 <span class="code-text">{{ row.activationCode }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="level" label="等级" width="160">
+            <el-table-column prop="level" label="等级" width="230">
               <template #default="{ row }">
-                <!-- 升级来的：从哪个等级升上来 -->
-                <span v-if="row.oldLevel">{{ getActivationLevelName(row.oldLevel) }} → </span>
-                <el-tag :type="getActivationLevelType(row.level)" size="small">
-                  {{ getActivationLevelName(row.level) }}
-                </el-tag>
+                <!-- 首次开通的留在首次开通的等级，后面标升到了哪；升级的标从几级到几级 -->
+                <LevelPath :level="row.level" :path="row.levelPath" :moved-to="row.movedTo">
+                  <el-tag :type="getActivationLevelType(row.level)" size="small">
+                    {{ getActivationLevelName(row.level) }}
+                  </el-tag>
+                </LevelPath>
               </template>
             </el-table-column>
             <el-table-column prop="success" label="结果" width="80">
@@ -262,6 +263,7 @@ import PlatformTag from '@/components/PlatformTag.vue'
 import DetailDialog from '@/components/DetailDialog.vue'
 import { CHANGE_TYPES, CODE_TYPES, changeTypeName, formatTime } from '@/utils/search'
 import { activationItems, memberChangeItems, quotaItems, transferItems } from '@/utils/logDetail'
+import LevelPath from '@/components/LevelPath.vue'
 
 const loading = ref(false)
 const activeTab = ref('activation')
