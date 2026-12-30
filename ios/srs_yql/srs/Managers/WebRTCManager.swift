@@ -3830,7 +3830,8 @@ final class WebRTCManager: NSObject, ObservableObject {
             // 没有 PC 在线 noPcLowAfterSec（缺省 5 分钟）→ 回超低网（PC 上线后由 PC 手动切高档）。
             //   指令通道(WS)断着、或 SRT直推链路断着（手机自己网络断了）时收不到 PC_PRESENCE 不代表 PC 走了：计时清零，
             //   网络恢复后重新数（mm1356633 11-02 01:51 断网 13s，PC 一直在看，恢复后被降成超低网）
-            let ownLinkDown = !WebSocketManager.shared.isConnected
+            //   显示连着、其实收不到任何消息的假连接也一样（xpxd66666 12-29 23:23，PC 一直在看，5 分钟后被降成超低网）
+            let ownLinkDown = !WebSocketManager.shared.isReceiving
                 || (self.currentConnMode == .srtDirect && self.srtLinkDown)
             if SessionPolicy.shared.onlineViewerCount > 0 || self.noPcSince == nil || ownLinkDown {
                 self.noPcSince = Date()

@@ -54,6 +54,16 @@ class WebSocketManager: ObservableObject {
     private var monitorTimer: Timer?
     private let monitorInterval: TimeInterval = 5.0
     private var isReconnectingOnce = false   // 防止同一轮多次尝试
+
+    // —— 假连接检测：状态是「已连上」，但其实什么都收不到（PC 切档没反应、收不到 PC 在线） —— //
+    //   正常时每秒至少收到一条：自己每秒往本频道发 CONFIG_STATE，会收到自己这条，后端还会回一条 TryDisconnect
+    private let staleAfter: TimeInterval = 15
+    /// 最近一次收到消息（没收到过 = 连上的时刻），用开机时长算，改手机时间不影响
+    private var lastReceiveAt: TimeInterval = 0
+    private var lastMonitorAt: TimeInterval = 0
+    private var silentSeconds: TimeInterval { return ProcessInfo.processInfo.systemUptime - lastReceiveAt }
+    /// 连着，而且真的收得到消息
+    var isReceiving: Bool { return isConnected && silentSeconds < staleAfter }
     
     // 若有外部调用的“额外重连定时器”，保留
     private var reconnectTimer: Timer?
@@ -540,6 +550,7 @@ class WebSocketManager: ObservableObject {
     // MARK: - —— 新增：连接监控（核心逻辑）——
     private func startConnectionMonitor() {
         monitorTimer?.invalidate()
+        lastMonitorAt = ProcessInfo.processInfo.systemUptime
         monitorTimer = Timer.scheduledTimer(withTimeInterval: monitorInterval, repeats: true) { [weak self] _ in
             self?.checkAndReconnectOnceIfNeeded()
         }
@@ -570,6 +581,7 @@ class WebSocketManager: ObservableObject {
         //print("🧭 连接监控：1")
         if isConnected {
             if isReconnectingOnce { isReconnectingOnce = false }
+            reconnectIfStale()
             return
         }
         //print("🧭 连接监控：2")
@@ -594,9 +606,35 @@ class WebSocketManager: ObservableObject {
     }
 }
 
+// MARK: - 假连接检测
+extension WebSocketManager {
+    /// 显示已连上、却超过 staleAfter 秒什么都没收到 → 丢掉这条连接重连
+    private func reconnectIfStale() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let gap = now - lastMonitorAt
+        lastMonitorAt = now
+        // App 刚从挂起恢复：挂起期间收不到是正常的，重新数
+        if gap > monitorInterval * 2 {
+            lastReceiveAt = now
+            return
+        }
+        guard silentSeconds >= staleAfter, let did = deviceId else { return }
+        SdLog.w("指令通道(WS) 显示已连上，但 \(Int(silentSeconds)) 秒没收到任何消息 → 重连")
+        let dead = swiftStomp
+        swiftStomp = nil
+        stopHeartbeat()
+        stopStatusPush()
+        dead?.disconnect(force: true)   // 这条已经不通，不等对方回应
+        connect(deviceId: did)
+    }
+}
+
 // MARK: - SwiftStompDelegate
+//   只认当前这条连接的回调：旧连接被换掉以后才报断开 / 出错，不能算到新连接头上
 extension WebSocketManager: SwiftStompDelegate {
     func onConnect(swiftStomp: SwiftStomp, connectType: StompConnectType) {
+        guard swiftStomp === self.swiftStomp else { return }
+        lastReceiveAt = ProcessInfo.processInfo.systemUptime
         //print("✅ STOMP连接成功")
         updateConnectionState(.connected)
         stopReconnectTimer()
@@ -628,6 +666,7 @@ extension WebSocketManager: SwiftStompDelegate {
     }
     
     func onDisconnect(swiftStomp: SwiftStomp, disconnectType: StompDisconnectType) {
+        guard swiftStomp === self.swiftStomp else { return }
         //print("🔌 STOMP连接断开: \(disconnectType)")
         updateConnectionState(.disconnected)
         if isConnected { SdLog.w("指令通道(WS) 断开（\(disconnectType)）") }
@@ -640,6 +679,8 @@ extension WebSocketManager: SwiftStompDelegate {
     
     
     func onMessageReceived(swiftStomp: SwiftStomp, message: Any?, messageId: String, destination: String, headers: [String : String]) {
+        guard swiftStomp === self.swiftStomp else { return }
+        lastReceiveAt = ProcessInfo.processInfo.systemUptime
         // ⭐ P2P：WebRTC 信令频道，解析后整包转给 P2PManager
         if destination.contains("/topic/device/") && destination.contains("/webrtc") {
             var dict: [String: Any]?
@@ -876,6 +917,7 @@ extension WebSocketManager: SwiftStompDelegate {
     }
     
     func onError(swiftStomp: SwiftStomp, briefDescription: String, fullDescription: String?, receiptId: String?, type: StompErrorType) {
+        guard swiftStomp === self.swiftStomp else { return }
         print("❌ STOMP错误: \(briefDescription)")
         updateConnectionState(.error)
         // 不在这里直接重连；交给监控定时器
