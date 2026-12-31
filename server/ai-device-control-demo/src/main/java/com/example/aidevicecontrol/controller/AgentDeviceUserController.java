@@ -58,7 +58,8 @@ public class AgentDeviceUserController {
             String kw = keyword == null ? "" : keyword.trim();
             if (kw.length() < 2) return ResponseEntity.badRequest().body(Map.of("error", "关键词至少 2 个字"));
 
-            List<User> found = userRepository.findDeviceUsersByKeywordOrderByCreatedAtDesc(kw, PageRequest.of(0, SEARCH_SCAN)).getContent();
+            List<User> found = userRepository.findAll(com.example.aidevicecontrol.repository.AgentSearchSpecifications.deviceUsers(kw),
+                    PageRequest.of(0, SEARCH_SCAN, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt"))).getContent();
             Map<Long, ActivationCode> codeAgent = codesOf(found);
             Map<String, Map<String, Object>> srtAssign = new HashMap<>();
             for (Map<String, Object> a : srtNodeService.listAssignments()) {

@@ -11,7 +11,7 @@
       <div class="search-bar">
         <el-input
           v-model="keyword"
-          placeholder="输入账号或昵称（至少 2 个字）"
+          placeholder="账号 / 昵称，或设备号（6 位以上）"
           clearable
           style="width: 320px;"
           @keyup.enter="doSearch"

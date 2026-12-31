@@ -46,4 +46,12 @@ class DevicePlatformTest {
         assertFalse(DevicePlatform.sameDevice("androidcsABC", "androidjfqABD"));
         assertFalse(DevicePlatform.sameDevice("", ""));
     }
+
+    @Test
+    void searchable_至少6位_前缀不算() {
+        for (String ok : new String[]{"5F3A9C", "androidcs5f3a9c", "ANDROIDJFQ5F3A9C11", "android5f3a9cotg", "PC_75D3F9", "5F3A-9C"})
+            assertTrue(DevicePlatform.searchable(ok), ok);
+        for (String no : new String[]{null, "", "android", "androidcs", "androidjfq", "androidsrt", "androidotg", "PC_75D", "5F3A9", "甲乙丙丁戊己"})
+            assertFalse(DevicePlatform.searchable(no), String.valueOf(no));
+    }
 }

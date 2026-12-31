@@ -6,7 +6,7 @@ final class AuthStore: ObservableObject {
     static let shared = AuthStore()
 
     @Published private(set) var isLoggedIn = false
-    /// 登录后先显示记事本，写对了那句话才进管理界面。不存下来：重新打开 App 又回到记事本
+    /// 打开 App 先显示记事本，写对了那句话才到登录页。不存下来：重新打开 App、退出登录又回到记事本
     @Published private(set) var unlocked = false
     /// /agent/profile 的返回：配额是所属二级代理的，permissions 是本子帐户的实际权限
     @Published private(set) var profile: JSON?
@@ -101,7 +101,7 @@ final class AuthStore: ObservableObject {
         }
     }
 
-    // MARK: - 从记事本进管理界面
+    // MARK: - 从记事本到登录页
 
     /// 整条记事就是这一句才算，前后的空格、换行、标点不管
     nonisolated static func isUnlockPhrase(_ text: String) -> Bool {

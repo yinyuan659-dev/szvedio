@@ -131,11 +131,11 @@
             </el-alert>
           </div>
           
-          <!-- 没写关键词 = 自己开通 / 操作过的；写了 = 昵称 / 账号搜全网，备注、设备号只在名下搜 -->
+          <!-- 没写关键词 = 自己开通 / 操作过的；写了 = 昵称 / 账号 / 6 位以上的设备号搜全网，备注只在名下搜 -->
           <SearchBar
             style="margin-top: 16px"
             :no-owner-remark="true" :fields="['keyword', 'keywordField', 'level', 'status', 'banned', 'sub', 'time']"
-            keyword-placeholder="昵称 / 账号搜全网，设备号 / 备注搜名下"
+            keyword-placeholder="昵称 / 设备号搜全网，备注搜名下"
             :levels="PC_LEVELS"
             :statuses="PC_STATUSES"
             :time-fields="PC_TIME_FIELDS"

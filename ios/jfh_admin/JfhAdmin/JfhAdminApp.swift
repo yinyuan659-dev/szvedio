@@ -25,10 +25,11 @@ struct RootView: View {
     @EnvironmentObject private var auth: AuthStore
 
     var body: some View {
-        if !auth.isLoggedIn {
-            LoginView()
-        } else if !auth.unlocked {
+        // 打开 App 先是记事本，写对那句话才看得到登录页；登录没过期的直接进管理界面
+        if !auth.unlocked {
             NotesView()
+        } else if !auth.isLoggedIn {
+            LoginView()
         } else if auth.profile == nil {
             ProfileLoadingView()
         } else {

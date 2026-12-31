@@ -55,6 +55,19 @@ public final class DevicePlatform {
         return a.trim().equals(b.trim()) || b.trim().equals(jfqTwin(a));
     }
 
+    /**
+     * 搜索框里写的能不能当设备号去全网搜：去掉前缀（android… / PC_）和 otg 后缀，至少还剩 6 位。
+     * 只写「android」这种谁都匹配的不算，免得把全网列出来。
+     */
+    public static boolean searchable(String keyword) {
+        String d = lower(keyword);
+        for (String p : new String[]{SRT_PREFIX, JFQ_PREFIX, CS_PREFIX, "android", "pc_"}) {
+            if (d.startsWith(p)) { d = d.substring(p.length()); break; }
+        }
+        if (d.endsWith("otg")) d = d.substring(0, d.length() - 3);
+        return d.replaceAll("[^0-9a-z]", "").length() >= 6;
+    }
+
     public static boolean isOtg(String deviceId) {
         return isAndroid(deviceId) && lower(deviceId).endsWith("otg");
     }

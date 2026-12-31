@@ -60,14 +60,14 @@ struct DeviceView: View {
         List {
             Section {
                 HStack {
-                    TextField("账号或昵称，至少 2 个字", text: $keyword)
+                    TextField("账号、昵称或设备号", text: $keyword)
                         .plainInput()
                         .submitLabel(.search)
                         .onSubmit(search)
                     Button("搜索", action: search).disabled(keyword.trimmed.count < 2)
                 }
             } footer: {
-                Text("只显示你有权限操作的账号。")
+                Text("设备号写 6 位以上就能搜。只显示你有权限操作的账号。")
             }
             if searched && users.isEmpty {
                 Text("没有可操作的账号").foregroundColor(.secondary)

@@ -19,7 +19,7 @@ struct MembersView: View {
                 MemberRow(member: member)
             }
         }
-        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: "昵称搜全网，设备号 / 备注搜名下")
+        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: "昵称 / 设备号搜全网，备注搜名下")
         .onSubmit(of: .search) { search() }
         .onChange(of: keyword) { value in
             // 点了搜索框的叉：回到自己名下的列表
@@ -458,7 +458,7 @@ struct OwnerTransferPickView: View {
             }
             bottomBar
         }
-        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: LocalizedStringKey(wide ? "昵称 / 完整设备号" : "昵称 / 设备号 / 备注 / 所属人"))
+        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: LocalizedStringKey(wide ? "昵称 / 设备号（6 位以上）" : "昵称 / 设备号 / 备注 / 所属人"))
         .onSubmit(of: .search) { search() }
         .onChange(of: keyword) { value in
             if value.isEmpty && !searched.isEmpty { search() }

@@ -18,11 +18,11 @@
       </el-button>
     </el-card>
     
-    <!-- 搜索：没写关键词 = 在自己名下筛；写了 = 昵称 / 账号搜全网（§58），备注、设备号只在名下搜 -->
+    <!-- 搜索：没写关键词 = 在自己名下筛；写了 = 昵称 / 账号 / 6 位以上的设备号搜全网，备注只在名下搜 -->
     <el-card class="search-card">
       <SearchBar
         :fields="['keyword', 'keywordField', 'platform', 'level', 'openType', 'banned', 'sub', 'time']"
-        keyword-placeholder="昵称搜全网，设备号 / 备注搜名下"
+        keyword-placeholder="昵称 / 设备号搜全网，备注搜名下"
         zero-level="未开通"
         :time-fields="MEMBER_TIME_FIELDS"
         sub-label="现在归谁"
@@ -34,7 +34,7 @@
       <!-- §58 无「会员列表」权限且没在搜索 → 不展示列表，只留提示（搜索出的结果照常显示） -->
       <el-empty 
         v-if="!userStore.canViewMemberList && !activeKeyword" 
-        description="您没有查看会员列表的权限，请输入昵称搜索会员" 
+        description="您没有查看会员列表的权限，请输入昵称或设备号搜索会员" 
       />
       <template v-else>
       <el-table ref="tableRef" :data="members" v-loading="loading" stripe class="clickable-table" row-key="id" @row-click="showDetail" @selection-change="rows => selectedMembers = rows">
@@ -267,14 +267,14 @@
         <el-form-item label="搜索用户">
           <el-input 
             v-model="activateForm.searchKeyword" 
-            placeholder="请输入完整昵称" 
+            placeholder="完整昵称，或设备号（6 位以上）" 
             @keyup.enter="handleSearchUser"
           >
             <template #append>
               <el-button @click="handleSearchUser" :loading="searching">搜索</el-button>
             </template>
           </el-input>
-          <div class="form-tip">请输入完整昵称进行精确搜索（全网设备端用户）</div>
+          <div class="form-tip">输入完整昵称，或设备号的一截（6 位以上），全网都能查到</div>
         </el-form-item>
         
         <el-form-item label="用户信息" v-if="foundUser">

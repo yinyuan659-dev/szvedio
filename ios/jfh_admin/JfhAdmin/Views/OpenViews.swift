@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 按完整昵称找会员（开通 / 升级共用）
+/// 按完整昵称或设备号找会员（开通 / 升级共用）
 struct MemberFinder: View {
     @Binding var found: Member?
     @ObservedObject var runner: ActionRunner
@@ -9,14 +9,14 @@ struct MemberFinder: View {
     var body: some View {
         Section {
             HStack {
-                TextField("会员的完整昵称", text: $nickname)
+                TextField("完整昵称或设备号", text: $nickname)
                     .plainInput()
                     .submitLabel(.search)
                     .onSubmit(search)
                 Button("查找", action: search).disabled(nickname.trimmed.isEmpty)
             }
         } footer: {
-            Text("要输入完整昵称，全网都能查到。")
+            Text("昵称要写完整，设备号写 6 位以上就行，全网都能查到。")
         }
     }
 

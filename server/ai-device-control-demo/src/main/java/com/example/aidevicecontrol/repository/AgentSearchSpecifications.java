@@ -5,6 +5,7 @@ import com.example.aidevicecontrol.security.SubAccountContext;
 import com.example.aidevicecontrol.entity.*;
 import com.example.aidevicecontrol.enums.UserType;
 import com.example.aidevicecontrol.service.MemberOwnership;
+import com.example.aidevicecontrol.util.DevicePlatform;
 import jakarta.persistence.criteria.*;
 import org.springframework.data.jpa.domain.Specification;
 
@@ -25,7 +26,8 @@ public final class AgentSearchSpecifications {
 
     /**
      * 会员列表。没写关键词 = 自己名下的；写了关键词 = 昵称 / 账号搜全网（开通、升级要能找到别人名下和没开通的），
-     * 设备号全网要写完整才找得到；备注和设备号的模糊搜索只在自己名下搜——别的代理写的备注不能拿来搜。
+     * 设备号写 6 位以上也搜全网（12-31，手机上显示不全，客户常常只给一截），太短的只在自己名下搜；
+     * 备注只在自己名下搜——别的代理写的备注不能拿来搜。
      */
     public static Specification<User> members(Long agentId, AgentSearchQuery q) {
         return (root, query, cb) -> {
@@ -45,8 +47,7 @@ public final class AgentSearchSpecifications {
                     or.add(like(cb, root.get("username"), q.keyword()));
                 }
                 if (field == null || field.equals("deviceId")) {
-                    or.add(cb.equal(root.get("deviceId"), q.keyword()));
-                    or.add(cb.and(own, like(cb, root.get("deviceId"), q.keyword())));
+                    or.add(device(cb, root.get("deviceId"), q.keyword(), own));
                 }
                 if (field == null || field.equals("remark")) {
                     or.add(cb.and(own, like(cb, root.get("remark"), q.keyword())));
@@ -118,6 +119,34 @@ public final class AgentSearchSpecifications {
         return cb.equal(moved, Long.valueOf(staff));
     }
 
+    /** 账号 / 昵称 / 设备号搜全网的手机账号（「用户节点 / 设备重置」页），能不能操作由调用方再判断 */
+    public static Specification<User> deviceUsers(String keyword) {
+        return (root, query, cb) -> cb.and(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW),
+                cb.or(like(cb, root.get("username"), keyword), like(cb, root.get("nickname"), keyword), device(cb, root.get("deviceId"), keyword, null)));
+    }
+
+    /** 只按设备号搜全网的手机账号（开通 / 升级页找人） */
+    public static Specification<User> byDevice(String keyword) {
+        return (root, query, cb) -> cb.and(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW), device(cb, root.get("deviceId"), keyword, null));
+    }
+
+    /**
+     * 设备号对得上：写全了的、或者 6 位以上的一截搜全网；太短的只在 own 里搜（own 为空就不搜）。
+     * 计算器同一台手机有新旧两个前缀，写哪个都找得到。
+     */
+    private static Predicate device(CriteriaBuilder cb, Expression<String> column, String keyword, Predicate own) {
+        String k = keyword.replaceAll("\\s+", "");
+        List<Predicate> or = new ArrayList<>(List.of(cb.equal(column, k)));
+        String twin = DevicePlatform.jfqTwin(k);
+        if (DevicePlatform.searchable(k)) {
+            or.add(like(cb, column, k));
+            if (twin != null) or.add(like(cb, column, twin));
+        } else if (own != null) {
+            or.add(cb.and(own, like(cb, column, k)));
+        }
+        return cb.or(or.toArray(new Predicate[0]));
+    }
+
     /** 过户选人用：条件和会员列表一样，但不管搜什么都只有自己名下的 */
     public static Specification<User> ownMembers(Long agentId, AgentSearchQuery q) {
         return members(agentId, q).and((root, query, cb) -> ownMember(agentId, root, query, cb));
@@ -169,7 +198,7 @@ public final class AgentSearchSpecifications {
 
     // ==================== PC 账号 ====================
 
-    /** PC 账号。没写关键词 = 自己开通 / 操作过的；写了 = 昵称 / 账号搜全网，备注和设备号只在自己这边搜 */
+    /** PC 账号。没写关键词 = 自己开通 / 操作过的；写了 = 昵称 / 账号和 6 位以上的设备号搜全网，备注只在自己这边搜 */
     public static Specification<User> pcUsers(Long agentId, AgentSearchQuery q) {
         return (root, query, cb) -> {
             List<Predicate> and = new ArrayList<>();
@@ -184,7 +213,7 @@ public final class AgentSearchSpecifications {
                     or.add(like(cb, root.get("nickname"), q.keyword()));
                     or.add(like(cb, root.get("username"), q.keyword()));
                 }
-                if (field == null || field.equals("deviceId")) or.add(cb.and(own, like(cb, root.get("lastPcDeviceId"), q.keyword())));
+                if (field == null || field.equals("deviceId")) or.add(device(cb, root.get("lastPcDeviceId"), q.keyword(), own));
                 if (field == null || field.equals("remark")) or.add(cb.and(own, like(cb, root.get("remark"), q.keyword())));
                 and.add(cb.or(or.toArray(new Predicate[0])));
             }

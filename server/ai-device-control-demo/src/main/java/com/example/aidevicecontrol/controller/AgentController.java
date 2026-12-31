@@ -623,7 +623,7 @@ public class AgentController {
      * 返回数据不包含 username 字段
      * §56.32：无「搜索会员」权限时拒绝 keyword；无「查看会员密码」权限时抹掉明文密码字段；
      *         每行回填 dailyTrialCount（该会员累计使用的日试用码次数，「日使用次数」列用）
-     * 搜索条件见 AgentSearchQuery：没写关键词 = 自己名下；写了 = 昵称 / 账号搜全网，备注、设备号只在名下搜
+     * 搜索条件见 AgentSearchQuery：没写关键词 = 自己名下；写了 = 昵称 / 账号 / 6 位以上的设备号搜全网，备注只在名下搜
      */
     @GetMapping("/members")
     public ResponseEntity<?> getMyMembers(
