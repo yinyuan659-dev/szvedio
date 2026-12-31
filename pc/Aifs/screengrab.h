@@ -103,6 +103,7 @@ private:
     int m_pressX = 0;
     int m_pressY = 0;
     qint64 m_pressFrame = -1;               // 按下那一刻最新的帧号
+    int m_selects = 0;                      // 这次进来第几次拉选区（写日志用）
 
     QElapsedTimer m_flash;
     QTimer m_ticker;

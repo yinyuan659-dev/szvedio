@@ -131,6 +131,8 @@ qt_add_executable(Phoenix
     rcinputarea.h
     rclog.cpp            # 远程控制：本机日志 rc.txt
     rclog.h
+    qqjtlog.cpp          # Q 键鼠标抓拍的排查日志 qqjt.txt
+    qqjtlog.h
     rcscreens.cpp        # 远程控制：本机屏幕列表 / 尺寸换算
     rcscreens.h
     rcfile.cpp           # 远程控制：传文件（发 / 收）

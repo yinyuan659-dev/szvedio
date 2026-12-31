@@ -23,6 +23,7 @@
 #include <chrono>
 #include <csignal>
 #include <cstdio>
+#include <cstring>
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <tlhelp32.h>
@@ -192,9 +193,88 @@ void updateMainHeartbeat()
 //   崩溃时堆可能已坏：这里只用栈上缓冲 + Win32 API，不碰 Qt / 日志线程。
 static wchar_t g_crashDir[MAX_PATH] = {0};
 static volatile LONG g_crashWritten = 0;
+static wchar_t g_qqjtPath[MAX_PATH] = {0};      // qqjt.txt：崩溃位置也补一份进去，和 Q 键抓拍的步骤放在一起看
+static volatile LONG g_qqjtWritten = 0;
+
+static void appendText(HANDLE f, const char *text, int n)
+{
+    DWORD w = 0;
+    if (f != INVALID_HANDLE_VALUE && n > 0) WriteFile(f, text, (DWORD)n, &w, nullptr);
+}
+
+// 出事的地方一层层是谁调的：模块名+偏移，对着 Phoenix.pdb 能查到哪一行。不分配内存
+static void appendStack(HANDLE f, const CONTEXT *crashed)
+{
+#ifdef _M_X64
+    __try {
+        CONTEXT ctx = *crashed;
+        for (int i = 0; i < 40 && ctx.Rip; ++i) {
+            HMODULE hm = nullptr;
+            char mod[MAX_PATH] = "?";
+            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   (LPCSTR)ctx.Rip, &hm)) {
+                GetModuleFileNameA(hm, mod, MAX_PATH);
+            }
+            const char *name = strrchr(mod, '\\');
+            char line[MAX_PATH + 64];
+            appendText(f, line, sprintf_s(line, "    #%02d %s+0x%llX\r\n", i, name ? name + 1 : mod,
+                                          hm ? (unsigned long long)(ctx.Rip - (DWORD64)hm) : (unsigned long long)ctx.Rip));
+            DWORD64 base = 0;
+            PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &base, nullptr);
+            if (fn) {
+                void *handlerData = nullptr;
+                DWORD64 frame = 0;
+                RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, ctx.Rip, fn, &ctx, &handlerData, &frame, nullptr);
+            } else {                                    // 没有栈信息的小函数，或者跳到了空地址：返回地址就在栈顶
+                ctx.Rip = *(DWORD64 *)ctx.Rsp;
+                ctx.Rsp += 8;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {            // 栈坏了，能写几层算几层
+    }
+#else
+    (void)f;
+    (void)crashed;
+#endif
+}
+
+static void writeQqjtCrash(EXCEPTION_POINTERS *ep, const char *why)
+{
+    if (!g_qqjtPath[0] || InterlockedExchange(&g_qqjtWritten, 1) != 0) return;
+    HANDLE f = CreateFileW(g_qqjtPath, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    const EXCEPTION_RECORD *rec = ep ? ep->ExceptionRecord : nullptr;
+    const bool access = rec && rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && rec->NumberParameters >= 2;
+    char line[256];
+    appendText(f, line, sprintf_s(line, "[%02d-%02d %02d:%02d:%02d.%03d] T%lu !!!!! CRASH %s code=0x%08lX addr=%p %s%p\r\n",
+                                  st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
+                                  (unsigned long)GetCurrentThreadId(), why, (unsigned long)(rec ? rec->ExceptionCode : 0),
+                                  rec ? rec->ExceptionAddress : nullptr,
+                                  !access ? "" : rec->ExceptionInformation[0] == 1 ? "write " : "read ",
+                                  access ? (void *)rec->ExceptionInformation[1] : nullptr));
+    if (ep) {
+        appendStack(f, ep->ContextRecord);
+    } else {
+        CONTEXT here;
+        RtlCaptureContext(&here);
+        appendStack(f, &here);
+    }
+    CloseHandle(f);
+}
+
+// 堆被写坏时 Windows 直接结束程序，走不到下面的 phoenixUnhandledFilter，只能在这里先记一笔。别的异常不管
+static LONG CALLBACK heapCorruptionHandler(EXCEPTION_POINTERS *ep)
+{
+    if (ep->ExceptionRecord->ExceptionCode == 0xC0000374) writeQqjtCrash(ep, "heap-corruption");
+    return EXCEPTION_CONTINUE_SEARCH;
+}
 
 static void writeCrashFiles(EXCEPTION_POINTERS *ep, const char *why)
 {
+    writeQqjtCrash(ep, why);                            // 先写这份小的：写转储可能卡住
     if (!g_crashDir[0] || InterlockedExchange(&g_crashWritten, 1) != 0) return;
     SYSTEMTIME st;
     GetLocalTime(&st);
@@ -258,6 +338,12 @@ static void installCrashHandler(const QString &appDir)
     if (native.size() >= MAX_PATH - 40) return;
     native.toWCharArray(g_crashDir);
     g_crashDir[native.size()] = 0;
+    const QString qqjt = QDir::toNativeSeparators(appDir + "/qqjt.txt");
+    if (qqjt.size() < MAX_PATH) {
+        qqjt.toWCharArray(g_qqjtPath);
+        g_qqjtPath[qqjt.size()] = 0;
+    }
+    AddVectoredExceptionHandler(0, heapCorruptionHandler);
     SetUnhandledExceptionFilter(phoenixUnhandledFilter);
     signal(SIGABRT, phoenixAbortHandler);
     // dmp 只留最近 5 个（每个几 MB~几十 MB）

@@ -1,5 +1,6 @@
 #include "screengrab.h"
 
+#include "qqjtlog.h"
 #include "rcframesource.h"
 #include "rclog.h"
 
@@ -105,6 +106,8 @@ protected:
     {
         Native::Grabber grabber;
         Native::Pacer pacer;
+        Geo::Size logged;               // 日志：换了大小后的第一帧、连着失败的第一次才写
+        bool failing = false;
         while (!m_stop) {
             pacer.waitNext(kFps);
             Geo::Size region;
@@ -116,7 +119,13 @@ protected:
             if (region.w <= 0 || !Native::cursorPos(&x, &y)) continue;
             const Geo::Rect rect = Geo::follow(x, y, region, Native::screenAt(x, y));
             const Geo::Size out = Geo::outputSize(region);
-            if (!grabber.grab(rect, out)) continue;
+            const bool fresh = region.w != logged.w || region.h != logged.h;
+            if (fresh) QQJT << "[抠屏] 选区 " << region.w << "x" << region.h << "，画面 " << out.w << "x" << out.h << "，位置 " << rect.x << "," << rect.y << "：抠第一帧";
+            const bool ok = grabber.grab(rect, out);
+            if (fresh || ok == failing) QQJT << "[抠屏] " << (ok ? "成功" : "失败");
+            logged = region;
+            failing = !ok;
+            if (!ok) continue;
             // 抠的这一会儿选区换了 / 开始拉新的了：这帧不要，免得混进新选区里
             QMutexLocker lock(&m_mutex);
             if (m_region.w == region.w && m_region.h == region.h) store(grabber.bits(), out);
@@ -163,6 +172,8 @@ ScreenGrab::ScreenGrab()
 bool ScreenGrab::start()
 {
     if (m_active) return true;
+    QQJT << "========== 进入鼠标抓拍 ==========";
+    QQJT << qqjtMachine();
     const Geo::Rect desktop = Native::virtualScreen();
     int x = 0, y = 0;
     m_frame.setCapturable(m_frameShared);
@@ -178,11 +189,14 @@ bool ScreenGrab::start()
     QSettings settings(QStringLiteral("Acard"), QStringLiteral("Aifs"));
     const QSize saved = settings.value(QStringLiteral("screengrab/size"), QSize(640, 360)).toSize();
     m_pressed = false;
+    m_selects = 0;
     m_worker = new ScreenGrabWorker;
     applyRegion(Geo::Size{ saved.width(), saved.height() }, false);
     m_worker->start(QThread::HighPriority);
     m_ticker.start();
     m_active = true;
+    QQJT << "桌面 " << desktop.w << "x" << desktop.h << "，屏幕 " << QGuiApplication::screens().size() << " 块，选区 "
+         << m_region.w << "x" << m_region.h << "，" << qqjtResources();
     RCLOG << "鼠标抓拍：进入，桌面 " << desktop.w << "x" << desktop.h << "，选区 " << m_region.w << "x" << m_region.h;
     emit activeChanged();
     tick();
@@ -194,6 +208,7 @@ void ScreenGrab::stop()
 {
     if (!m_active) return;
     m_active = false;                           // 先置位：下面的清理里再进来也不会重复做
+    QQJT << "退出：开始收尾";
     m_ticker.stop();
     m_pressed = false;
     m_worker->stop();
@@ -205,6 +220,7 @@ void ScreenGrab::stop()
     m_window->deleteLater();                    // 可能正在它自己的按键事件里
     m_window = nullptr;
     setSelecting(false);
+    QQJT << "退出：完成，一共拉了 " << m_selects << " 次选区，" << qqjtResources();
     RCLOG << "鼠标抓拍：退出";
     emit activeChanged();
 }
@@ -309,6 +325,8 @@ void ScreenGrab::cursorMoved()
     if (!m_active || !m_pressed || !Native::cursorPos(&x, &y)) return;
     if (!m_selecting) {
         if (qAbs(x - m_pressX) < kDragStart && qAbs(y - m_pressY) < kDragStart) return;
+        ++m_selects;
+        QQJT << "第 " << m_selects << " 次拉选区：从 " << m_pressX << "," << m_pressY << " 开始，" << qqjtResources();
         m_dragScreen = Native::screenAt(m_pressX, m_pressY);
         m_worker->setRegion(Geo::Size());       // 拉的时候先不录
         setSelecting(true);
@@ -329,12 +347,15 @@ void ScreenGrab::leftReleased()
         const qint64 newest = frames->newestH264Frame();
         const bool usable = m_pressFrame > 0 && newest >= m_pressFrame && m_pressFrame >= frames->oldestH264Frame();
         frames->setCaptureLag(usable ? int(newest - m_pressFrame) : 0);
+        QQJT << "点一下抓拍：最新帧 " << newest << "，按下时 " << m_pressFrame;
         emit snapRequested();
         frames->setCaptureLag(0);
+        QQJT << "点一下抓拍：完成";
         return;
     }
 
     const Geo::Rect r = m_dragRect;
+    QQJT << "第 " << m_selects << " 次拉选区：松开，框 " << r.x << "," << r.y << " " << r.w << "x" << r.h;
     if (r.w >= Geo::kMinSide && r.h >= Geo::kMinSide) {
         frames->cut(false);                     // 新选区的截图不能往前取到旧选区的画面
         // 选区在鼠标右下角：把鼠标挪到框的左上角，框就正好停在刚才拉的位置，不会跳开
@@ -346,6 +367,7 @@ void ScreenGrab::leftReleased()
     }
     setSelecting(false);
     tick();
+    QQJT << "第 " << m_selects << " 次拉选区：完成，用 " << m_region.w << "x" << m_region.h;
 }
 
 // ----- 框跟着鼠标 -----

@@ -1,10 +1,12 @@
 #include "rcframesource.h"
 
+#include "qqjtlog.h"
 #include "rclog.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QMetaObject>
 #include <QThread>
@@ -152,6 +154,11 @@ RcFrameSource::RcFrameSource(const QString &dirName, const QString &logName, boo
     });
 }
 
+void RcFrameSource::trace(const QString &text) const
+{
+    if (!m_followsView) qqjtLog(QStringLiteral("[存帧] ") + text);
+}
+
 void RcFrameSource::shutdown()
 {
     {
@@ -182,6 +189,14 @@ void RcFrameSource::pushSample(GstSample *sample)
     if (m_closed || m_noEncoder || m_building) return;
     // 第一帧，或者换了画质 / 屏幕、尺寸变了：（重）建编码管线，建好之前的帧不存
     if (!m_encoder || m_encoder->width != width || m_encoder->height != height || m_encoder->bgrx != bgrx) {
+        if (!m_followsView) {
+            if (m_settleWidth != width || m_settleHeight != height) {
+                m_settleWidth = width;
+                m_settleHeight = height;
+                m_settleSinceUs = now;
+            }
+            if (now - m_settleSinceUs < kSettleUs) return;
+        }
         requestBuildLocked(width, height, bgrx);
         return;
     }
@@ -206,11 +221,18 @@ void RcFrameSource::requestBuildLocked(int width, int height, bool bgrx)
     m_building = true;
     Encoder *old = m_encoder;
     m_encoder = nullptr;
+    trace(QStringLiteral("第 %1 轮 %2x%3：排队建编码器").arg(m_epoch).arg(width).arg(height));
     m_ctlPool.start([this, old, width, height, bgrx, epoch = m_epoch, first = m_candidate]() {
         destroyEncoder(old);
         Encoder *made = nullptr;
         int candidate = first;
-        for (; candidate < kEncoderCount && !made; ++candidate) made = createEncoder(candidate, width, height, bgrx);
+        for (; candidate < kEncoderCount && !made; ++candidate) {
+            if (staleBuild(epoch)) {                // 排队 / 试上一个的时候选区又换了：别建了，建好也是马上拆
+                trace(QStringLiteral("第 %1 轮：选区又换了，不建了").arg(epoch));
+                return;
+            }
+            made = createEncoder(candidate, width, height, bgrx);
+        }
         if (made) --candidate;
 
         bool stale = false;
@@ -230,6 +252,8 @@ void RcFrameSource::requestBuildLocked(int width, int height, bool bgrx)
                 }
             }
         }
+        trace(QStringLiteral("第 %1 轮：%2").arg(epoch).arg(stale ? QStringLiteral("建好时选区又换了，拆掉")
+                                                          : made ? QStringLiteral("编码器 #%1 装上").arg(made->id) : QStringLiteral("没有能用的编码器")));
         if (stale) {
             destroyEncoder(made);
         } else if (made) {
@@ -238,6 +262,12 @@ void RcFrameSource::requestBuildLocked(int width, int height, bool bgrx)
             RCLOG << m_logName << "没有能用的编码器，画面不受影响，但截不了图";
         }
     });
+}
+
+bool RcFrameSource::staleBuild(int epoch)
+{
+    QMutexLocker lock(&m_encMutex);
+    return m_closed || epoch != m_epoch;
 }
 
 RcFrameSource::Encoder *RcFrameSource::createEncoder(int candidate, int width, int height, bool bgrx)
@@ -260,6 +290,9 @@ RcFrameSource::Encoder *RcFrameSource::createEncoder(int candidate, int width, i
              // 屏幕抠出来是 BGRx：转成 4:2:0 再编。不写死的话有的编码器会选 4:4:4，体积大、解得慢
              bgrx ? QStringLiteral("videoconvert n-threads=2 ! video/x-raw,format=(string){NV12,I420}")
                   : QStringLiteral("videoconvert"));
+    trace(QStringLiteral("建 %1 %2x%3 %4 帧/秒 %5 kbps：开始").arg(QLatin1String(name)).arg(width).arg(height).arg(fps).arg(kbps));
+    QElapsedTimer timer;
+    timer.start();
     GError *err = nullptr;
     GstElement *pipeline = gst_parse_launch(desc.toUtf8().constData(), &err);
     if (err || !pipeline) {
@@ -316,7 +349,10 @@ RcFrameSource::Encoder *RcFrameSource::createEncoder(int candidate, int width, i
     GstBus *bus = gst_element_get_bus(pipeline);
     gst_bus_set_sync_handler(bus, Encoder::onBus, e, nullptr);
     gst_object_unref(bus);
-    if (gst_element_set_state(pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
+    trace(QStringLiteral("#%1 %2：启动").arg(e->id).arg(e->name));
+    const GstStateChangeReturn started = gst_element_set_state(pipeline, GST_STATE_PLAYING);
+    trace(QStringLiteral("#%1 启动返回 %2，共 %3 毫秒").arg(e->id).arg(int(started)).arg(timer.elapsed()));
+    if (started == GST_STATE_CHANGE_FAILURE) {
         RCLOG << m_logName << name << " 启动失败，换下一个";
         destroyEncoder(e);
         return nullptr;
@@ -327,14 +363,21 @@ RcFrameSource::Encoder *RcFrameSource::createEncoder(int candidate, int width, i
 void RcFrameSource::destroyEncoder(Encoder *e)
 {
     if (!e) return;
+    const RcFrameSource *const owner = e->owner;
+    const int id = e->id;
+    QElapsedTimer timer;
+    timer.start();
+    owner->trace(QStringLiteral("#%1 %2 拆：停").arg(id).arg(e->name));
     e->failed = true;                                       // 收尾时的报错和迟到的帧都不理
     GstBus *bus = gst_element_get_bus(e->pipeline);
     gst_bus_set_sync_handler(bus, nullptr, nullptr, nullptr);
     gst_object_unref(bus);
     gst_element_set_state(e->pipeline, GST_STATE_NULL);     // 返回时编码 / 取样线程都已退出
+    owner->trace(QStringLiteral("#%1 拆：停好了，释放").arg(id));
     if (e->src) gst_object_unref(e->src);
     gst_object_unref(e->pipeline);
     delete e;
+    owner->trace(QStringLiteral("#%1 拆：完成，%2 毫秒").arg(id).arg(timer.elapsed()));
 }
 
 // 编码器自己的线程里调：不能在这里拆它的管线，交给 m_ctlPool
@@ -349,6 +392,7 @@ void RcFrameSource::encoderFailed(int encoderId, const QString &why)
             m_encoder = nullptr;                    // 下一帧来时从下一个编码器开始重建
             if (++m_candidate >= kEncoderCount) m_noEncoder = true;
         }
+        trace(QStringLiteral("#%1 出错：%2").arg(encoderId).arg(why));
         RCLOG << m_logName << bad->name << " 出错（" << why << "），换下一个编码器";
         destroyEncoder(bad);
     });
@@ -365,6 +409,7 @@ RcFrameSource::Encoder *RcFrameSource::takeEncoder(int *epoch)
     m_noEncoder = false;                            // 下次再给一次机会
     if (m_candidate >= kEncoderCount) m_candidate = 0;
     m_nextDueUs = 0;
+    m_settleWidth = m_settleHeight = 0;
     return old;
 }
 
@@ -372,6 +417,8 @@ void RcFrameSource::cut(bool sessionOver)
 {
     int epoch = 0;
     Encoder *old = takeEncoder(&epoch);
+    trace(QStringLiteral("第 %1 轮开始（%2），上一个编码器 %3").arg(epoch).arg(sessionOver ? QStringLiteral("退出抓拍") : QStringLiteral("换选区"))
+              .arg(old ? QStringLiteral("#%1").arg(old->id) : QStringLiteral("没有 / 还没建好")));
     int generation = 0;
     QStringList doomed;
     {
@@ -472,6 +519,7 @@ bool RcFrameSource::storeFrame(const QByteArray &data, int epoch)
     }
     removeFilesAsync(doomed);
     if (first) {
+        trace(QStringLiteral("第 %1 轮：第一帧存好了，帧号 %2，%3 字节").arg(epoch).arg(index).arg(data.size()));
         QMetaObject::invokeMethod(this, [this, generation]() { setReady(true, generation); }, Qt::QueuedConnection);
     }
     emit h264FrameStored(index);                   // 接收方都是排队连接，跨线程没问题

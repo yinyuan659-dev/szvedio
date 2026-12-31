@@ -90,6 +90,8 @@ private:
     Encoder *takeEncoder(int *epoch);
     static void destroyEncoder(Encoder *encoder);
     void encoderFailed(int encoderId, const QString &why);
+    void trace(const QString &text) const;      // 只有鼠标抓拍那路写进 qqjt.txt
+    bool staleBuild(int epoch);
     bool storeFrame(const QByteArray &data, int epoch);
 
     QString framePathLocked(qint64 frameIndex) const;
@@ -112,6 +114,9 @@ private:
     bool m_noEncoder = false;    // 一个能用的都没有
     int m_nextEncoderId = 1;     // 只有 m_ctlPool 那个线程用
     qint64 m_nextDueUs = 0;      // 限帧率：下一帧最早什么时候收
+    int m_settleWidth = 0;       // 鼠标抓拍：换了选区先等画面大小定下来再建编码器
+    int m_settleHeight = 0;
+    qint64 m_settleSinceUs = 0;
     bool m_closed = false;       // 程序正在退出
 
     // ---- 帧库（m_mutex 保护）----
@@ -133,6 +138,7 @@ private:
 
     static constexpr qint64 kKeepFrames = 1200;    // 没被截图 / 慢放占着的帧最多留这么多（截图最多往前取 120 帧）
     static constexpr int kCleanupEvery = 60;
+    static constexpr qint64 kSettleUs = 250000;    // 连着快速选区时不每次都拆建显卡编码器
     static constexpr qint64 kSessionGap = 2000;    // 比「后抓拍」最多的 1000 帧大
 };
 
