@@ -16,7 +16,7 @@ struct MemberFinder: View {
                 Button("查找", action: search).disabled(nickname.trimmed.isEmpty)
             }
         } footer: {
-            Text("昵称要写完整，设备号写 6 位以上就行，全网都能查到。")
+            Text("昵称要写完整，设备号写 6 位以上就行。别人名下的会员要有「全网」权限才查得到。")
         }
     }
 

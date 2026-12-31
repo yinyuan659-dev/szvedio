@@ -181,7 +181,7 @@ public class MemberService {
     
     /**
      * 代理搜索用户（用于后台激活/后台升级）- 按完整昵称；没有这个昵称就当设备号找（写全或者 6 位以上的一截）
-     * §58：全网搜索——不再限制归属代理（原来「已激活但非自己码激活 → 返回 null」）。
+     * 搜多大范围跟着权限走，见 reachable（12-31，§58 起原来不限归属）。
      * 激活/升级各自的业务校验（未激活才能激活、消耗自己配额等）在对应接口里，不受影响。
      */
     public User searchUserByNicknameForAgent(Long agentId, String nickname) {
@@ -191,17 +191,28 @@ public class MemberService {
         
         // 按昵称精确查找
         String key = nickname.trim();
-        User byName = userRepository.findByNickname(key).orElse(null);
-        if (byName != null) return byName;
-        List<User> byDevice = userRepository.findAll(com.example.aidevicecontrol.repository.AgentSearchSpecifications.byDevice(key), org.springframework.data.domain.PageRequest.of(0, 6)).getContent();
-        if (byDevice.size() > 1) {
-            // 一台手机上可能有几个账号，开错了要退，让他自己挑
-            throw new RuntimeException("这个设备号对应多个账号，请用完整昵称查找：" + byDevice.stream().limit(5)
-                    .map(u -> u.getNickname() != null ? u.getNickname() : u.getUsername()).collect(java.util.stream.Collectors.joining("、")) + (byDevice.size() > 5 ? " 等" : ""));
+        List<User> found = userRepository.findByNickname(key).map(List::of).orElse(null);
+        if (found == null) {
+            found = userRepository.findAll(com.example.aidevicecontrol.repository.AgentSearchSpecifications.byDevice(key),
+                    org.springframework.data.domain.PageRequest.of(0, 50)).getContent();
         }
-        return byDevice.isEmpty() ? null : byDevice.get(0);
+        if (found.isEmpty()) return null;
+        List<User> mine = found.stream().filter(u -> reachable(agentId, u)).toList();
+        if (mine.isEmpty()) throw new RuntimeException("找到了，但这个会员在别人名下，你没有「全网」权限");
+        if (mine.size() > 1) {
+            // 一台手机上可能有几个账号，开错了要退，让他自己挑
+            throw new RuntimeException("这个设备号对应多个账号，请用完整昵称查找：" + mine.stream().limit(5)
+                    .map(u -> u.getNickname() != null ? u.getNickname() : u.getUsername()).collect(java.util.stream.Collectors.joining("、")) + (mine.size() > 5 ? " 等" : ""));
+        }
+        return mine.get(0);
     }
-    
+
+    /** 搜得到吗：有全网权限的都行；没有的只有名下的、没开通 / 已到期的、不在任何代理名下的（同 AgentSearchSpecifications.reachable） */
+    private boolean reachable(Long agentId, User user) {
+        return !user.isActivationValid() || memberOwnership.isOwn(agentId, user) || memberOwnership.isUnowned(user)
+                || agentRepository.findById(agentId).map(com.example.aidevicecontrol.security.SubAccountPerms::canSearchAll).orElse(false);
+    }
+
     /**
      * 检查代理是否可以管理该会员
      */

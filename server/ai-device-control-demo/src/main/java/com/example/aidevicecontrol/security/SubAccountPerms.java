@@ -138,6 +138,14 @@ public final class SubAccountPerms {
                 || a.getPermPcPassword() == 2 || a.getPermResetOverride() == 2 || a.getPermStreamNode() == 2;
     }
 
+    /**
+     * 搜会员能不能搜到别的代理名下的（12-31，用户：搜全网还是名下跟着权限走）：有任何一项全网权限就能。
+     * 子帐户还要二级代理给它开了「全网」。
+     */
+    public static boolean canSearchAll(Agent a) {
+        return SubAccountContext.allowed(GLOBAL) && (hasGlobal(a) || a.getPermSrtFullScope() == 2 || a.getPermLv5Scope() == 2);
+    }
+
     private static int b(Boolean v) { return Boolean.TRUE.equals(v) ? 1 : 0; }
 
     private static Integer toInt(Object v) {

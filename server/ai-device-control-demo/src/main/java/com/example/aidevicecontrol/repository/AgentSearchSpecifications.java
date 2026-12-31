@@ -25,11 +25,11 @@ public final class AgentSearchSpecifications {
     // ==================== 会员 ====================
 
     /**
-     * 会员列表。没写关键词 = 自己名下的；写了关键词 = 昵称 / 账号搜全网（开通、升级要能找到别人名下和没开通的），
-     * 设备号写 6 位以上也搜全网（12-31，手机上显示不全，客户常常只给一截），太短的只在自己名下搜；
-     * 备注只在自己名下搜——别的代理写的备注不能拿来搜。
+     * 会员列表。没写关键词 = 自己名下的；写了关键词 = 昵称 / 账号 / 设备号，搜多大范围跟着权限走（12-31）：
+     *   有全网权限（SubAccountPerms.canSearchAll）→ 全网；没有 → 只有 {@link #reachable}（名下的 + 没开通 / 已到期的，开通要能找到）。
+     * 设备号写 6 位以上（手机上显示不全，客户常常只给一截）；太短的、和备注，只在自己名下搜——别的代理写的备注不能拿来搜。
      */
-    public static Specification<User> members(Long agentId, AgentSearchQuery q) {
+    public static Specification<User> members(Long agentId, AgentSearchQuery q, boolean all) {
         return (root, query, cb) -> {
             List<Predicate> and = new ArrayList<>();
             and.add(root.get("userType").in(UserType.VIP_VIEW, UserType.ANDROID_VIEW));
@@ -38,6 +38,8 @@ public final class AgentSearchSpecifications {
                 and.add(cb.equal(root.get("id"), q.userId()));
             } else if (q.keyword() == null || q.sub() != null) {
                 and.add(own);
+            } else if (!all) {
+                and.add(reachable(agentId, own, root, query, cb));
             }
             if (q.keyword() != null) {
                 String field = q.keywordField();
@@ -91,6 +93,26 @@ public final class AgentSearchSpecifications {
         return cb.or(cb.equal(root.get("ownerAgentId"), agentId),
                 cb.and(cb.isNull(root.get("ownerAgentId")),
                         cb.or(root.get("activationCodeId").in(codes), root.get("id").in(srtUsers))));
+    }
+
+    /**
+     * 没有全网权限也能搜到的：名下的 + 谁都能开的（没开通、已到期）+ 不在任何代理名下的。和 MemberService.reachable 同一口径。
+     * 「只能操作自己开通的」子帐户，总后台开的、没到期的也不算（同 MemberOwnership.isUnowned）。
+     */
+    private static Predicate reachable(Long agentId, Predicate own, Root<User> root, CriteriaQuery<?> query, CriteriaBuilder cb) {
+        List<Predicate> or = new ArrayList<>(List.of(own,
+                notValid(cb, root.get("activated"), root.get("activationExpireAt"))));
+        if (SubAccountContext.ownOnlySubId(agentId) == null) {
+            Subquery<Long> agentCodes = query.subquery(Long.class);
+            Root<ActivationCode> c = agentCodes.from(ActivationCode.class);
+            agentCodes.select(c.get("id")).where(cb.isNotNull(c.get("agentId")));
+            or.add(cb.and(cb.isNull(root.get("ownerAgentId")), cb.or(cb.isNull(root.get("activationCodeId")), cb.not(root.get("activationCodeId").in(agentCodes)))));
+        }
+        return cb.or(or.toArray(new Predicate[0]));
+    }
+
+    private static Predicate notValid(CriteriaBuilder cb, Expression<Integer> activated, Expression<LocalDateTime> expireAt) {
+        return cb.or(cb.isNull(activated), cb.notEqual(activated, 1), cb.isNull(expireAt), cb.lessThanOrEqualTo(expireAt, LocalDateTime.now()));
     }
 
     /**
@@ -149,7 +171,7 @@ public final class AgentSearchSpecifications {
 
     /** 过户选人用：条件和会员列表一样，但不管搜什么都只有自己名下的 */
     public static Specification<User> ownMembers(Long agentId, AgentSearchQuery q) {
-        return members(agentId, q).and((root, query, cb) -> ownMember(agentId, root, query, cb));
+        return members(agentId, q, false).and((root, query, cb) -> ownMember(agentId, root, query, cb));
     }
 
     /**
@@ -157,7 +179,7 @@ public final class AgentSearchSpecifications {
      * 从没开通过、也没有归属的账号没什么可过的，不列出来。调用方保证写了关键词。
      */
     public static Specification<User> anyMembers(Long agentId, AgentSearchQuery q) {
-        return members(agentId, q).and((root, query, cb) -> openedOnce(root, cb));
+        return members(agentId, q, true).and((root, query, cb) -> openedOnce(root, cb));
     }
 
     private static Predicate openedOnce(Root<User> root, CriteriaBuilder cb) {
@@ -198,8 +220,11 @@ public final class AgentSearchSpecifications {
 
     // ==================== PC 账号 ====================
 
-    /** PC 账号。没写关键词 = 自己开通 / 操作过的；写了 = 昵称 / 账号和 6 位以上的设备号搜全网，备注只在自己这边搜 */
-    public static Specification<User> pcUsers(Long agentId, AgentSearchQuery q) {
+    /**
+     * PC 账号。没写关键词 = 自己开通 / 操作过的；写了 = 昵称 / 账号搜全网（PC 账号本来不归哪个代理，谁都能开），备注只在自己这边搜；
+     * 设备号 6 位以上：all（有全网权限）搜全网，否则搜自己这边的和没开通 / 已到期的。
+     */
+    public static Specification<User> pcUsers(Long agentId, AgentSearchQuery q, boolean all) {
         return (root, query, cb) -> {
             List<Predicate> and = new ArrayList<>();
             and.add(cb.equal(root.get("userType"), UserType.VIP_CONTROL));
@@ -213,7 +238,10 @@ public final class AgentSearchSpecifications {
                     or.add(like(cb, root.get("nickname"), q.keyword()));
                     or.add(like(cb, root.get("username"), q.keyword()));
                 }
-                if (field == null || field.equals("deviceId")) or.add(device(cb, root.get("lastPcDeviceId"), q.keyword(), own));
+                if (field == null || field.equals("deviceId")) {
+                    Predicate found = device(cb, root.get("lastPcDeviceId"), q.keyword(), own);
+                    or.add(all ? found : cb.and(found, cb.or(own, notValid(cb, root.get("pcActivated"), root.get("pcActivationExpireAt")))));
+                }
                 if (field == null || field.equals("remark")) or.add(cb.and(own, like(cb, root.get("remark"), q.keyword())));
                 and.add(cb.or(or.toArray(new Predicate[0])));
             }

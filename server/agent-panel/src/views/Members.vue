@@ -18,11 +18,11 @@
       </el-button>
     </el-card>
     
-    <!-- 搜索：没写关键词 = 在自己名下筛；写了 = 昵称 / 账号 / 6 位以上的设备号搜全网，备注只在名下搜 -->
+    <!-- 搜索：没写关键词 = 在自己名下筛；写了 = 昵称 / 账号 / 6 位以上的设备号，有全网权限搜全网，没有只搜名下和没开通 / 已到期的 -->
     <el-card class="search-card">
       <SearchBar
         :fields="['keyword', 'keywordField', 'platform', 'level', 'openType', 'banned', 'sub', 'time']"
-        keyword-placeholder="昵称 / 设备号搜全网，备注搜名下"
+        keyword-placeholder="昵称 / 设备号 / 备注"
         zero-level="未开通"
         :time-fields="MEMBER_TIME_FIELDS"
         sub-label="现在归谁"
@@ -274,7 +274,7 @@
               <el-button @click="handleSearchUser" :loading="searching">搜索</el-button>
             </template>
           </el-input>
-          <div class="form-tip">输入完整昵称，或设备号的一截（6 位以上），全网都能查到</div>
+          <div class="form-tip">输入完整昵称，或设备号的一截（6 位以上）。别人名下的会员要有全网权限才能查到</div>
         </el-form-item>
         
         <el-form-item label="用户信息" v-if="foundUser">

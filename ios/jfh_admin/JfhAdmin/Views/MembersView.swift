@@ -11,6 +11,8 @@ struct MembersView: View {
     /// 详情页改过东西，回到列表时再刷新（在详情页里直接刷新会让这一行消失、把详情页弹回来）
     @State private var stale = false
 
+    /// 有全网权限的才搜得到别人名下的，后端同样控制（SubAccountPerms.canSearchAll）
+    private var wide: Bool { return auth.can("scopeGlobal") }
     private var canList: Bool { return auth.can("canViewMemberList") }
 
     var body: some View {
@@ -19,7 +21,7 @@ struct MembersView: View {
                 MemberRow(member: member)
             }
         }
-        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: "昵称 / 设备号搜全网，备注搜名下")
+        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: LocalizedStringKey(wide ? "昵称 / 设备号搜全网，备注搜名下" : "昵称 / 设备号 / 备注，搜名下的"))
         .onSubmit(of: .search) { search() }
         .onChange(of: keyword) { value in
             // 点了搜索框的叉：回到自己名下的列表
@@ -55,7 +57,7 @@ struct MembersView: View {
     }
 
     private var emptyText: String {
-        if !searched.isEmpty { return "没有找到“\(searched)”" + (filter.count > 0 ? "，可以去掉筛选再试" : "") }
+        if !searched.isEmpty { return "没有找到“\(searched)”" + (filter.count > 0 ? "，可以去掉筛选再试" : wide ? "" : "。别人名下的会员要有「全网」权限才搜得到") }
         if filter.count > 0 && canList { return "没有符合筛选条件的会员" }
         return canList ? "名下还没有会员" : "没有浏览会员列表的权限，请搜索具体会员"
     }

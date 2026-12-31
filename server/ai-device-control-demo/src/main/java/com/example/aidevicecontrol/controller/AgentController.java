@@ -623,7 +623,7 @@ public class AgentController {
      * 返回数据不包含 username 字段
      * §56.32：无「搜索会员」权限时拒绝 keyword；无「查看会员密码」权限时抹掉明文密码字段；
      *         每行回填 dailyTrialCount（该会员累计使用的日试用码次数，「日使用次数」列用）
-     * 搜索条件见 AgentSearchQuery：没写关键词 = 自己名下；写了 = 昵称 / 账号 / 6 位以上的设备号搜全网，备注只在名下搜
+     * 搜索条件见 AgentSearchQuery：没写关键词 = 自己名下；写了 = 昵称 / 账号 / 6 位以上的设备号，有全网权限搜全网，没有只搜名下和没开通 / 已到期的；备注只在名下搜
      */
     @GetMapping("/members")
     public ResponseEntity<?> getMyMembers(
@@ -644,7 +644,7 @@ public class AgentController {
                 return ResponseEntity.badRequest().body(Map.of("error", "您没有查看会员列表的权限，请使用搜索"));
             }
             
-            Page<User> members = userRepository.findAll(AgentSearchSpecifications.members(agentId, q), AgentLogService.newest(page, size));
+            Page<User> members = userRepository.findAll(AgentSearchSpecifications.members(agentId, q, com.example.aidevicecontrol.security.SubAccountPerms.canSearchAll(agent)), AgentLogService.newest(page, size));
             
             // 转换为 DTO，不包含 username
             Page<com.example.aidevicecontrol.dto.AgentMemberDTO> dtoPage = members.map(
@@ -1404,7 +1404,7 @@ public class AgentController {
             
             if (keyword.isBlank()) return ResponseEntity.ok(List.of());
             List<User> users = userRepository.findAll(AgentSearchSpecifications.pcUsers(agentId,
-                    AgentSearchQuery.of(Map.of("keyword", keyword, "keywordField", "nickname"))), AgentLogService.newest(0, 20)).getContent();
+                    AgentSearchQuery.of(Map.of("keyword", keyword, "keywordField", "nickname")), false), AgentLogService.newest(0, 20)).getContent();
             
             List<Map<String, Object>> result = users.stream().map(this::pcUserRow).toList();
             
@@ -1428,9 +1428,10 @@ public class AgentController {
             @RequestHeader("Authorization") String authHeader) {
         try {
             Long agentId = getAgentIdFromToken(authHeader);
-            int pwdScope = agentRepository.findById(agentId)
-                    .orElseThrow(() -> new RuntimeException("代理不存在")).getPermPcPassword();
-            Page<User> users = userRepository.findAll(AgentSearchSpecifications.pcUsers(agentId, AgentSearchQuery.of(params)),
+            Agent agent = agentRepository.findById(agentId).orElseThrow(() -> new RuntimeException("代理不存在"));
+            int pwdScope = agent.getPermPcPassword();
+            Page<User> users = userRepository.findAll(AgentSearchSpecifications.pcUsers(agentId, AgentSearchQuery.of(params),
+                            com.example.aidevicecontrol.security.SubAccountPerms.canSearchAll(agent)),
                     AgentLogService.newest(page, size));
             java.util.Set<Long> own = new java.util.HashSet<>();
             if (!users.isEmpty()) {

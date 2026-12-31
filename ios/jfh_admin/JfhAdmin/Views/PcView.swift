@@ -69,7 +69,7 @@ struct PcView: View {
                 NavigationLink(destination: PcUserView(user: user) { changed() }) { PcUserRow(user: user) }
             }
         }
-        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: "昵称 / 设备号搜全网，备注搜名下")
+        .searchable(text: $keyword, placement: .navigationBarDrawer(displayMode: .always), prompt: "昵称 / 账号 / 设备号 / 备注")
         .onSubmit(of: .search) { search() }
         .onChange(of: keyword) { value in
             if value.isEmpty && !searched.isEmpty { search() }
